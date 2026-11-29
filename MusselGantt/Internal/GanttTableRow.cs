@@ -111,7 +111,7 @@ internal sealed class GanttTableRow : ComponentBase
     {
         if (issue is not null)
         {
-            builder.AddAttribute(27, "title", issue);
+            builder.AddAttribute(28, "title", issue);
         }
     }
 
@@ -149,14 +149,27 @@ internal sealed class GanttTableRow : ComponentBase
         builder.SetKey(column.Id);
         builder.AddAttribute(21, "class", classes);
         builder.AddAttribute(22, "role", "gridcell");
+        if (!Editable(kind))
+        {
+            builder.AddAttribute(23, "aria-readonly", "true");
+        }
+
         builder.AddAttribute(24, "data-col", column.Id);
         builder.AddAttribute(25, "style", kind == GanttColumnKind.Name ? NameStyle(index) : Columns.Styles[index]);
+        if ((data.Kind == RowKind.Task) && (EditText(kind) is { } edit))
+        {
+            builder.AddAttribute(26, "data-edit", edit);
+            if (kind is GanttColumnKind.Start or GanttColumnKind.Finish)
+            {
+                builder.AddAttribute(27, "data-day", kind == GanttColumnKind.Start ? data.StartDay : data.FinishDay);
+            }
+        }
         if (data.Kind != RowKind.Empty)
         {
             switch (kind)
             {
                 case GanttColumnKind.Number:
-                    builder.AddContent(26, data.Number);
+                    builder.AddContent(32, data.Number);
                     break;
                 case GanttColumnKind.Name:
                     AddName(builder);
@@ -166,7 +179,7 @@ internal sealed class GanttTableRow : ComponentBase
                     break;
                 case GanttColumnKind.Start:
                     AddIssue(builder, issue);
-                    builder.AddContent(28, data.Start);
+                    builder.AddContent(29, data.Start);
                     break;
                 case GanttColumnKind.Finish:
                     AddIssue(builder, issue);
@@ -199,6 +212,35 @@ internal sealed class GanttTableRow : ComponentBase
 
         builder.CloseElement();
     }
+
+    private bool Editable(GanttColumnKind kind)
+    {
+        var data = Data;
+        if (data.Kind == RowKind.Total)
+        {
+            return false;
+        }
+
+        var permissions = data.Permissions;
+        return kind switch
+        {
+            GanttColumnKind.Name or GanttColumnKind.Resources or GanttColumnKind.Mode or GanttColumnKind.Notes => (permissions & GanttTaskPermissions.Other) != 0,
+            GanttColumnKind.Duration or GanttColumnKind.Start or GanttColumnKind.Finish => !data.Group && ((permissions & GanttTaskPermissions.Dates) != 0),
+            GanttColumnKind.Progress => !data.Group && ((permissions & GanttTaskPermissions.Progress) != 0),
+            GanttColumnKind.Predecessors => (permissions & GanttTaskPermissions.Dependencies) != 0,
+            _ => false
+        };
+    }
+
+    private string? EditText(GanttColumnKind kind) => kind switch
+    {
+        GanttColumnKind.Start => Data.StartEdit,
+        GanttColumnKind.Finish => Data.FinishEdit,
+        GanttColumnKind.Mode => Data.ModeText,
+        GanttColumnKind.Notes => Data.NotesText,
+        GanttColumnKind.Progress => Data.Progress.ToString(CultureInfo.InvariantCulture),
+        _ => null
+    };
 
     private void AddName(RenderTreeBuilder builder)
     {

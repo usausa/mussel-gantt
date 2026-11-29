@@ -832,3 +832,174 @@ circle.mussel-gantt-frame {
 .mussel-gantt-dialog-space {
     flex: 1;
 }
+
+.mussel-gantt-sink,
+.mussel-gantt-pending-cell {
+    position: fixed;
+    z-index: 6;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 4px;
+    overflow: hidden;
+    font: var(--mussel-gantt-font);
+    line-height: calc(var(--mussel-gantt-row) - 1px);
+    white-space: pre;
+}
+
+.mussel-gantt-sink {
+    color: transparent;
+    caret-color: transparent;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.mussel-gantt-sink.mussel-gantt-editing {
+    color: var(--mussel-gantt-text);
+    caret-color: auto;
+    background-color: var(--mussel-gantt-background);
+    outline: 2px solid var(--mussel-gantt-selection);
+    outline-offset: -2px;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.mussel-gantt-sink.mussel-gantt-invalid {
+    outline-color: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-pending-cell {
+    color: var(--mussel-gantt-muted-text);
+    background-color: var(--mussel-gantt-background);
+    pointer-events: none;
+}
+
+.mussel-gantt-drop {
+    position: fixed;
+    z-index: 7;
+    box-sizing: border-box;
+    width: 16px;
+    padding: 0;
+    color: var(--mussel-gantt-muted-text);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+}
+
+.mussel-gantt-drop::before {
+    display: block;
+    width: 0;
+    height: 0;
+    margin: 0 auto;
+    content: "";
+    border-top: 5px solid currentColor;
+    border-right: 4px solid transparent;
+    border-left: 4px solid transparent;
+}
+
+.mussel-gantt-popup {
+    position: fixed;
+    z-index: 1000;
+    box-sizing: border-box;
+    font: var(--mussel-gantt-font);
+    color: var(--mussel-gantt-text);
+    background-color: var(--mussel-gantt-float-background);
+    border: 1px solid var(--mussel-gantt-line);
+    box-shadow: var(--mussel-gantt-float-shadow);
+    user-select: none;
+}
+
+.mussel-gantt-popup-list,
+.mussel-gantt-popup-check {
+    min-width: 140px;
+    max-height: 240px;
+    padding: 4px 0;
+    overflow-y: auto;
+}
+
+.mussel-gantt-popup-item {
+    padding: 3px 10px;
+    white-space: nowrap;
+    cursor: default;
+}
+
+.mussel-gantt-popup-item.mussel-gantt-popup-focus,
+.mussel-gantt-calendar-day.mussel-gantt-popup-focus {
+    background-color: color-mix(in oklch, var(--mussel-gantt-selection) 22%, var(--mussel-gantt-float-background));
+}
+
+.mussel-gantt-popup-check .mussel-gantt-popup-item::before {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    content: "";
+    border: 1px solid var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-popup-check .mussel-gantt-popup-item[aria-checked="true"]::before {
+    background-color: var(--mussel-gantt-selection);
+    border-color: var(--mussel-gantt-selection);
+}
+
+.mussel-gantt-popup-calendar {
+    padding: 6px;
+}
+
+.mussel-gantt-calendar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
+.mussel-gantt-calendar-head button,
+.mussel-gantt-calendar-day,
+.mussel-gantt-calendar-today-button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+}
+
+.mussel-gantt-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 28px);
+    gap: 1px;
+}
+
+.mussel-gantt-calendar-weekday {
+    color: var(--mussel-gantt-muted-text);
+    text-align: center;
+}
+
+.mussel-gantt-calendar-day {
+    height: 24px;
+    padding: 0;
+}
+
+.mussel-gantt-calendar-off {
+    background-color: var(--mussel-gantt-off-day);
+}
+
+.mussel-gantt-calendar-colored {
+    background-color: color-mix(in oklch, var(--mussel-gantt-day-color) 30%, var(--mussel-gantt-float-background));
+}
+
+.mussel-gantt-calendar-other {
+    color: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-calendar-today {
+    border-color: var(--mussel-gantt-today);
+}
+
+.mussel-gantt-calendar-today-button {
+    width: 100%;
+    margin-top: 4px;
+}

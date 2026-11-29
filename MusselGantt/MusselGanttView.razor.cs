@@ -517,7 +517,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             pendingScroll ??= position;
         }
 
-        var rowsKey = (current, Numbering, language, uiCulture.Name, colors);
+        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly));
         if (!Equals(rowsKey, tableRowsKey))
         {
             tableRowsKey = rowsKey;

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
-    keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll
+    keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll,
+    dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, nextIndex, filterItems, currentItem
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
@@ -218,4 +219,79 @@ test('the edges scroll faster the deeper the pointer goes', () => {
     assert.equal(edgeScroll(120, 100, 900), -8);
     assert.equal(edgeScroll(90, 100, 900), -16);
     assert.equal(edgeScroll(880, 100, 900), 8);
+});
+
+test('day numbers from dates match the C# day numbers', () => {
+    assert.equal(dayNumber(2026, 11, 2), day(2026, 11, 2));
+    assert.equal(dayNumber(2024, 2, 29), day(2024, 2, 29));
+    assert.equal(dayNumber(1, 1, 1), 0);
+    assert.deepEqual(dateParts(dayNumber(2027, 1, 4)), dateParts(day(2027, 1, 4)));
+});
+
+test('the month grid starts on the week start and holds six weeks', () => {
+    const monday = monthGrid(2026, 11, 1);
+    const sunday = monthGrid(2026, 11, 0);
+    assert.equal(monday.length, 42);
+    assert.equal(monday[0], day(2026, 10, 26));
+    assert.equal(monday[41], day(2026, 12, 6));
+    assert.equal(sunday[0], day(2026, 11, 1));
+    assert.equal(weekday(sunday[0]), 0);
+});
+
+test('the year and month title fills the year, the month and the month name', () => {
+    const texts = { abbreviatedMonthNames: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] };
+    assert.equal(formatYearMonth('{2} {0}', 2026, 11, texts), 'Nov 2026');
+    assert.equal(formatYearMonth('{0}/{1}', 2026, 3, texts), '2026/3');
+    assert.equal(formatYearMonth(null, 2027, 1, null), '2027/1');
+});
+
+test('edit dates follow the short date pattern without the day name', () => {
+    assert.equal(formatEditDate(day(2026, 11, 5), { datePattern: 'yyyy/MM/dd', dateSeparator: '/' }), '2026/11/05');
+    assert.equal(formatEditDate(day(2026, 11, 5), { datePattern: 'M/d/yyyy', dateSeparator: '/' }), '11/5/2026');
+    assert.equal(formatEditDate(day(2026, 11, 5), { datePattern: 'dd.MM.yyyy', dateSeparator: '.' }), '05.11.2026');
+});
+
+test('clipboard text splits on tabs and line breaks and reads quoted cells', () => {
+    assert.deepEqual(parseClipboard('a\tb\r\nc\td\r\n'), [['a', 'b'], ['c', 'd']]);
+    assert.deepEqual(parseClipboard('a\nb\rc'), [['a'], ['b'], ['c']]);
+    assert.deepEqual(parseClipboard('"x\ty"\t"line\nbreak"\t"say ""hi"""'), [['x\ty', 'line\nbreak', 'say "hi"']]);
+    assert.deepEqual(parseClipboard('a\t\tb'), [['a', '', 'b']]);
+    assert.deepEqual(parseClipboard('"open\tcell'), [['"open', 'cell']]);
+    assert.deepEqual(parseClipboard('"a"b\tc'), [['"a"b', 'c']]);
+    assert.deepEqual(parseClipboard(''), []);
+});
+
+test('tab separated text quotes only the cells that need it and reads back the same', () => {
+    const rows = [['plain', 'with\ttab'], ['"quoted', 'line\r\nbreak'], ['', 'x']];
+    assert.equal(toTsv([['a', 'b']]), 'a\tb\r\n');
+    assert.equal(toTsv([['"q"']]), '"""q"""\r\n');
+    assert.deepEqual(parseClipboard(toTsv(rows)), rows);
+});
+
+test('lists split on every separator and drop empty names', () => {
+    assert.deepEqual(splitList(' Kim, Lee;Park ,, ', [',', ';']), ['Kim', 'Lee', 'Park']);
+    assert.deepEqual(splitList('Kim,Lee', null), ['Kim', 'Lee']);
+    assert.deepEqual(splitList('', [',']), []);
+});
+
+test('the next index skips the rows that do not accept', () => {
+    const editable = [true, false, false, true, true];
+    assert.equal(nextIndex(5, 0, 1, i => editable[i]), 3);
+    assert.equal(nextIndex(5, 3, -1, i => editable[i]), 0);
+    assert.equal(nextIndex(5, 4, 1, i => editable[i]), -1);
+    assert.equal(nextIndex(5, 0, -1, i => editable[i]), -1);
+});
+
+test('list items filter by prefix first in any case and width', () => {
+    const items = ['Auto', 'Manual', 'Semimanual'];
+    assert.deepEqual(filterItems(items, ' ma '), ['Manual', 'Semimanual']);
+    assert.deepEqual(filterItems(items, 'ＭＡ'), ['Manual', 'Semimanual']);
+    assert.deepEqual(filterItems(items, ''), items);
+    assert.deepEqual(filterItems(items, 'x'), []);
+});
+
+test('the current item matches the whole text in any case and width', () => {
+    assert.equal(currentItem(['Auto', 'Manual'], ' manual '), 1);
+    assert.equal(currentItem(['Auto', 'Manual'], 'ＡＵＴＯ'), 0);
+    assert.equal(currentItem(['Auto', 'Manual'], 'Man'), -1);
 });

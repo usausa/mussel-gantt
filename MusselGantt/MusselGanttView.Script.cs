@@ -1,5 +1,8 @@
 namespace MusselGantt;
 
+using System.Collections.Immutable;
+using System.Globalization;
+
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -12,6 +15,8 @@ public sealed partial class MusselGanttView
     private GanttCalendar? sentCalendar;
 
     private object? sentTextsKey;
+
+    private ImmutableArray<GanttResource> sentResources;
 
     internal void OnWindow(int originDay, int first, int last, int firstDay, int lastDay)
     {
@@ -164,14 +169,30 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return new ScriptCalendar([.. calendar.NonWorkingDays.Select(static x => (int)x)], days);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var colors = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var day in calendar.Days)
+        {
+            var key = day.Date.DayNumber.ToString(CultureInfo.InvariantCulture);
+            if (!String.IsNullOrEmpty(day.Name))
+            {
+                names[key] = day.Name;
+            }
+
+            if (!String.IsNullOrEmpty(day.Color))
+            {
+                colors[key] = day.Color;
+            }
+        }
+
+        return new ScriptCalendar([.. calendar.NonWorkingDays.Select(static x => (int)x)], days, names, colors);
     }
 
     private async Task SyncScriptAsync(IJSObjectReference current)
     {
         try
         {
-            var state = new ScriptState(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline);
+            var state = new ScriptState(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline, ValidationMode == GanttValidationMode.Revert, (int)WeekStart);
             if (state != sentState)
             {
                 sentState = state;
@@ -182,6 +203,12 @@ public sealed partial class MusselGanttView
             {
                 sentCalendar = snapshot.Calendar;
                 await current.InvokeVoidAsync("setCalendar", ScriptJson.ToElement(CalendarOf(snapshot.Calendar))).ConfigureAwait(true);
+            }
+
+            if (sentResources.IsDefault || (sentResources != snapshot.Resources))
+            {
+                sentResources = snapshot.Resources;
+                await current.InvokeVoidAsync("setResources", ScriptJson.ToElement([.. snapshot.Resources.Select(static x => x.Name)])).ConfigureAwait(true);
             }
 
             var options = Gantt.EffectiveOptions;
@@ -220,6 +247,11 @@ public sealed partial class MusselGanttView
             WorkingDayUnit = language.WorkingDayUnit,
             Reasons = reasons,
             DependencyTypes = [.. Enum.GetValues<GanttDependencyType>().Select(x => options.DependencyTypeName(x, uiCulture))],
+            Modes = [.. Enum.GetValues<GanttTaskMode>().Select(x => options.ModeName(x, uiCulture))],
+            YearMonth = language.YearMonthFormat,
+            ListSeparator = language.ListSeparator,
+            ListSeparators = language.ListSeparators,
+            TodayText = options.Text(uiCulture, static x => x.TodayText),
             DependencyTitle = options.Text(uiCulture, static x => x.DependencyTitle),
             PredecessorLabel = options.Text(uiCulture, static x => x.PredecessorLabel),
             SuccessorLabel = options.Text(uiCulture, static x => x.SuccessorLabel),

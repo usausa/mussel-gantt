@@ -57,6 +57,26 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         ScriptJson.ToElement(await Run(() => view.CommitDependencyAsync(new GanttDependencyKey(predecessorId, successorId), (GanttDependencyType)type, lag, rejectionsSeen, null)).ConfigureAwait(true));
 
     [JSInvokable]
+    public async Task<JsonElement> CommitCellAsync(string? taskId, string columnId, string text, long startVersion, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitCellAsync(taskId, columnId, text, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> PasteCellsAsync(int row, string columnId, string[][] values, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.PasteCellsAsync(row, columnId, values, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> FillCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, string? text, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.FillCellsAsync(fromRow, toRow, fromColumn, toColumn, text, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.ClearCellsAsync(fromRow, toRow, fromColumn, toColumn, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public string CopyCells(int fromRow, int toRow, string fromColumn, string toColumn) =>
+        view.IsDisposed ? string.Empty : view.CopyCells(fromRow, toRow, fromColumn, toColumn);
+
+    [JSInvokable]
     public JsonElement Unconnectable(string fixedId, bool fixedIsPredecessor, string? predecessorId, string? successorId) =>
         ScriptJson.ToElement(view.IsDisposed
             ? new ScriptTargets(new Dictionary<string, string>(), new Dictionary<string, string>())

@@ -48,7 +48,14 @@ public enum GanttOperation
     EditDependency,
     Delete,
     Paste,
+    Cell,
     Command
+}
+
+public enum GanttValidationMode
+{
+    Stay,
+    Revert
 }
 
 [Flags]

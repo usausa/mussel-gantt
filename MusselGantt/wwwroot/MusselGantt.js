@@ -8,6 +8,7 @@ const LongPress = 400;
 const EdgeZone = 40;
 const EdgeStep = 16;
 const ReasonDuration = 3000;
+const QueuedKeys = ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Delete', 'Backspace', 'F2', 'Home', 'End', 'PageUp', 'PageDown'];
 const AnswerLimit = 60000;
 const AllRejections = 2147483647;
 const EdgeWidth = 6;
@@ -255,9 +256,13 @@ function pad(value, length) {
 }
 
 export function formatDate(day, texts) {
+    return fill(texts.dateWithDay ?? '{0}', formatEditDate(day, texts), texts.dayNames?.[weekday(day)] ?? '');
+}
+
+export function formatEditDate(day, texts) {
     const parts = dateParts(day);
     const pattern = texts.datePattern ?? 'yyyy/MM/dd';
-    const text = pattern.replace(/'[^']*'|"[^"]*"|\\.|\/|y+|M+|d+|g+/g, token => {
+    return pattern.replace(/'[^']*'|"[^"]*"|\\.|\/|y+|M+|d+|g+/g, token => {
         switch (token[0]) {
             case "'":
             case '"':
@@ -288,7 +293,6 @@ export function formatDate(day, texts) {
                 return texts.eraName ?? '';
         }
     });
-    return fill(texts.dateWithDay ?? '{0}', text, texts.dayNames?.[parts.w] ?? '');
 }
 
 export function fill(format, ...values) {
@@ -303,6 +307,127 @@ export function fill(format, ...values) {
 
         return String(values[Number(index)] ?? '');
     });
+}
+
+export function dayNumber(y, m, d) {
+    const date = new Date(0);
+    date.setUTCFullYear(y, m - 1, d);
+    date.setUTCHours(0, 0, 0, 0);
+    return UnixDay + Math.round(date.getTime() / DayMilliseconds);
+}
+
+export function monthGrid(y, m, weekStart) {
+    const first = dayNumber(y, m, 1);
+    const start = first - ((weekday(first) - weekStart + 7) % 7);
+    return Array.from({ length: 42 }, (_, i) => start + i);
+}
+
+export function formatYearMonth(format, y, m, texts) {
+    return fill(format ?? '{0}/{1}', y, m, texts?.abbreviatedMonthNames?.[m - 1] ?? String(m));
+}
+
+export function parseClipboard(text) {
+    if (!text) {
+        return [];
+    }
+
+    const source = text.replace(/(\r\n|\n|\r)$/, '');
+    const rows = [];
+    let row = [];
+    let index = 0;
+    for (;;) {
+        const [cell, next] = readClipboardCell(source, index);
+        row.push(cell);
+        if (next >= source.length) {
+            rows.push(row);
+            return rows;
+        }
+
+        if (source[next] === '\t') {
+            index = next + 1;
+            continue;
+        }
+
+        rows.push(row);
+        row = [];
+        index = next + ((source[next] === '\r') && (source[next + 1] === '\n') ? 2 : 1);
+    }
+}
+
+function readClipboardCell(text, index) {
+    if (text[index] === '"') {
+        const quoted = readQuotedCell(text, index);
+        if (quoted) {
+            return quoted;
+        }
+    }
+
+    const rest = text.substring(index);
+    const end = rest.search(/[\t\r\n]/);
+    return end < 0 ? [rest, text.length] : [rest.substring(0, end), index + end];
+}
+
+function readQuotedCell(text, index) {
+    let value = '';
+    for (let i = index + 1; i < text.length; i++) {
+        if (text[i] !== '"') {
+            value += text[i];
+            continue;
+        }
+
+        if (text[i + 1] === '"') {
+            value += '"';
+            i++;
+            continue;
+        }
+
+        const next = i + 1;
+        return (next >= text.length) || /[\t\r\n]/.test(text[next]) ? [value, next] : null;
+    }
+
+    return null;
+}
+
+export function toTsv(rows) {
+    return rows.map(row => row.map(cell => (/[\t\r\n]/.test(cell) || cell.startsWith('"') ? `"${cell.replace(/"/g, '""')}"` : cell)).join('\t') + '\r\n').join('');
+}
+
+export function splitList(text, separators) {
+    let parts = [text];
+    for (const separator of separators ?? [',']) {
+        parts = parts.flatMap(x => x.split(separator));
+    }
+
+    return parts.map(x => x.trim()).filter(x => x.length > 0);
+}
+
+export function filterItems(items, text) {
+    const key = foldText(text.trim());
+    if (!key) {
+        return items.slice();
+    }
+
+    const head = items.filter(x => foldText(x).startsWith(key));
+    return head.concat(items.filter(x => !head.includes(x) && foldText(x).includes(key)));
+}
+
+export function currentItem(items, text) {
+    const key = foldText(text.trim());
+    return items.findIndex(x => foldText(x) === key);
+}
+
+function foldText(text) {
+    return text.normalize('NFKC').toLowerCase();
+}
+
+export function nextIndex(count, index, step, accept) {
+    for (let i = index + step; (i >= 0) && (i < count); i += step) {
+        if (accept(i)) {
+            return i;
+        }
+    }
+
+    return -1;
 }
 
 export function keyName(e, mac) {
@@ -462,6 +587,7 @@ export function attach(root, dotnet, options) {
         setCalendar: calendar => view.setCalendar(calendar),
         setTexts: texts => view.setTexts(texts),
         setCommands: commands => view.setCommands(commands),
+        setResources: names => view.setResources(names),
         select: (tasks, links, active, column, rows) => view.selectFromHost(tasks, links, active, column, rows),
         showReason: text => view.showReason(text),
         writeClipboard: text => view.writeClipboard(text),
@@ -516,7 +642,7 @@ function sameText(a, b) {
 }
 
 function emptySelection() {
-    return { tasks: new Set(), excluded: new Set(), from: -1, to: -1, active: null, anchor: null, links: new Set(), rows: false, cols: null };
+    return { tasks: new Set(), excluded: new Set(), from: -1, to: -1, active: null, anchor: null, links: new Set(), rows: false, cols: null, focusCell: null };
 }
 
 class GanttView {
@@ -562,6 +688,15 @@ class GanttView {
         this.touches = new Map();
         this.pinch = null;
         this.pointerType = 'mouse';
+        this.editState = 'ready';
+        this.editCell = null;
+        this.tabStart = null;
+        this.keyQueue = [];
+        this.compositionEndAt = 0;
+        this.resources = [];
+        this.calendarInfo = null;
+        this.popup = null;
+        this.drop = null;
         this.mac = /Mac|iPhone|iPad/.test(navigator.platform ?? '');
         this.observer = new MutationObserver(() => this.rendered());
         this.observer.observe(root, { attributes: true, attributeFilter: ['data-render'] });
@@ -588,6 +723,8 @@ class GanttView {
             this.cancelDrag();
             this.closeMenu();
         });
+        this.listen(window, 'resize', () => this.placeSink());
+        this.sink = this.createSink();
         this.ensureLayers();
         this.layout();
         this.scroller.scrollLeft = options.scrollX;
@@ -622,6 +759,9 @@ class GanttView {
         this.hideReason();
         this.closeMenu();
         this.closeDialog();
+        this.closePopup();
+        this.sink?.remove();
+        this.drop?.remove();
         this.live?.cleanup?.();
     }
 
@@ -682,6 +822,7 @@ class GanttView {
 
     setCalendar(info) {
         this.calendar = createCalendar(info);
+        this.calendarInfo = info;
     }
 
     setTexts(texts) {
@@ -742,6 +883,7 @@ class GanttView {
             this.frame = requestAnimationFrame(() => {
                 this.frame = 0;
                 this.request();
+                this.placeSink();
             });
         }
 
@@ -800,8 +942,10 @@ class GanttView {
 
         this.ensureLayers();
         this.settlePending();
+        this.refreshActive();
         this.applySelection();
         this.drawOverlay();
+        this.placeSink();
         this.request();
     }
 
@@ -841,6 +985,10 @@ class GanttView {
         this.shift = shift;
         for (const name of ['corner', 'table']) {
             this.part(name)?.style.setProperty('--mussel-gantt-shift', `${-shift}px`);
+        }
+
+        if (this.sink) {
+            this.placeSink();
         }
     }
 
@@ -1306,6 +1454,10 @@ class GanttView {
             cell.classList.add('mussel-gantt-active');
             this.marked.push(cell);
         }
+
+        if (this.sink) {
+            this.placeSink();
+        }
     }
 
     activeRowElement() {
@@ -1378,12 +1530,14 @@ class GanttView {
     selectCell(id, row, col, e) {
         const s = this.selection;
         const next = emptySelection();
+        this.tabStart = null;
         if (e.shiftKey && s.anchor) {
             next.anchor = s.anchor;
             next.active = s.active ?? { id, row, col };
             next.from = s.anchor.row;
             next.to = row;
             next.cols = [s.anchor.col, col];
+            next.focusCell = { row, col };
         } else {
             next.active = { id, row, col };
             next.anchor = { id, row, col };
@@ -1703,6 +1857,11 @@ class GanttView {
             return;
         }
 
+        if (this.editState === 'committing') {
+            e.preventDefault();
+            return;
+        }
+
         this.hideReason();
         if (e.target.closest('[data-toggle]')) {
             return;
@@ -1710,12 +1869,23 @@ class GanttView {
 
         const cell = e.target.closest('.mussel-gantt-table .mussel-gantt-cell');
         if (cell) {
+            e.preventDefault();
             this.focus();
-            this.cellDown(cell, e);
+            const select = () => this.cellDown(cell, e);
+            if (this.isEditing()) {
+                this.commitEdit(select);
+            } else {
+                select();
+            }
+
             return;
         }
 
         if (e.target.closest('.mussel-gantt-body')) {
+            if (this.isEditing()) {
+                this.commitEdit(null, true);
+            }
+
             this.focus();
             e.preventDefault();
             this.bodyDown(e, false);
@@ -1723,8 +1893,8 @@ class GanttView {
     }
 
     focus() {
-        if (!this.root.contains(document.activeElement) || (document.activeElement === document.body)) {
-            this.root.focus({ preventScroll: true });
+        if (document.activeElement !== this.sink) {
+            this.sink.focus({ preventScroll: true });
         }
     }
 
@@ -2503,13 +2673,18 @@ class GanttView {
 
         if (result?.accepted) {
             entry.version = result.version;
+            entry.accepted?.(result);
             this.settlePending();
+            if (result.reason) {
+                this.showReason(result.reason, entry.point, entry.sticky);
+            }
+
             return;
         }
 
         this.revertFrom(entry);
         if (result?.reason) {
-            this.showReason(result.reason, entry.point);
+            this.showReason(result.reason, entry.point, entry.sticky);
         }
     }
 
@@ -2557,7 +2732,7 @@ class GanttView {
         this.settlePending();
     }
 
-    showReason(text, point) {
+    showReason(text, point, sticky) {
         this.hideReason();
         if (!text) {
             return;
@@ -2569,7 +2744,7 @@ class GanttView {
         reason.style.left = `${Math.round(at.x)}px`;
         reason.style.top = `${Math.round(at.y)}px`;
         this.float().append(reason);
-        this.reason = { element: reason, timer: setTimeout(() => this.hideReason(), ReasonDuration) };
+        this.reason = { element: reason, timer: sticky ? 0 : setTimeout(() => this.hideReason(), ReasonDuration) };
     }
 
     reasonPoint() {
@@ -2594,6 +2769,10 @@ class GanttView {
     }
 
     click(e) {
+        if (this.editState === 'committing') {
+            return;
+        }
+
         const toggle = e.target.closest('[data-toggle]');
         if (toggle) {
             e.preventDefault();
@@ -2617,6 +2796,11 @@ class GanttView {
         if (row) {
             if (this.state.clicks) {
                 this.call('PointerAsync', true, ElementKind.row, row.dataset.id ?? null, null, null, null, e.shiftKey, e.ctrlKey, e.altKey, e.metaKey);
+            }
+
+            const cell = target.closest('.mussel-gantt-cell');
+            if (cell && (cell === this.activeCell()) && (this.editState === 'ready')) {
+                this.beginEdit();
             }
 
             return;
@@ -2651,6 +2835,9 @@ class GanttView {
 
         this.cancelDrag();
         this.cancelLinking();
+        if (e.relatedTarget && this.isEditing()) {
+            this.commitEdit(null, true);
+        }
     }
 
     keyDown(e) {
@@ -2677,17 +2864,40 @@ class GanttView {
             return;
         }
 
+        if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+            this.hideReason();
+        }
+
         if (e.isComposing || (e.keyCode === 229)) {
+            this.closeMenu();
             return;
         }
 
-        const typing = e.target?.closest?.(InputSelector) && (e.target !== this.root);
+        if ((e.key === 'Enter') && (performance.now() - this.compositionEndAt < 50)) {
+            e.preventDefault();
+            return;
+        }
+
+        if (this.editState === 'committing') {
+            this.queueKey(e);
+            return;
+        }
+
+        const typing = (e.target !== this.sink) && e.target?.closest?.(InputSelector) && (e.target !== this.root);
         if (typing) {
             return;
         }
 
         const name = keyName(e, this.mac);
         if (!name) {
+            return;
+        }
+
+        if (this.isEditing()) {
+            if (this.popupKey(e, name) || this.editingKey(e, name)) {
+                e.preventDefault();
+            }
+
             return;
         }
 
@@ -2716,25 +2926,29 @@ class GanttView {
             return;
         }
 
-        const command = this.commandMap.get(commandKey(name));
-        if (!command || (command.name === 'Paste')) {
-            return;
-        }
-
         if ((name === 'Delete') && !this.selection.rows && (this.selection.links.size === 0)) {
+            e.preventDefault();
+            this.clearCells();
             return;
         }
 
-        if (!command.enabled && (this.inFlight.size === 0)) {
+        if (((name === 'Ctrl+C') || (name === 'Ctrl+X')) && !this.selection.rows) {
             return;
         }
 
-        e.preventDefault();
-        if (this.waiting && !command.local) {
+        const command = this.commandMap.get(commandKey(name));
+        if (command && (command.name !== 'Paste') && (command.enabled || (this.inFlight.size > 0))) {
+            e.preventDefault();
+            if (!this.waiting || command.local) {
+                this.runCommand(command, null, true);
+            }
+
             return;
         }
 
-        this.runCommand(command, null, true);
+        if (this.readyKey(name)) {
+            e.preventDefault();
+        }
     }
 
     runCommand(command, argument, force) {
@@ -2756,15 +2970,33 @@ class GanttView {
     }
 
     paste(e) {
-        if (!this.root.contains(document.activeElement) || e.target?.closest?.(InputSelector)) {
+        if (!this.root.contains(document.activeElement)) {
+            return;
+        }
+
+        const fromSink = e.target === this.sink;
+        if (!fromSink && e.target?.closest?.(InputSelector)) {
+            return;
+        }
+
+        e.preventDefault();
+        if (this.editState === 'committing') {
             return;
         }
 
         const text = e.clipboardData?.getData('text/plain') ?? '';
-        if ((this.copiedText !== null) && sameText(text, this.copiedText)) {
-            e.preventDefault();
-            this.runCommand(this.command('Paste'));
+        if (fromSink && this.isEditing()) {
+            this.insertText(parseClipboard(text)[0]?.[0] ?? '');
+            this.followPopup();
+            return;
         }
+
+        if ((this.copiedText !== null) && sameText(text, this.copiedText)) {
+            this.runCommand(this.command('Paste'), null, true);
+            return;
+        }
+
+        this.pasteCells(text);
     }
 
     writeClipboard(text) {
@@ -3134,6 +3366,1180 @@ class GanttView {
 
         this.dialog.element.remove();
         this.dialog = null;
+    }
+
+    createSink() {
+        const sink = html('textarea', 'mussel-gantt-sink');
+        sink.rows = 1;
+        sink.wrap = 'off';
+        sink.spellcheck = false;
+        sink.setAttribute('autocomplete', 'off');
+        sink.setAttribute('autocorrect', 'off');
+        sink.setAttribute('autocapitalize', 'off');
+        this.float().append(sink);
+        this.listen(sink, 'input', e => this.sinkInput(e));
+        this.listen(sink, 'compositionstart', () => this.compositionStart());
+        this.listen(sink, 'compositionend', () => {
+            this.compositionEndAt = performance.now();
+        });
+        this.listen(sink, 'copy', e => this.copyCells(e, false));
+        this.listen(sink, 'cut', e => this.copyCells(e, true));
+        return sink;
+    }
+
+    setResources(names) {
+        this.resources = names ?? [];
+    }
+
+    cellAt(row, col) {
+        return this.root.querySelector(`.mussel-gantt-table .mussel-gantt-row[aria-rowindex="${row + 2}"] .mussel-gantt-cell[data-col="${CSS.escape(col ?? '')}"]`);
+    }
+
+    activeCell() {
+        const active = this.selection.active;
+        return active ? this.cellAt(active.row, active.col) : null;
+    }
+
+    columnKind(col) {
+        return this.root.querySelector(`.mussel-gantt-corner .mussel-gantt-colhead[data-col="${CSS.escape(col ?? '')}"]`)?.dataset.kind ?? null;
+    }
+
+    isEditing() {
+        return (this.editState === 'input') || (this.editState === 'edit');
+    }
+
+    canEditCell() {
+        if (this.state.readOnly || (this.editState === 'committing')) {
+            return false;
+        }
+
+        const cell = this.activeCell();
+        return Boolean(cell) && !cell.hasAttribute('aria-readonly');
+    }
+
+    cellEditableAt(row, col) {
+        const cell = this.cellAt(row, col);
+        return cell ? !cell.hasAttribute('aria-readonly') : null;
+    }
+
+    taskIdAt(row) {
+        const element = this.root.querySelector(`.mussel-gantt-table .mussel-gantt-row[aria-rowindex="${row + 2}"]`);
+        const active = this.selection.active;
+        return element?.dataset.id ?? ((active?.row === row) ? active.id : null);
+    }
+
+    refreshActive() {
+        const active = this.selection.active;
+        if (!active || active.id) {
+            return;
+        }
+
+        const id = this.root.querySelector(`.mussel-gantt-table .mussel-gantt-row[aria-rowindex="${active.row + 2}"]`)?.dataset.id;
+        if (id) {
+            const next = { ...this.selection, active: { ...active, id }, tasks: new Set(this.selection.tasks) };
+            if (!next.rows && (next.from < 0)) {
+                next.tasks.add(id);
+            }
+
+            this.setSelection(next);
+        }
+    }
+
+    placeSink() {
+        const sink = this.sink;
+        const cell = this.activeCell();
+        sink.readOnly = !this.isEditing() && !this.canEditCell();
+        for (const entry of this.pending) {
+            for (const ghost of entry.ghosts) {
+                if (ghost.cell) {
+                    this.placeOver(ghost, this.cellAt(ghost.cell.row, ghost.cell.col));
+                }
+            }
+        }
+
+        if (!cell) {
+            sink.style.left = '-10000px';
+            sink.style.top = '0px';
+            this.placeDrop(null);
+            return;
+        }
+
+        const rect = cell.getBoundingClientRect();
+        sink.style.left = `${Math.round(rect.left)}px`;
+        sink.style.top = `${Math.round(rect.top)}px`;
+        sink.style.height = `${Math.round(rect.height)}px`;
+        this.cellWidth = rect.width;
+        this.fitSink();
+        this.placeDrop(rect);
+        this.placePopup(rect);
+    }
+
+    placeOver(element, cell) {
+        if (!cell) {
+            element.hidden = true;
+            return;
+        }
+
+        const rect = cell.getBoundingClientRect();
+        element.hidden = false;
+        element.style.left = `${Math.round(rect.left)}px`;
+        element.style.top = `${Math.round(rect.top)}px`;
+        element.style.width = `${Math.round(rect.width)}px`;
+        element.style.height = `${Math.round(rect.height)}px`;
+    }
+
+    fitSink() {
+        const sink = this.sink;
+        sink.style.width = `${Math.round(this.cellWidth ?? 0)}px`;
+        if (this.isEditing() && (sink.scrollWidth > sink.clientWidth)) {
+            sink.style.width = `${sink.scrollWidth + 4}px`;
+        }
+    }
+
+    sinkInput() {
+        if (this.editState === 'ready') {
+            if (!this.canEditCell()) {
+                this.sink.value = '';
+                return;
+            }
+
+            this.beginInput(null);
+        }
+
+        this.fitSink();
+        this.followPopup();
+    }
+
+    followPopup() {
+        if (!this.isEditing()) {
+            return;
+        }
+
+        const kind = this.dropKind();
+        if (kind === 'list') {
+            this.showList(false);
+            return;
+        }
+
+        const popup = this.popup;
+        if ((kind === 'check') && (popup?.kind === 'check')) {
+            const chosen = new Set(splitList(this.sink.value, this.texts.listSeparators).map(x => x.toUpperCase()));
+            popup.checked = new Set(popup.items.filter(x => chosen.has(x.toUpperCase())));
+            this.renderPopup();
+        }
+    }
+
+    showList(all) {
+        const modes = this.texts.modes ?? [];
+        const text = this.sink.value;
+        const items = all ? modes.slice() : filterItems(modes, text);
+        this.closePopup();
+        if (items.length === 0) {
+            return;
+        }
+
+        const current = currentItem(items, text);
+        this.popup = { kind: 'list', items, index: all ? current : Math.max(current, 0) };
+        this.renderPopup();
+    }
+
+    compositionStart() {
+        this.hideReason();
+        if ((this.editState === 'ready') && this.canEditCell()) {
+            this.beginInput(null);
+        }
+    }
+
+    beginInput(text) {
+        this.editState = 'input';
+        this.editCell = { ...this.selection.active, version: this.data().version };
+        if (text !== null) {
+            this.sink.value = text;
+            this.sink.setSelectionRange(text.length, text.length);
+        }
+
+        this.sink.classList.add('mussel-gantt-editing');
+        this.sink.classList.remove('mussel-gantt-invalid');
+        this.closeMenu();
+        this.hideReason();
+        this.placeSink();
+    }
+
+    beginEdit() {
+        if (!this.canEditCell()) {
+            return false;
+        }
+
+        this.beginInput(this.activeEditText());
+        this.editState = 'edit';
+        return true;
+    }
+
+    finishEdit() {
+        this.closePopup();
+        this.sink.value = '';
+        this.sink.classList.remove('mussel-gantt-editing', 'mussel-gantt-invalid');
+        this.editState = 'ready';
+        this.editCell = null;
+        this.placeSink();
+    }
+
+    activeEditText() {
+        const cell = this.activeCell();
+        return cell ? (cell.dataset.edit ?? cell.textContent.trim()) : '';
+    }
+
+    todayText() {
+        return formatEditDate(Number(this.root.dataset.today), this.texts);
+    }
+
+    insertText(text) {
+        this.sink.setRangeText(text, this.sink.selectionStart, this.sink.selectionEnd, 'end');
+        this.fitSink();
+    }
+
+    cellPoint(cell) {
+        const element = cell ? this.cellAt(cell.row, cell.col) : null;
+        if (!element) {
+            return this.reasonPoint();
+        }
+
+        const rect = element.getBoundingClientRect();
+        return { x: rect.left, y: rect.bottom + 2 };
+    }
+
+    pendingCell(cell, text) {
+        const element = this.cellAt(cell.row, cell.col);
+        if (!element) {
+            return null;
+        }
+
+        const overlay = html('div', 'mussel-gantt-pending-cell', text.split(/\r?\n/)[0]);
+        overlay.cell = cell;
+        this.float().append(overlay);
+        this.placeOver(overlay, element);
+        return overlay;
+    }
+
+    async commitEdit(then, force) {
+        const cell = this.editCell;
+        if (!cell) {
+            this.finishEdit();
+            then?.();
+            return;
+        }
+
+        const text = this.sink.value;
+        const previous = this.editState;
+        const call = () => this.dotnet.invokeMethodAsync('CommitCellAsync', cell.id ?? null, cell.col, text, cell.version, this.rejections, this.selectionPayload());
+        if (force || (!this.state.wait && cell.id)) {
+            const overlay = this.pendingCell(cell, text);
+            this.finishEdit();
+            const entry = this.entry(overlay ? [overlay] : [], [], this.cellPoint(cell));
+            entry.accepted = result => this.cellAccepted(cell, result);
+            entry.sticky = true;
+            this.commit(entry, call);
+            then?.();
+            return;
+        }
+
+        this.editState = 'committing';
+        this.sink.readOnly = true;
+        this.closePopup();
+        let result = null;
+        try {
+            result = await this.answered(call());
+        } catch {
+            result = null;
+            this.rejections = AllRejections;
+        }
+
+        if (this.disposed) {
+            return;
+        }
+
+        if (result) {
+            this.rejections = result.rejections;
+        }
+
+        if (result?.accepted) {
+            this.cellAccepted(cell, result);
+            this.finishEdit();
+            then?.();
+            if (result.reason) {
+                this.showReason(result.reason, this.cellPoint(cell), true);
+            }
+
+            this.replayKeys();
+            return;
+        }
+
+        if (this.state.revert || !result) {
+            this.finishEdit();
+            then?.();
+            this.showReason(result?.reason ?? '', this.cellPoint(cell), true);
+            this.replayKeys();
+            return;
+        }
+
+        this.keyQueue = [];
+        this.editState = previous;
+        this.sink.classList.add('mussel-gantt-invalid');
+        this.placeSink();
+        this.showReason(result.reason ?? '', this.cellPoint(cell), true);
+    }
+
+    cellAccepted(cell, result) {
+        const active = this.selection.active;
+        if (result?.id && !cell.id && active && (active.row === cell.row) && !active.id) {
+            this.selection = { ...this.selection, active: { ...active, id: result.id } };
+        }
+    }
+
+    replayKeys() {
+        const queue = this.keyQueue;
+        this.keyQueue = [];
+        for (const key of queue) {
+            if (this.editState === 'committing') {
+                this.keyQueue.push(key);
+                continue;
+            }
+
+            const printable = (key.key.length === 1) && !key.ctrlKey && !key.metaKey && !key.altKey;
+            if (printable && (this.editState === 'ready')) {
+                if (this.canEditCell()) {
+                    this.beginInput(key.key);
+                    this.followPopup();
+                }
+
+                continue;
+            }
+
+            if (printable && this.isEditing()) {
+                this.insertText(key.key);
+                this.followPopup();
+                continue;
+            }
+
+            this.keyDown({ ...key, target: this.sink, preventDefault() { }, stopPropagation() { } });
+        }
+    }
+
+    queueKey(e) {
+        const printable = (e.key.length === 1) && !e.ctrlKey && !e.metaKey && !e.altKey;
+        const history = (e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase());
+        if (printable || history || QueuedKeys.includes(e.key)) {
+            e.preventDefault();
+            this.keyQueue.push({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey });
+            return;
+        }
+
+        if (['Ctrl+A', 'Ctrl+D', 'Ctrl+;', 'Shift+F10', 'ContextMenu'].includes(keyName(e, this.mac))) {
+            e.preventDefault();
+        }
+    }
+
+    editingKey(e, name) {
+        const kind = this.columnKind(this.editCell?.col);
+        switch (name) {
+            case 'Escape':
+                if (this.popup) {
+                    this.closePopup();
+                } else {
+                    this.finishEdit();
+                }
+
+                this.hideReason();
+                return true;
+            case 'Enter':
+            case 'Shift+Enter':
+                this.commitEdit(() => this.enterMove(name !== 'Enter'));
+                return true;
+            case 'Alt+Enter':
+                if (kind === 'Notes') {
+                    this.insertText('\n');
+                }
+
+                return true;
+            case 'Ctrl+Enter':
+                if (this.hasCellRange()) {
+                    const text = this.sink.value;
+                    this.finishEdit();
+                    this.fillCells(text);
+                } else {
+                    this.commitEdit(null);
+                }
+
+                return true;
+            case 'Tab':
+            case 'Shift+Tab':
+                this.commitEdit(() => this.tabMove(name !== 'Tab'));
+                return true;
+            case 'F2':
+                this.editState = this.editState === 'input' ? 'edit' : 'input';
+                return true;
+            case 'Alt+ArrowDown':
+                this.toggleDrop();
+                return true;
+            case 'Alt+ArrowUp':
+                this.closePopup();
+                return true;
+            case 'Ctrl+;':
+                this.insertText(this.todayText());
+                return true;
+            default:
+                break;
+        }
+
+        if ((this.editState === 'input') && /^(Ctrl\+)?(Shift\+)?(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|PageUp|PageDown)$/.test(name)) {
+            this.commitEdit(() => this.readyKey(name));
+            return true;
+        }
+
+        return false;
+    }
+
+    readyKey(name) {
+        switch (name) {
+            case 'ArrowUp':
+                this.moveBy(-1, 0);
+                return true;
+            case 'ArrowDown':
+                this.moveBy(1, 0);
+                return true;
+            case 'ArrowLeft':
+                this.moveBy(0, -1);
+                return true;
+            case 'ArrowRight':
+                this.moveBy(0, 1);
+                return true;
+            case 'Shift+ArrowUp':
+                this.extendBy(-1, 0);
+                return true;
+            case 'Shift+ArrowDown':
+                this.extendBy(1, 0);
+                return true;
+            case 'Shift+ArrowLeft':
+                this.extendBy(0, -1);
+                return true;
+            case 'Shift+ArrowRight':
+                this.extendBy(0, 1);
+                return true;
+            case 'Ctrl+ArrowUp':
+            case 'Ctrl+Shift+ArrowUp':
+                this.jump(-1, 0, name.includes('Shift'));
+                return true;
+            case 'Ctrl+ArrowDown':
+            case 'Ctrl+Shift+ArrowDown':
+                this.jump(1, 0, name.includes('Shift'));
+                return true;
+            case 'Ctrl+ArrowLeft':
+            case 'Ctrl+Shift+ArrowLeft':
+                this.jump(0, -1, name.includes('Shift'));
+                return true;
+            case 'Ctrl+ArrowRight':
+            case 'Ctrl+Shift+ArrowRight':
+                this.jump(0, 1, name.includes('Shift'));
+                return true;
+            case 'Home':
+            case 'Shift+Home':
+                this.jump(0, -1, name !== 'Home');
+                return true;
+            case 'End':
+            case 'Shift+End':
+                this.jump(0, 1, name !== 'End');
+                return true;
+            case 'Ctrl+Home':
+                this.moveTo(0, this.columns()[0]);
+                return true;
+            case 'Ctrl+Shift+Home':
+                this.extendTo(0, this.columns()[0]);
+                return true;
+            case 'Ctrl+End':
+                this.moveTo(this.lastTaskRow(), this.columns().at(-1));
+                return true;
+            case 'Ctrl+Shift+End':
+                this.extendTo(this.lastTaskRow(), this.columns().at(-1));
+                return true;
+            case 'PageUp':
+            case 'PageDown':
+            case 'Shift+PageUp':
+            case 'Shift+PageDown':
+                this.page(name.endsWith('PageUp') ? -1 : 1, name.startsWith('Shift'));
+                return true;
+            case 'Enter':
+            case 'Shift+Enter':
+                this.enterMove(name !== 'Enter');
+                return true;
+            case 'Tab':
+            case 'Shift+Tab':
+                this.tabMove(name !== 'Tab');
+                return true;
+            case 'F2':
+                this.beginEdit();
+                return true;
+            case 'Backspace':
+                if (this.canEditCell()) {
+                    this.beginInput('');
+                }
+
+                return true;
+            case 'Alt+ArrowDown':
+                this.openDrop();
+                return true;
+            case 'Ctrl+;':
+                if (this.canEditCell()) {
+                    this.beginInput(this.todayText());
+                }
+
+                return true;
+            case 'Ctrl+Enter':
+                this.fillCells(this.activeEditText());
+                return true;
+            case 'Ctrl+D':
+                this.fillDown();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    moveTo(row, col, keep) {
+        const rows = this.data().rows;
+        if ((rows === 0) || !col) {
+            return;
+        }
+
+        const target = Math.max(0, Math.min(rows - 1, row));
+        const id = this.taskIdAt(target);
+        if (keep) {
+            this.setSelection({ ...this.selection, active: { id, row: target, col } });
+        } else {
+            const next = emptySelection();
+            next.active = { id, row: target, col };
+            next.anchor = { id, row: target, col };
+            next.cols = [col, col];
+            if (id) {
+                next.tasks.add(id);
+            }
+
+            this.tabStart = null;
+            this.setSelection(next);
+        }
+
+        this.scrollToCell(target, col);
+    }
+
+    scrollToCell(row, col) {
+        const d = this.data();
+        const top = row * d.rowHeight;
+        const height = Math.max(d.rowHeight, this.scroller.clientHeight - (d.rowHeight * 2));
+        if (top < this.scroller.scrollTop) {
+            this.scroller.scrollTop = top;
+        } else if (top + d.rowHeight > this.scroller.scrollTop + height) {
+            this.scroller.scrollTop = top + d.rowHeight - height;
+        }
+
+        const flow = this.root.querySelector('.mussel-gantt-corner .mussel-gantt-flow');
+        const head = flow?.querySelector(`.mussel-gantt-colhead[data-col="${CSS.escape(col)}"]`);
+        const clip = this.root.querySelector('.mussel-gantt-corner .mussel-gantt-flowclip');
+        if (head && clip) {
+            this.setShift(revealShift(this.shift, head.offsetLeft - flow.offsetLeft, head.offsetWidth, clip.clientWidth));
+        }
+
+        this.request();
+        requestAnimationFrame(() => this.placeSink());
+    }
+
+    moveBy(dr, dc) {
+        const active = this.selection.active;
+        if (!active) {
+            return;
+        }
+
+        const columns = this.columns();
+        const index = Math.max(0, Math.min(columns.length - 1, columns.indexOf(active.col) + dc));
+        this.moveTo(active.row + dr, columns[index]);
+    }
+
+    extendBy(dr, dc) {
+        const s = this.selection;
+        if (!s.active) {
+            return;
+        }
+
+        const columns = this.columns();
+        const focus = s.focusCell ?? { row: s.active.row, col: s.active.col };
+        const row = Math.max(0, Math.min(this.data().rows - 1, focus.row + dr));
+        const col = columns[Math.max(0, Math.min(columns.length - 1, columns.indexOf(focus.col) + dc))];
+        this.extendTo(row, col);
+    }
+
+    extendTo(row, col) {
+        const s = this.selection;
+        const anchor = s.anchor ?? s.active;
+        if (!anchor) {
+            return;
+        }
+
+        const next = { ...s, tasks: new Set(), excluded: new Set(), links: new Set(), rows: false, from: anchor.row, to: row, cols: [anchor.col, col], focusCell: { row, col } };
+        this.setSelection(next);
+        this.scrollToCell(row, col);
+    }
+
+    jump(dr, dc, extend) {
+        const s = this.selection;
+        if (!s.active) {
+            return;
+        }
+
+        const columns = this.columns();
+        const focus = extend ? (s.focusCell ?? s.active) : s.active;
+        const row = dr < 0 ? 0 : dr > 0 ? this.lastTaskRow() : focus.row;
+        const col = dc < 0 ? columns[0] : dc > 0 ? columns.at(-1) : focus.col;
+        if (extend) {
+            this.extendTo(row, col);
+        } else {
+            this.moveTo(row, col);
+        }
+    }
+
+    page(step, extend) {
+        const s = this.selection;
+        if (!s.active) {
+            return;
+        }
+
+        const d = this.data();
+        const rows = Math.max(1, Math.floor((this.scroller.clientHeight - (d.rowHeight * 2)) / d.rowHeight) - 1);
+        if (extend) {
+            const focus = s.focusCell ?? s.active;
+            this.extendTo(Math.max(0, Math.min(d.rows - 1, focus.row + (step * rows))), focus.col);
+            return;
+        }
+
+        this.moveTo(s.active.row + (step * rows), s.active.col);
+    }
+
+    lastTaskRow() {
+        return Math.max(0, this.state.readOnly ? this.data().rows - 1 : this.data().rows - 2);
+    }
+
+    rangeBounds() {
+        const s = this.selection;
+        if (!s.active) {
+            return null;
+        }
+
+        const columns = this.columns();
+        const cols = s.cols ?? [s.active.col, s.active.col];
+        const first = s.from >= 0 ? s.from : s.active.row;
+        const last = s.to >= 0 ? s.to : s.active.row;
+        const left = columns.indexOf(cols[0]);
+        const right = columns.indexOf(cols[1]);
+        return { top: Math.min(first, last), bottom: Math.max(first, last), left: Math.max(0, Math.min(left, right)), right: Math.max(left, right), columns };
+    }
+
+    hasCellRange() {
+        const bounds = this.rangeBounds();
+        return Boolean(bounds) && !this.selection.rows && ((bounds.top !== bounds.bottom) || (bounds.left !== bounds.right));
+    }
+
+    enterMove(back) {
+        const active = this.selection.active;
+        if (!active) {
+            return;
+        }
+
+        if (this.hasCellRange()) {
+            this.moveInRange('col', back);
+            return;
+        }
+
+        const col = (!back && this.tabStart) ? this.tabStart : active.col;
+        const row = nextIndex(this.data().rows, active.row, back ? -1 : 1, x => this.cellEditableAt(x, col) !== false);
+        if (row >= 0) {
+            this.moveTo(row, col);
+        }
+    }
+
+    tabMove(back) {
+        const active = this.selection.active;
+        if (!active) {
+            return;
+        }
+
+        if (this.hasCellRange()) {
+            this.moveInRange('row', back);
+            return;
+        }
+
+        const columns = this.columns();
+        const width = columns.length;
+        const position = (active.row * width) + columns.indexOf(active.col);
+        const next = nextIndex(this.data().rows * width, position, back ? -1 : 1, x => this.cellEditableAt(Math.floor(x / width), columns[x % width]) !== false);
+        if (next < 0) {
+            return;
+        }
+
+        const start = this.tabStart ?? active.col;
+        const row = Math.floor(next / width);
+        this.moveTo(row, columns[next % width]);
+        if (!back && (row === active.row)) {
+            this.tabStart = start;
+        }
+    }
+
+    moveInRange(order, back) {
+        const bounds = this.rangeBounds();
+        const active = this.selection.active;
+        const cells = [];
+        if (order === 'row') {
+            for (let r = bounds.top; r <= bounds.bottom; r++) {
+                for (let c = bounds.left; c <= bounds.right; c++) {
+                    cells.push([r, bounds.columns[c]]);
+                }
+            }
+        } else {
+            for (let c = bounds.left; c <= bounds.right; c++) {
+                for (let r = bounds.top; r <= bounds.bottom; r++) {
+                    cells.push([r, bounds.columns[c]]);
+                }
+            }
+        }
+
+        const index = cells.findIndex(x => (x[0] === active.row) && (x[1] === active.col));
+        for (let i = 1; i <= cells.length; i++) {
+            const [row, col] = cells[(((index + (back ? -i : i)) % cells.length) + cells.length) % cells.length];
+            if (this.cellEditableAt(row, col) !== false) {
+                this.moveTo(row, col, true);
+                return;
+            }
+        }
+    }
+
+    sendCells(method, ...args) {
+        const entry = this.entry([], [], this.reasonPoint());
+        entry.sticky = true;
+        this.commit(entry, () => this.dotnet.invokeMethodAsync(method, ...args, this.rejections, this.selectionPayload()));
+    }
+
+    fillCells(text) {
+        if (!this.editable() || !this.hasCellRange()) {
+            return;
+        }
+
+        const b = this.rangeBounds();
+        this.sendCells('FillCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right], text);
+    }
+
+    fillDown() {
+        const b = this.rangeBounds();
+        if (!this.editable() || !b) {
+            return;
+        }
+
+        const top = b.top === b.bottom ? b.top - 1 : b.top;
+        if (top >= 0) {
+            this.sendCells('FillCellsAsync', top, b.bottom, b.columns[b.left], b.columns[b.right], null);
+        }
+    }
+
+    clearCells() {
+        const b = this.rangeBounds();
+        if (this.editable() && b) {
+            this.sendCells('ClearCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right]);
+        }
+    }
+
+    renderedRange(b) {
+        const rows = [];
+        for (let r = b.top; r <= b.bottom; r++) {
+            const row = [];
+            for (let c = b.left; c <= b.right; c++) {
+                const cell = this.cellAt(r, b.columns[c]);
+                if (!cell) {
+                    return null;
+                }
+
+                row.push(cell.dataset.edit ?? cell.textContent.trim());
+            }
+
+            rows.push(row);
+        }
+
+        return rows;
+    }
+
+    copyCells(e, cut) {
+        if ((this.editState !== 'ready') || this.selection.rows || !this.selection.active) {
+            return;
+        }
+
+        e.preventDefault();
+        const b = this.rangeBounds();
+        const clear = () => {
+            if (cut && this.editable()) {
+                this.sendCells('ClearCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right]);
+            }
+        };
+        const rendered = this.renderedRange(b);
+        if (rendered && e.clipboardData) {
+            e.clipboardData.setData('text/plain', toTsv(rendered));
+            clear();
+            return;
+        }
+
+        this.dotnet.invokeMethodAsync('CopyCells', b.top, b.bottom, b.columns[b.left], b.columns[b.right])
+            .then(text => navigator.clipboard?.writeText(text))
+            .then(clear)
+            .catch(() => { });
+    }
+
+    pasteCells(text) {
+        if (!this.editable() || !this.selection.active) {
+            return;
+        }
+
+        const values = parseClipboard(text);
+        if (values.length === 0) {
+            return;
+        }
+
+        const single = (values.length === 1) && (values[0].length === 1);
+        if (single && !this.hasCellRange()) {
+            if (this.canEditCell()) {
+                this.beginInput(values[0][0]);
+                this.commitEdit(null);
+            }
+
+            return;
+        }
+
+        if (single) {
+            this.fillCells(values[0][0]);
+            return;
+        }
+
+        const b = this.rangeBounds();
+        this.sendCells('PasteCellsAsync', b.top, b.columns[b.left], values);
+    }
+
+    dropKind() {
+        switch (this.columnKind(this.selection.active?.col)) {
+            case 'Start':
+            case 'Finish':
+                return 'calendar';
+            case 'Mode':
+                return 'list';
+            case 'Resources':
+                return 'check';
+            default:
+                return null;
+        }
+    }
+
+    placeDrop(rect) {
+        const show = rect && this.dropKind() && this.canEditCell();
+        if (!show) {
+            if (this.drop) {
+                this.drop.hidden = true;
+            }
+
+            return;
+        }
+
+        if (!this.drop) {
+            const drop = html('button', 'mussel-gantt-drop');
+            drop.type = 'button';
+            drop.tabIndex = -1;
+            drop.setAttribute('aria-hidden', 'true');
+            drop.addEventListener('pointerdown', e => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+            drop.addEventListener('click', e => {
+                e.preventDefault();
+                this.toggleDrop();
+            });
+            this.float().append(drop);
+            this.drop = drop;
+        }
+
+        this.drop.hidden = false;
+        this.drop.style.left = `${Math.round(rect.right - 16)}px`;
+        this.drop.style.top = `${Math.round(rect.top)}px`;
+        this.drop.style.height = `${Math.round(rect.height)}px`;
+    }
+
+    toggleDrop() {
+        if (this.popup) {
+            this.closePopup();
+        } else {
+            this.openDrop();
+        }
+    }
+
+    openDrop() {
+        const kind = this.dropKind();
+        if (!kind || !this.canEditCell()) {
+            return;
+        }
+
+        if (this.editState === 'ready') {
+            this.beginEdit();
+        }
+
+        if (kind === 'calendar') {
+            const day = Number(this.activeCell()?.dataset.day ?? this.root.dataset.today);
+            this.popup = { kind, day, month: dateParts(day) };
+        } else if (kind === 'list') {
+            this.showList(true);
+            return;
+        } else {
+            const chosen = new Set(splitList(this.sink.value, this.texts.listSeparators).map(x => x.toUpperCase()));
+            this.popup = { kind, items: this.resources, index: 0, checked: new Set(this.resources.filter(x => chosen.has(x.toUpperCase()))) };
+        }
+
+        this.renderPopup();
+    }
+
+    closePopup() {
+        this.popup?.element?.remove();
+        this.popup = null;
+    }
+
+    renderPopup() {
+        const popup = this.popup;
+        popup.element?.remove();
+        const element = html('div', `mussel-gantt-popup mussel-gantt-popup-${popup.kind}`);
+        element.addEventListener('pointerdown', e => e.preventDefault());
+        if (popup.kind === 'calendar') {
+            this.buildCalendar(element, popup);
+        } else {
+            element.setAttribute('role', 'listbox');
+            popup.items.forEach((item, index) => {
+                const option = html('div', 'mussel-gantt-popup-item', item);
+                option.setAttribute('role', 'option');
+                option.dataset.index = String(index);
+                option.classList.toggle('mussel-gantt-popup-focus', index === popup.index);
+                if (popup.kind === 'check') {
+                    option.setAttribute('aria-checked', popup.checked.has(item) ? 'true' : 'false');
+                }
+
+                element.append(option);
+            });
+            element.addEventListener('click', e => {
+                const option = e.target.closest('.mussel-gantt-popup-item');
+                if (option) {
+                    this.pickItem(Number(option.dataset.index), false);
+                }
+            });
+        }
+
+        this.float().append(element);
+        popup.element = element;
+        const cell = this.activeCell();
+        if (cell) {
+            this.placePopup(cell.getBoundingClientRect());
+        }
+    }
+
+    buildCalendar(element, popup) {
+        const { y, m } = popup.month;
+        const weekStart = this.state.weekStart ?? 1;
+        const head = html('div', 'mussel-gantt-calendar-head');
+        const previous = html('button', 'mussel-gantt-calendar-previous', '‹');
+        const next = html('button', 'mussel-gantt-calendar-next', '›');
+        previous.type = 'button';
+        next.type = 'button';
+        previous.addEventListener('click', () => this.shiftMonth(-1));
+        next.addEventListener('click', () => this.shiftMonth(1));
+        head.append(previous, html('span', 'mussel-gantt-calendar-title', formatYearMonth(this.texts.yearMonth, y, m, this.texts)), next);
+        const grid = html('div', 'mussel-gantt-calendar-grid');
+        for (let i = 0; i < 7; i++) {
+            grid.append(html('span', 'mussel-gantt-calendar-weekday', this.texts.dayNames?.[(weekStart + i) % 7] ?? ''));
+        }
+
+        const today = Number(this.root.dataset.today);
+        for (const day of monthGrid(y, m, weekStart)) {
+            const parts = dateParts(day);
+            const button = html('button', 'mussel-gantt-calendar-day', String(parts.d));
+            button.type = 'button';
+            button.dataset.day = String(day);
+            button.classList.toggle('mussel-gantt-calendar-other', parts.m !== m);
+            button.classList.toggle('mussel-gantt-calendar-off', !this.calendar.isWorking(day));
+            button.classList.toggle('mussel-gantt-calendar-today', day === today);
+            button.classList.toggle('mussel-gantt-popup-focus', day === popup.day);
+            const name = this.calendarInfo?.names?.[day];
+            if (name) {
+                button.title = name;
+            }
+
+            const color = this.calendarInfo?.colors?.[day];
+            if (color) {
+                button.style.setProperty('--mussel-gantt-day-color', color);
+                button.classList.add('mussel-gantt-calendar-colored');
+            }
+
+            grid.append(button);
+        }
+
+        grid.addEventListener('click', e => {
+            const button = e.target.closest('.mussel-gantt-calendar-day');
+            if (button) {
+                this.pickDay(Number(button.dataset.day), null);
+            }
+        });
+        const footer = html('button', 'mussel-gantt-calendar-today-button', this.texts.todayText ?? '');
+        footer.type = 'button';
+        footer.addEventListener('click', () => this.pickDay(today, null));
+        element.setAttribute('role', 'dialog');
+        element.append(head, grid, footer);
+    }
+
+    placePopup(rect) {
+        const element = this.popup?.element;
+        if (!element || !rect) {
+            return;
+        }
+
+        const height = element.offsetHeight;
+        const below = rect.bottom + height <= window.innerHeight;
+        element.style.left = `${Math.round(Math.max(0, Math.min(rect.left, window.innerWidth - element.offsetWidth)))}px`;
+        element.style.top = `${Math.round(below ? rect.bottom : Math.max(0, rect.top - height))}px`;
+    }
+
+    shiftMonth(step) {
+        const popup = this.popup;
+        const { y, m, d } = dateParts(popup.day);
+        const month = (y * 12) + (m - 1) + step;
+        const year = Math.floor(month / 12);
+        const index = (month % 12) + 1;
+        const last = dateParts(dayNumber(year, index + 1, 1) - 1).d;
+        popup.day = dayNumber(year, index, Math.min(d, last));
+        popup.month = dateParts(popup.day);
+        this.renderPopup();
+    }
+
+    moveDay(step) {
+        const popup = this.popup;
+        popup.day += step;
+        popup.month = dateParts(popup.day);
+        this.renderPopup();
+    }
+
+    pickDay(day, then) {
+        this.sink.value = formatEditDate(day, this.texts);
+        this.commitEdit(then);
+    }
+
+    pickItem(index, move, then) {
+        const popup = this.popup;
+        if (popup.kind === 'check') {
+            const item = popup.items[index];
+            if (item === undefined) {
+                return;
+            }
+
+            if (popup.checked.has(item)) {
+                popup.checked.delete(item);
+            } else {
+                popup.checked.add(item);
+            }
+
+            popup.index = index;
+            this.sink.value = popup.items.filter(x => popup.checked.has(x)).join(this.texts.listSeparator ?? ',');
+            this.renderPopup();
+            return;
+        }
+
+        const item = popup.items[index];
+        if (item !== undefined) {
+            this.sink.value = item;
+        }
+
+        this.commitEdit(move ? then : null);
+    }
+
+    popupKey(e, name) {
+        const popup = this.popup;
+        if (!popup || !this.isEditing()) {
+            return false;
+        }
+
+        if (popup.kind === 'calendar') {
+            switch (name) {
+                case 'ArrowLeft':
+                    this.moveDay(-1);
+                    return true;
+                case 'ArrowRight':
+                    this.moveDay(1);
+                    return true;
+                case 'ArrowUp':
+                    this.moveDay(-7);
+                    return true;
+                case 'ArrowDown':
+                    this.moveDay(7);
+                    return true;
+                case 'PageUp':
+                    this.shiftMonth(-1);
+                    return true;
+                case 'PageDown':
+                    this.shiftMonth(1);
+                    return true;
+                case 'Enter':
+                case 'Shift+Enter':
+                    this.pickDay(popup.day, () => this.enterMove(name !== 'Enter'));
+                    return true;
+                case 'Tab':
+                case 'Shift+Tab':
+                    this.pickDay(popup.day, () => this.tabMove(name !== 'Tab'));
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        switch (name) {
+            case 'ArrowUp':
+            case 'ArrowDown':
+            case 'PageUp':
+            case 'PageDown': {
+                const step = name === 'ArrowUp' ? -1 : name === 'ArrowDown' ? 1 : name === 'PageUp' ? -8 : 8;
+                popup.index = Math.max(0, Math.min(popup.items.length - 1, popup.index + step));
+                this.renderPopup();
+                return true;
+            }
+
+            case 'Space':
+                if (popup.kind === 'check') {
+                    this.pickItem(popup.index, false);
+                    return true;
+                }
+
+                return false;
+            case 'Enter':
+            case 'Shift+Enter':
+                if (popup.kind === 'check') {
+                    this.commitEdit(() => this.enterMove(name !== 'Enter'));
+                } else {
+                    this.pickItem(popup.index, true, () => this.enterMove(name !== 'Enter'));
+                }
+
+                return true;
+            case 'Tab':
+            case 'Shift+Tab':
+                if (popup.kind === 'check') {
+                    this.commitEdit(() => this.tabMove(name !== 'Tab'));
+                } else {
+                    this.pickItem(popup.index, true, () => this.tabMove(name !== 'Tab'));
+                }
+
+                return true;
+            default:
+                return false;
+        }
     }
 
     touchDown(e) {

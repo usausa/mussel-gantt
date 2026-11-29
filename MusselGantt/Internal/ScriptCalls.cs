@@ -100,13 +100,13 @@ internal sealed record ScriptOptions
     public required double DefaultDayWidth { get; init; }
 }
 
-internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies);
+internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies, bool Revert, int WeekStart);
 
 internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? Id = null);
 
 internal sealed record ScriptCommand(string Name, IReadOnlyList<string> Keys, bool Enabled, bool Local);
 
-internal sealed record ScriptCalendar(IReadOnlyList<int> Off, IReadOnlyList<int> Days);
+internal sealed record ScriptCalendar(IReadOnlyList<int> Off, IReadOnlyList<int> Days, IReadOnlyDictionary<string, string> Names, IReadOnlyDictionary<string, string> Colors);
 
 internal sealed record ScriptTexts
 {
@@ -129,6 +129,16 @@ internal sealed record ScriptTexts
     public required IReadOnlyDictionary<string, string> Reasons { get; init; }
 
     public required IReadOnlyList<string> DependencyTypes { get; init; }
+
+    public required IReadOnlyList<string> Modes { get; init; }
+
+    public required string YearMonth { get; init; }
+
+    public required string ListSeparator { get; init; }
+
+    public required IReadOnlyList<string> ListSeparators { get; init; }
+
+    public required string TodayText { get; init; }
 
     public required string DependencyTitle { get; init; }
 
@@ -163,6 +173,7 @@ internal sealed record ScriptDependency(string PredecessorId, string SuccessorId
 [JsonSerializable(typeof(List<ScriptMenuEntry>))]
 [JsonSerializable(typeof(ScriptTargets))]
 [JsonSerializable(typeof(ScriptDependency))]
+[JsonSerializable(typeof(List<string>))]
 internal sealed partial class ScriptJsonContext : JsonSerializerContext;
 
 internal static class ScriptJson
@@ -184,4 +195,6 @@ internal static class ScriptJson
     public static JsonElement ToElement(ScriptTargets value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptTargets);
 
     public static JsonElement ToElement(ScriptDependency value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDependency);
+
+    public static JsonElement ToElement(List<string> value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ListString);
 }

@@ -95,6 +95,11 @@ public static class JapaneseTexts
             ["HideColumn"] = "列を隠す",
             ["ShowColumn"] = "列を出す"
         },
+        Modes = new Dictionary<GanttTaskMode, string>
+        {
+            [GanttTaskMode.Auto] = "自動スケジュール",
+            [GanttTaskMode.Manual] = "手動スケジュール"
+        },
         DependencyTypes = new Dictionary<GanttDependencyType, string>
         {
             [GanttDependencyType.FinishToStart] = "終了-開始 (FS)",
@@ -103,6 +108,8 @@ public static class JapaneseTexts
             [GanttDependencyType.StartToFinish] = "開始-終了 (SF)"
         },
         ShowColumnFormat = "「{0}」を出す",
+        TodayText = "今日",
+        UnreadCellsFormat = "{0} 個のセルを読めませんでした",
         DependencyTitle = "タスクの依存",
         PredecessorLabel = "先行",
         SuccessorLabel = "後続",

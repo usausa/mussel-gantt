@@ -209,6 +209,59 @@ internal static class TextFormats
         return (dependencies, null);
     }
 
+    public static IEnumerable<string> SplitList(string text, GanttLanguage language) => Split(text, language.ListSeparators);
+
+    public static string FoldWidth(string text)
+    {
+        if (!text.AsSpan().ContainsAnyInRange('\u3000', '\uFF5E'))
+        {
+            return text;
+        }
+
+        return String.Create(text.Length, text, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+            {
+                var c = source[i];
+                span[i] = c switch
+                {
+                    '\u3000' => ' ',
+                    >= '\uFF01' and <= '\uFF5E' => (char)(c - 0xFEE0),
+                    _ => c
+                };
+            }
+        });
+    }
+
+    public static GanttReason? ReadProgress(string text, out int progress)
+    {
+        progress = 0;
+        var value = FoldWidth(text).Trim();
+        var number = (value.Length > 0) && (value[^1] == '%') ? value[..^1].TrimEnd() : value;
+        if ((number.Length == 0) || !Int32.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out progress))
+        {
+            return Reason(GanttReasonKind.Unreadable, value);
+        }
+
+        return progress > 100 ? Reason(GanttReasonKind.OutOfRange, value) : null;
+    }
+
+    public static GanttReason? ReadDate(string text, GanttLanguage language, DateOnly reference, out DateOnly date)
+    {
+        var value = StripDayName(FoldWidth(text).Trim(), language.Culture);
+        if (!DateOnly.TryParse(value, language.Culture, DateTimeStyles.AllowWhiteSpaces, out date))
+        {
+            return Reason(GanttReasonKind.Unreadable, text.Trim());
+        }
+
+        if ((CountNumbers(value) == 2) && (NearestYear(date.Month, date.Day, reference) is { } nearest))
+        {
+            date = nearest;
+        }
+
+        return null;
+    }
+
     public static GanttReason? ReadLag(string text, GanttLanguage language, out GanttLag lag)
     {
         lag = default;
@@ -294,6 +347,60 @@ internal static class TextFormats
         }
 
         return parts.Select(static x => x.Trim()).Where(static x => x.Length > 0);
+    }
+
+    private static string StripDayName(string text, CultureInfo culture)
+    {
+        var format = culture.DateTimeFormat;
+        var english = CultureInfo.InvariantCulture.DateTimeFormat;
+        var names = format.AbbreviatedDayNames.Concat(format.DayNames).Concat(english.AbbreviatedDayNames).Concat(english.DayNames)
+            .Where(static x => x.Length > 0)
+            .OrderByDescending(static x => x.Length)
+            .ToArray();
+        var value = text;
+        foreach (var name in names)
+        {
+            if (value.EndsWith($"({name})", StringComparison.OrdinalIgnoreCase))
+            {
+                value = value[..^(name.Length + 2)].TrimEnd();
+                break;
+            }
+
+            if (value.EndsWith(name, StringComparison.OrdinalIgnoreCase) && (value.Length > name.Length) && !Char.IsLetter(value[^(name.Length + 1)]))
+            {
+                value = value[..^name.Length].TrimEnd(' ', ',');
+                break;
+            }
+        }
+
+        foreach (var name in names)
+        {
+            if (value.StartsWith($"({name})", StringComparison.OrdinalIgnoreCase))
+            {
+                return value[(name.Length + 2)..].TrimStart();
+            }
+
+            if (value.StartsWith(name, StringComparison.OrdinalIgnoreCase) && (value.Length > name.Length) && !Char.IsLetter(value[name.Length]))
+            {
+                return value[name.Length..].TrimStart(' ', ',');
+            }
+        }
+
+        return value;
+    }
+
+    private static int CountNumbers(string text)
+    {
+        var count = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (Char.IsAsciiDigit(text[i]) && ((i == 0) || !Char.IsAsciiDigit(text[i - 1])))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private static int CountDigits(string text, int start)

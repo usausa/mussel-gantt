@@ -13,7 +13,7 @@ public sealed partial class MusselGanttView
 
     private static readonly object EmptyKey = new();
 
-    private static readonly TableRowData EmptyRowData = new(RowKind.Empty, null, string.Empty, 0, false, string.Empty);
+    private static readonly TableRowData EmptyRowData = new(RowKind.Empty, null, string.Empty, 0, false, string.Empty) { Permissions = GanttTaskPermissions.All };
 
     private TableRowData? previousTotalRow;
 
@@ -139,11 +139,20 @@ public sealed partial class MusselGanttView
             Progress = task.Progress,
             Manual = task.Mode == GanttTaskMode.Manual,
             Notes = FirstLine(task.Notes),
+            NotesText = task.Notes ?? string.Empty,
+            ModeText = Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
+            StartEdit = EditDate(task.Start),
+            FinishEdit = EditDate(task.Finish),
+            StartDay = task.Start.DayNumber,
+            FinishDay = task.Finish.DayNumber,
+            Permissions = PermissionsOf(task),
             StartIssue = Issues(violations, GanttTaskEnd.Start),
             FinishIssue = Issues(violations, GanttTaskEnd.Finish),
             Color = colors.TryGetValue(task.Id, out var color) ? ColorValue(color) : null
         };
     }
+
+    internal string EditDate(DateOnly date) => date.ToString("d", language.Culture);
 
     private TableRowData CreateTotalRow()
     {

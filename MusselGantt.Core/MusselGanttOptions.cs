@@ -60,6 +60,8 @@ public sealed class MusselGanttOptions
 
     internal string DependencyTypeName(GanttDependencyType type, CultureInfo culture) => Find(culture, static x => x.DependencyTypes, type) ?? type.ToString();
 
+    internal string ModeName(GanttTaskMode mode, CultureInfo culture) => Find(culture, static x => x.Modes, mode) ?? mode.ToString();
+
     internal string ReasonTemplate(GanttReasonKind kind, CultureInfo culture) => Find(culture, static x => x.Reasons, kind) ?? "{0}";
 
     internal string Text(CultureInfo culture, Func<GanttTexts, string?> pick) => Find(culture, pick) ?? string.Empty;

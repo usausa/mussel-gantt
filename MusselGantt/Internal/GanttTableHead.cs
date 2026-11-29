@@ -58,14 +58,15 @@ internal sealed class GanttTableHead : ComponentBase
         builder.AddAttribute(12, "role", "columnheader");
         builder.AddAttribute(13, "aria-colindex", index + 1);
         builder.AddAttribute(14, "data-col", column.Id);
-        builder.AddAttribute(15, "style", Columns.Styles[index]);
-        builder.OpenElement(16, "span");
-        builder.AddAttribute(17, "class", "mussel-gantt-colhead-text");
-        builder.AddContent(18, Texts[index]);
+        builder.AddAttribute(15, "data-kind", column.Kind.ToString());
+        builder.AddAttribute(16, "style", Columns.Styles[index]);
+        builder.OpenElement(17, "span");
+        builder.AddAttribute(18, "class", "mussel-gantt-colhead-text");
+        builder.AddContent(19, Texts[index]);
         builder.CloseElement();
-        builder.OpenElement(19, "span");
-        builder.AddAttribute(20, "class", "mussel-gantt-resize");
-        builder.AddAttribute(21, "data-resize", column.Id);
+        builder.OpenElement(20, "span");
+        builder.AddAttribute(21, "class", "mussel-gantt-resize");
+        builder.AddAttribute(22, "data-resize", column.Id);
         builder.CloseElement();
         builder.CloseElement();
     }

@@ -97,6 +97,11 @@ public sealed record GanttTexts
             ["HideColumn"] = "Hide Column",
             ["ShowColumn"] = "Show Column"
         },
+        Modes = new Dictionary<GanttTaskMode, string>
+        {
+            [GanttTaskMode.Auto] = "Auto Scheduled",
+            [GanttTaskMode.Manual] = "Manually Scheduled"
+        },
         DependencyTypes = new Dictionary<GanttDependencyType, string>
         {
             [GanttDependencyType.FinishToStart] = "Finish-to-Start (FS)",
@@ -105,6 +110,8 @@ public sealed record GanttTexts
             [GanttDependencyType.StartToFinish] = "Start-to-Finish (SF)"
         },
         ShowColumnFormat = "Show {0}",
+        TodayText = "Today",
+        UnreadCellsFormat = "{0} cell(s) could not be read.",
         DependencyTitle = "Task Dependency",
         PredecessorLabel = "From",
         SuccessorLabel = "To",
@@ -137,6 +144,12 @@ public sealed record GanttTexts
     public IReadOnlyDictionary<string, string> Commands { get; init; } = ImmutableDictionary<string, string>.Empty;
 
     public IReadOnlyDictionary<GanttDependencyType, string> DependencyTypes { get; init; } = ImmutableDictionary<GanttDependencyType, string>.Empty;
+
+    public IReadOnlyDictionary<GanttTaskMode, string> Modes { get; init; } = ImmutableDictionary<GanttTaskMode, string>.Empty;
+
+    public string? UnreadCellsFormat { get; init; }
+
+    public string? TodayText { get; init; }
 
     public string? ShowColumnFormat { get; init; }
 

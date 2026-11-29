@@ -80,6 +80,20 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public string? FinishIssue { get; init; }
 
     public string? Color { get; init; }
+
+    public GanttTaskPermissions Permissions { get; init; }
+
+    public string StartEdit { get; init; } = string.Empty;
+
+    public int StartDay { get; init; }
+
+    public int FinishDay { get; init; }
+
+    public string FinishEdit { get; init; } = string.Empty;
+
+    public string ModeText { get; init; } = string.Empty;
+
+    public string NotesText { get; init; } = string.Empty;
 }
 
 internal enum BarShape

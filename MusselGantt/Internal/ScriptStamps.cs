@@ -4,6 +4,8 @@ internal sealed class ScriptStamps
 {
     private const GanttChangeParts DateParts = GanttChangeParts.Dates | GanttChangeParts.Kind | GanttChangeParts.Parent;
 
+    private const GanttChangeParts ProgressParts = GanttChangeParts.Progress | GanttChangeParts.Kind;
+
     private readonly Dictionary<string, Stamp> tasks = new(StringComparer.Ordinal);
 
     private readonly Dictionary<GanttDependencyKey, long> dependencies = [];
@@ -23,36 +25,30 @@ internal sealed class ScriptStamps
 
         foreach (var id in change.AddedTasks)
         {
-            tasks[id] = new Stamp(version, version);
+            tasks[id] = new Stamp(version, version, version, version);
         }
 
         foreach (var id in change.DeletedTasks)
         {
-            tasks[id] = new Stamp(version, version);
+            tasks[id] = new Stamp(version, version, version, version);
         }
 
         foreach (var id in change.UpdatedTasks)
         {
             var parts = change.GetTaskChanges(id);
             var stamp = tasks.GetValueOrDefault(id);
-            tasks[id] = new Stamp(
-                (parts & DateParts) != 0 ? version : stamp.Dates,
-                (parts & (GanttChangeParts.Progress | GanttChangeParts.Kind)) != 0 ? version : stamp.Progress);
+            tasks[id] = stamp with
+            {
+                Dates = (parts & DateParts) != 0 ? version : stamp.Dates,
+                Progress = (parts & ProgressParts) != 0 ? version : stamp.Progress,
+                Other = (parts & ~(DateParts | ProgressParts)) != 0 ? version : stamp.Other
+            };
         }
 
-        foreach (var key in change.AddedDependencies)
+        foreach (var key in change.AddedDependencies.Concat(change.DeletedDependencies).Concat(change.UpdatedDependencies))
         {
             dependencies[key] = version;
-        }
-
-        foreach (var key in change.DeletedDependencies)
-        {
-            dependencies[key] = version;
-        }
-
-        foreach (var key in change.UpdatedDependencies)
-        {
-            dependencies[key] = version;
+            tasks[key.SuccessorId] = tasks.GetValueOrDefault(key.SuccessorId) with { Links = version };
         }
 
         if (change.CalendarChanged)
@@ -65,9 +61,13 @@ internal sealed class ScriptStamps
 
     public bool ProgressChanged(string id, long since) => (since < floor) || (tasks.TryGetValue(id, out var stamp) && (stamp.Progress > since));
 
+    public bool OtherChanged(string id, long since) => (since < floor) || (tasks.TryGetValue(id, out var stamp) && (stamp.Other > since));
+
+    public bool PredecessorsChanged(string id, long since) => (since < floor) || (tasks.TryGetValue(id, out var stamp) && (stamp.Links > since));
+
     public bool DependencyChanged(GanttDependencyKey key, long since) =>
         (since < floor) || (dependencies.TryGetValue(key, out var version) && (version > since)) ||
         (dependencies.TryGetValue(new GanttDependencyKey(key.SuccessorId, key.PredecessorId), out var reverse) && (reverse > since));
 
-    private readonly record struct Stamp(long Dates, long Progress);
+    private readonly record struct Stamp(long Dates, long Progress, long Other, long Links);
 }

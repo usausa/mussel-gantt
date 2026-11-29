@@ -1,0 +1,312 @@
+namespace MusselGantt;
+
+using MusselGantt.Internal;
+
+using static MusselGantt.ViewTestData;
+
+public sealed class CellTests : BunitContext
+{
+    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+
+    public CellTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        JSInterop.SetupModule(MusselGanttView.ModulePath);
+    }
+
+    [Fact]
+    public async Task EachColumnReadsItsOwnText()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.Columns, [.. GanttColumn.Defaults.Select(static x => x with { Visible = true })]));
+
+        var results = new List<ScriptCommitResult>
+        {
+            await Commit(view, "c", "Name", "Review\r\nplan"),
+            await Commit(view, "c", "Duration", "５"),
+            await Commit(view, "c", "Progress", " 30% "),
+            await Commit(view, "c", "Predecessors", "3SS"),
+            await Commit(view, "c", "Resources", "Kim, kim; Lee"),
+            await Commit(view, "c", "Mode", "MANUAL"),
+            await Commit(view, "c", "Notes", "First line\nSecond line")
+        };
+
+        var c = gantt.Find("c")!;
+        Assert.All(results, static x => Assert.True(x.Accepted));
+        Assert.Equal(("Reviewplan", Nov(11), Nov(17), 30, GanttTaskMode.Manual, "First line\nSecond line"), (c.Name, c.Start, c.Finish, c.Progress, c.Mode, c.Notes));
+        Assert.Equal(GanttDependencyType.StartToStart, Assert.Single(gantt.Snapshot.Dependencies, static x => x.SuccessorId == "c").Type);
+        Assert.Equal(["Kim", "Lee"], c.ResourceIds.Select(x => gantt.Snapshot.Resources.Single(r => r.Id == x).Name));
+
+        await Commit(view, "c", "Notes", string.Empty);
+        await Commit(view, "c", "Progress", string.Empty);
+
+        Assert.Null(gantt.Find("c")!.Notes);
+        Assert.Equal(30, gantt.Find("c")!.Progress);
+    }
+
+    [Fact]
+    public async Task ATextThatCannotBeReadIsRefusedWithItsReason()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+        var version = gantt.Snapshot.Version;
+
+        var duration = await Commit(view, "c", "Duration", "abc");
+        var progress = await Commit(view, "c", "Progress", "101", duration.Rejections);
+        var finish = await Commit(view, "c", "Finish", "11/2", progress.Rejections);
+        var missing = await Commit(view, "c", "Predecessors", "9", finish.Rejections);
+
+        Assert.Equal((false, "'abc' cannot be read."), (duration.Accepted, duration.Reason));
+        Assert.Equal((false, "'101' is out of range."), (progress.Accepted, progress.Reason));
+        Assert.Equal((false, "The finish is before the start."), (finish.Accepted, finish.Reason));
+        Assert.False(missing.Accepted);
+        Assert.Equal(version, gantt.Snapshot.Version);
+    }
+
+    [Fact]
+    public async Task ADateWithoutAYearTakesTheYearNearestToTheCellOrTodayOnTheEmptyRow()
+    {
+        var gantt = Create([Task("a", new DateOnly(2026, 12, 21), new DateOnly(2026, 12, 23))]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.TimeProvider, new FixedTime(new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.Zero))));
+
+        var moved = await Commit(view, "a", "Start", "1/4");
+        var added = await Commit(view, null, "Start", "1/6");
+        var named = await Commit(view, "a", "Finish", "Fri 1/8/2027");
+
+        Assert.True(moved.Accepted && added.Accepted && named.Accepted);
+        Assert.Equal((new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 8)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
+        Assert.Equal(new DateOnly(2026, 1, 6), gantt.Find(added.Id!)!.Start);
+    }
+
+    [Fact]
+    public async Task ZeroMakesAMilestoneAndAMilestoneDateMovesBothEnds()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+
+        await Commit(view, "c", "Duration", "0");
+        await Commit(view, "m", "Finish", "11/16/2026");
+
+        Assert.Equal((GanttTaskKind.Milestone, Nov(11), Nov(11)), (gantt.Find("c")!.Kind, gantt.Find("c")!.Start, gantt.Find("c")!.Finish));
+        Assert.Equal((Nov(16), Nov(16)), (gantt.Find("m")!.Start, gantt.Find("m")!.Finish));
+    }
+
+    [Fact]
+    public async Task WritingADatePushesTheSuccessors()
+    {
+        var gantt = Sample();
+        GanttCellCommittedEventArgs? committed = null;
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.CellCommitted, e => committed = e));
+
+        await Commit(view, "a", "Duration", "6");
+
+        Assert.Equal((Nov(10), Nov(10)), (gantt.Find("b")!.Start, gantt.Find("m")!.Start));
+        var cell = Assert.Single(committed!.Cells);
+        Assert.Equal(("a", "Duration", "6"), (cell.TaskId, cell.ColumnId, cell.Text));
+        Assert.Contains("b", committed.Changes.UpdatedTasks);
+    }
+
+    [Fact]
+    public async Task TheEmptyRowAddsATaskUnderTheParentOfTheLastRow()
+    {
+        var gantt = Create([Task("g", Nov(2), Nov(2)), Task("a", Nov(4), Nov(6), "g")]);
+        var view = RenderView(gantt);
+
+        var result = await Commit(view, null, "Name", "New");
+
+        var task = gantt.Find(result.Id!)!;
+        Assert.True(result.Accepted);
+        Assert.Equal(("New", "g", Nov(4), Nov(4), GanttTaskMode.Auto), (task.Name, task.ParentId, task.Start, task.Finish, task.Mode));
+        Assert.Equal(result.Id, gantt.Snapshot.Tasks[^1].Id);
+    }
+
+    [Fact]
+    public async Task PastingFillsFromTheCornerAddsRowsBelowAndCountsTheCellsNotRead()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+
+        var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [["C2", "x"], ["D", "2", "11/9/2026"], ["E", "3"]], 0, null));
+        var undone = gantt.CanUndo;
+        gantt.Undo();
+
+        Assert.True(result.Accepted);
+        Assert.Equal("1 cell(s) could not be read.", result.Reason);
+        Assert.True(undone);
+        Assert.Equal(5, gantt.Snapshot.Tasks.Length);
+        Assert.Equal("c", gantt.Find("c")!.Name);
+    }
+
+    [Fact]
+    public async Task PastedRowsBelowTakeTheirValues()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+
+        await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [["C2", "x"], ["D", "2"], ["E", "3"]], 0, null));
+
+        var added = gantt.Snapshot.Tasks.Skip(5).ToList();
+        Assert.Equal("C2", gantt.Find("c")!.Name);
+        Assert.Equal(["D", "E"], added.Select(static x => x.Name));
+        Assert.Equal([(Nov(11), Nov(12)), (Nov(11), Nov(13))], added.Select(static x => (x.Start, x.Finish)));
+        Assert.All(added, static x => Assert.Null(x.ParentId));
+    }
+
+    [Fact]
+    public async Task OneRowWritesTheStartThenTheFinishThenTheDuration()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+
+        var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Duration", [["2", "11/16/2026", "11/20/2026"]], 0, null));
+
+        Assert.True(result.Accepted);
+        Assert.Equal((Nov(16), Nov(17)), (gantt.Find("c")!.Start, gantt.Find("c")!.Finish));
+    }
+
+    [Fact]
+    public async Task FillDownCopiesTheFirstRowAndFillWritesTheTypedText()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+
+        var down = await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 4, "Name", "Name", null, 0, null));
+        var typed = await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 2, "Progress", "Progress", "60", 0, null));
+
+        Assert.True(down.Accepted && typed.Accepted);
+        Assert.Equal(["g", "a", "a", "a", "a"], gantt.Snapshot.Tasks.Select(static x => x.Name));
+        Assert.Equal((60, 60), (gantt.Find("a")!.Progress, gantt.Find("b")!.Progress));
+    }
+
+    [Fact]
+    public async Task DeleteClearsOnlyTheColumnsThatCanBeEmpty()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+
+        var result = await view.InvokeAsync(() => view.Instance.ClearCellsAsync(2, 2, "Name", "Progress", 0, null));
+
+        var b = gantt.Find("b")!;
+        Assert.True(result.Accepted);
+        Assert.Equal((string.Empty, Nov(9), Nov(9)), (b.Name, b.Start, b.Finish));
+        Assert.DoesNotContain(gantt.Snapshot.Dependencies, static x => x.SuccessorId == "b");
+    }
+
+    [Fact]
+    public void CopyGivesTheEditTextsAsTabSeparatedLines()
+    {
+        var gantt = Create([Task("a", Nov(2), Nov(6)) with { Name = "Plan\tdraft" }, Task("b", Nov(9), Nov(9)) with { Name = "\"Quoted\"" }]);
+        var view = RenderView(gantt);
+
+        var names = view.Instance.CopyCells(0, 1, "Name", "Name");
+        var dates = view.Instance.CopyCells(1, 0, "Finish", "Start");
+
+        Assert.Equal("\"Plan\tdraft\"\r\n\"\"\"Quoted\"\"\"\r\n", names);
+        Assert.Equal("11/2/2026\t11/6/2026\r\n11/9/2026\t11/9/2026\r\n", dates);
+    }
+
+    [Fact]
+    public async Task CellsThatCannotBeWrittenAreRefusedAloneAndSkippedInARange()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.TaskPermissions, static t => t.Id == "c" ? GanttTaskPermissions.Progress : GanttTaskPermissions.All));
+
+        var group = await Commit(view, "g", "Duration", "3");
+        var locked = await Commit(view, "c", "Name", "x", group.Rejections);
+        var range = await view.InvokeAsync(() => view.Instance.FillCellsAsync(0, 2, "Progress", "Progress", "70", locked.Rejections, null));
+
+        Assert.Equal((false, "This change is not allowed for the task."), (group.Accepted, group.Reason));
+        Assert.False(locked.Accepted);
+        Assert.True(range.Accepted);
+        Assert.Equal((70, 70, "c"), (gantt.Find("a")!.Progress, gantt.Find("b")!.Progress, gantt.Find("c")!.Name));
+    }
+
+    [Fact]
+    public async Task TheBeforeEventSeesTheCellsAndCanRefuse()
+    {
+        var gantt = Sample();
+        IReadOnlyList<GanttCellInput>? cells = null;
+        GanttCommitRejectedEventArgs? rejected = null;
+        var committed = false;
+        var view = RenderView(gantt, parameters => parameters
+            .Add(static p => p.CellCommitting, e =>
+            {
+                cells = e.Cells;
+                e.Cancel = true;
+                e.Reason = "Locked";
+            })
+            .Add(static p => p.CellCommitted, _ => committed = true)
+            .Add(static p => p.CommitRejected, e => rejected = e));
+
+        var result = await Commit(view, "c", "Duration", "4");
+
+        Assert.Equal((false, "Locked"), (result.Accepted, result.Reason));
+        var cell = Assert.Single(cells!);
+        Assert.Equal(("c", "Duration", "4"), (cell.TaskId, cell.ColumnId, cell.Text));
+        Assert.Equal((GanttOperation.Cell, GanttReasonKind.App), (rejected!.Operation, rejected.Reason.Kind));
+        Assert.False(committed);
+        Assert.Equal(Nov(13), gantt.Find("c")!.Finish);
+    }
+
+    [Fact]
+    public async Task ACellChangedSinceTheEditBeganIsRefused()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+        var version = gantt.Snapshot.Version;
+        gantt.SetDates("c", Nov(12), Nov(13));
+
+        var dates = await view.InvokeAsync(() => view.Instance.CommitCellAsync("c", "Duration", "5", version, 0, null));
+        var name = await view.InvokeAsync(() => view.Instance.CommitCellAsync("c", "Name", "x", version, dates.Rejections, null));
+
+        Assert.Equal((false, "The schedule has changed. Try again."), (dates.Accepted, dates.Reason));
+        Assert.True(name.Accepted);
+    }
+
+    [Fact]
+    public async Task AReadOnlyViewRefusesTheCells()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ReadOnly, true));
+
+        var result = await Commit(view, "c", "Name", "x");
+
+        Assert.False(result.Accepted);
+        Assert.Equal("c", gantt.Find("c")!.Name);
+    }
+
+    [Fact]
+    public void CellsCarryTheirEditTextAndTheReadOnlyMark()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+
+        var a = view.Find(".mussel-gantt-table .mussel-gantt-row[data-id='a']");
+        var g = view.Find(".mussel-gantt-table .mussel-gantt-row[data-id='g']");
+
+        Assert.Equal("11/2/2026", a.QuerySelector("[data-col='Start']")!.GetAttribute("data-edit"));
+        Assert.Equal(Nov(2).DayNumber.ToString(CultureInfo.InvariantCulture), a.QuerySelector("[data-col='Start']")!.GetAttribute("data-day"));
+        Assert.Equal("40", a.QuerySelector("[data-col='Progress']")!.GetAttribute("data-edit"));
+        Assert.True(a.QuerySelector("[data-col='Number']")!.HasAttribute("aria-readonly"));
+        Assert.False(a.QuerySelector("[data-col='Duration']")!.HasAttribute("aria-readonly"));
+        Assert.True(g.QuerySelector("[data-col='Duration']")!.HasAttribute("aria-readonly"));
+        Assert.False(g.QuerySelector("[data-col='Name']")!.HasAttribute("aria-readonly"));
+    }
+
+    private static Task<ScriptCommitResult> Commit(IRenderedComponent<MusselGanttView> view, string? id, string column, string text, int rejections = 0) =>
+        view.InvokeAsync(() => view.Instance.CommitCellAsync(id, column, text, view.Instance.Gantt.Snapshot.Version, rejections, null));
+
+    private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
+        Render<MusselGanttView>(parameters =>
+        {
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English);
+            configure?.Invoke(parameters);
+        });
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

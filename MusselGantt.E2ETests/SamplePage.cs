@@ -65,6 +65,38 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public ILocator MenuItem(string label) => page.Locator(".mussel-gantt-menu-item", new() { HasText = label });
 
+    public ILocator Sink => page.Locator(".mussel-gantt-sink");
+
+    public ILocator Reason => page.Locator(".mussel-gantt-reason");
+
+    public ILocator PopupItems => page.Locator(".mussel-gantt-popup .mussel-gantt-popup-item");
+
+    public ILocator ActiveCell(string id, string column) => Row(id).Locator($".mussel-gantt-cell.mussel-gantt-active[data-col='{column}']");
+
+    public Task ShowColumnsAsync(bool last) =>
+        page.WaitForFunctionAsync(
+            """
+            last => {
+                const bar = document.querySelector('.mussel-gantt-tablebar');
+                bar.scrollLeft = last ? bar.scrollWidth : 0;
+                const clip = document.querySelector('.mussel-gantt-corner .mussel-gantt-flowclip').getBoundingClientRect();
+                const heads = document.querySelectorAll('.mussel-gantt-corner .mussel-gantt-flow .mussel-gantt-colhead');
+                const head = heads[last ? heads.length - 1 : 0].getBoundingClientRect();
+                return last ? (head.right <= clip.right + 0.5) : (head.left >= clip.left - 0.5);
+            }
+            """,
+            last);
+
+    public Task PasteAsync(string text) =>
+        page.EvaluateAsync(
+            "text => { const data = new DataTransfer(); data.setData('text/plain', text); document.querySelector('.mussel-gantt-sink').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); }",
+            text);
+
+    public Task<string> CopyAsync(bool cut = false) =>
+        page.EvaluateAsync<string>(
+            "type => { const data = new DataTransfer(); document.querySelector('.mussel-gantt-sink').dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true })); return data.getData('text/plain'); }",
+            cut ? "cut" : "copy");
+
     public async Task<int> DayAsync(string id, string name) =>
         Int32.Parse(await Bar(id).GetAttributeAsync($"data-{name}").ConfigureAwait(false) ?? "0", CultureInfo.InvariantCulture);
 

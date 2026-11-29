@@ -290,3 +290,35 @@ public sealed class GanttMenuItemClickedEventArgs : EventArgs
 
     public GanttSelection Selection { get; }
 }
+
+public sealed record GanttCellInput(string TaskId, string ColumnId, string Text);
+
+public sealed class GanttCellCommittingEventArgs : EventArgs
+{
+    internal GanttCellCommittingEventArgs(IReadOnlyList<GanttCellInput> cells, GanttChangedEventArgs changes)
+    {
+        Cells = cells;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<GanttCellInput> Cells { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttCellCommittedEventArgs : EventArgs
+{
+    internal GanttCellCommittedEventArgs(IReadOnlyList<GanttCellInput> cells, GanttChangedEventArgs changes)
+    {
+        Cells = cells;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<GanttCellInput> Cells { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
