@@ -1,0 +1,188 @@
+namespace MusselGantt;
+
+using System.Collections.Immutable;
+using System.Text;
+
+using Microsoft.AspNetCore.Components;
+
+using MusselGantt.Internal;
+
+public sealed partial class MusselGanttView
+{
+    private static readonly object TotalKey = new();
+
+    private static readonly object EmptyKey = new();
+
+    private static readonly TableRowData EmptyRowData = new(RowKind.Empty, null, string.Empty, 0, false, string.Empty);
+
+    private TableRowData? previousTotalRow;
+
+    private IReadOnlyList<string> headerTexts = [];
+
+    private object? headerTextsKey;
+
+    private RenderFragment TableHead => builder =>
+    {
+        var key = (viewColumns, Gantt.EffectiveOptions, uiCulture.Name);
+        if (!Equals(key, headerTextsKey))
+        {
+            headerTextsKey = key;
+            headerTexts = [.. viewColumns.Shown.Select(HeaderText)];
+        }
+
+        builder.OpenComponent<GanttTableHead>(0);
+        builder.AddComponentParameter(1, nameof(GanttTableHead.Columns), viewColumns);
+        builder.AddComponentParameter(2, nameof(GanttTableHead.Texts), headerTexts);
+        builder.CloseComponent();
+    };
+
+    private RenderFragment TableRows => builder =>
+    {
+        if (layout.Count == 0)
+        {
+            return;
+        }
+
+        for (var block = FirstBlock; block <= LastBlock; block++)
+        {
+            builder.OpenComponent<GanttTableBlock>(0);
+            builder.SetKey(block);
+            builder.AddComponentParameter(1, nameof(GanttTableBlock.Rows), TableBlock(block));
+            builder.AddComponentParameter(2, nameof(GanttTableBlock.Columns), viewColumns);
+            builder.AddComponentParameter(3, nameof(GanttTableBlock.RowHeight), RowHeight);
+            builder.CloseComponent();
+        }
+    };
+
+    private object KeyOf(int index) => layout[index] switch
+    {
+        RowLayout.TotalRow => TotalKey,
+        RowLayout.EmptyRow => EmptyKey,
+        var row => snapshot.Tasks[row].Id
+    };
+
+    private TableBlockRow[] TableBlock(int block)
+    {
+        var first = block * BlockSize;
+        var last = Math.Min(layout.Count - 1, first + BlockSize - 1);
+        var rows = new TableBlockRow[last - first + 1];
+        for (var index = first; index <= last; index++)
+        {
+            var data = TableRow(index);
+            rows[index - first] = new TableBlockRow(data, index, (data.Task is not { } task) || !collapsed.Contains(task.Id), KeyOf(index));
+        }
+
+        return rows;
+    }
+
+    internal string HeaderText(GanttColumn column) =>
+        column.Header ?? (column.Kind == GanttColumnKind.Custom ? column.Id : Gantt.EffectiveOptions.ColumnName(column.Kind, uiCulture));
+
+    private static string FirstLine(string? text)
+    {
+        if (String.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        var end = text.AsSpan().IndexOfAny('\r', '\n');
+        return end < 0 ? text : text[..end];
+    }
+
+    private TableRowData TableRow(int index)
+    {
+        var row = layout[index];
+        if (row == RowLayout.EmptyRow)
+        {
+            return EmptyRowData;
+        }
+
+        if (row == RowLayout.TotalRow)
+        {
+            if (totalRow is null)
+            {
+                var created = CreateTotalRow();
+                totalRow = (previousTotalRow is { } previous) && previous.Equals(created) ? previous : created;
+                previousTotalRow = totalRow;
+            }
+
+            return totalRow;
+        }
+
+        var task = snapshot.Tasks[row];
+        if (tableRows.TryGetValue(task.Id, out var cached))
+        {
+            return cached;
+        }
+
+        var data = CreateTableRow(task, row);
+        if (previousTableRows.TryGetValue(task.Id, out var last) && last.Equals(data))
+        {
+            data = last;
+        }
+
+        tableRows[task.Id] = data;
+        return data;
+    }
+
+    private TableRowData CreateTableRow(GanttTask task, int row)
+    {
+        var group = snapshot.SizeAt(row) > 1;
+        var violations = group ? [] : snapshot.GetTaskViolations(task.Id);
+        return new TableRowData(RowKind.Task, task, TextFormats.Number(snapshot, task.Id, Numbering), snapshot.LevelAt(row), group, task.Name)
+        {
+            Duration = DurationText(snapshot.DurationAt(row)),
+            Start = DateText(task.Start),
+            Finish = DateText(task.Finish),
+            Predecessors = TextFormats.Predecessors(snapshot, task.Id, Numbering, language),
+            Resources = TextFormats.Resources(snapshot, task, language),
+            Progress = task.Progress,
+            Manual = task.Mode == GanttTaskMode.Manual,
+            Notes = FirstLine(task.Notes),
+            StartIssue = Issues(violations, GanttTaskEnd.Start),
+            FinishIssue = Issues(violations, GanttTaskEnd.Finish),
+            Color = colors.TryGetValue(task.Id, out var color) ? ColorValue(color) : null
+        };
+    }
+
+    private TableRowData CreateTotalRow()
+    {
+        var options = Gantt.EffectiveOptions;
+        var data = new TableRowData(RowKind.Total, null, "0", 0, true, options.TotalRowName(uiCulture)) { Progress = snapshot.Progress };
+        if ((snapshot.Start is { } start) && (snapshot.Finish is { } finish))
+        {
+            data = data with
+            {
+                Duration = DurationText(snapshot.CountWorkingDays(start, finish)),
+                Start = DateText(start),
+                Finish = DateText(finish)
+            };
+        }
+
+        return data;
+    }
+
+    private string? Issues(ImmutableArray<GanttViolation> violations, GanttTaskEnd end)
+    {
+        StringBuilder? builder = null;
+        foreach (var violation in violations)
+        {
+            if (violation.End != end)
+            {
+                continue;
+            }
+
+            builder = builder is null ? new StringBuilder() : builder.Append('\n');
+            builder.Append(ViolationText(violation));
+        }
+
+        return builder?.ToString();
+    }
+
+    private string ViolationText(GanttViolation violation)
+    {
+        var format = Gantt.EffectiveOptions.ViolationText(violation.End, uiCulture) ?? "{0} {1}";
+        var required = violation.Required == DateOnly.MaxValue ? string.Empty : DateText(violation.Required);
+        return TextFormats.Fill(format, required, TextFormats.Dependency(snapshot, violation.Dependency, Numbering, language));
+    }
+}

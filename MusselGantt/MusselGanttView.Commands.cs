@@ -1,0 +1,697 @@
+namespace MusselGantt;
+
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+
+using Microsoft.AspNetCore.Components;
+
+using MusselGantt.Internal;
+
+public sealed partial class MusselGanttView
+{
+    private TaskClip? clip;
+
+    private List<ScriptCommand>? sentCommands;
+
+    [Parameter]
+    public EventCallback<GanttDeletingEventArgs> Deleting { get; set; }
+
+    [Parameter]
+    public EventCallback<GanttDeletedEventArgs> Deleted { get; set; }
+
+    [Parameter]
+    public EventCallback<GanttPastingEventArgs> Pasting { get; set; }
+
+    [Parameter]
+    public EventCallback<GanttPastedEventArgs> Pasted { get; set; }
+
+    public GanttCommandRegistry Commands => field ??= CreateCommands();
+
+    internal async Task ExecuteFromScriptAsync(string name, GanttSelection? selection, string? argument)
+    {
+        if (selection is not null)
+        {
+            await SetSelectionAsync(Normalize(selection)).ConfigureAwait(true);
+        }
+
+        object? value = Int32.TryParse(argument, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) && String.Equals(name, GanttCommands.ExpandToLevel, StringComparison.Ordinal) ? number : argument;
+        await Commands.ExecuteForSelectionAsync(name, Selection, value).ConfigureAwait(true);
+    }
+
+    internal async Task RefreshCommandsAsync()
+    {
+        Commands.Refresh();
+        await PushCommandsAsync().ConfigureAwait(true);
+    }
+
+    private static bool Any(GanttCommandContext context) => context.Selection.TaskIds.Count > 0;
+
+    private GanttCommandRegistry CreateCommands()
+    {
+        var registry = new GanttCommandRegistry((selection, argument) => new GanttCommandContext(this, selection ?? Selection, argument));
+        Add(registry, GanttCommands.Undo, ["Ctrl+Z"], _ => !ReadOnly && Gantt.CanUndo, _ => RestoreAsync(true));
+        Add(registry, GanttCommands.Redo, ["Ctrl+Y", "Ctrl+Shift+Z"], _ => !ReadOnly && Gantt.CanRedo, _ => RestoreAsync(false));
+        Add(registry, GanttCommands.Cut, ["Ctrl+X"], x => x.Selection.WholeRows && CanDelete(x), CutAsync);
+        Add(registry, GanttCommands.Copy, ["Ctrl+C"], x => x.Selection.WholeRows && Any(x), CopyAsync);
+        Add(registry, GanttCommands.Paste, ["Ctrl+V"], _ => !ReadOnly && (clip is not null), PasteAsync);
+        Add(registry, GanttCommands.InsertTask, ["Insert"], _ => !ReadOnly && CanInsert(), InsertAsync);
+        Add(registry, GanttCommands.Delete, ["Delete", "Ctrl+Delete"], CanDelete, DeleteAsync);
+        Add(registry, GanttCommands.Indent, ["Alt+Shift+ArrowRight"], x => CanArrange(x, CanIndent), x => ArrangeAsync(x, static (e, id) => e.Indent(id), CanIndent, false));
+        Add(registry, GanttCommands.Outdent, ["Alt+Shift+ArrowLeft"], x => CanArrange(x, CanOutdent), x => ArrangeAsync(x, static (e, id) => e.Outdent(id), CanOutdent, true));
+        Add(registry, GanttCommands.MoveUp, ["Alt+Shift+ArrowUp"], x => CanArrange(x, CanMoveUp), x => ArrangeAsync(x, static (e, id) => e.MoveUp(id), CanMoveUp, false));
+        Add(registry, GanttCommands.MoveDown, ["Alt+Shift+ArrowDown"], x => CanArrange(x, CanMoveDown), x => ArrangeAsync(x, static (e, id) => e.MoveDown(id), CanMoveDown, true));
+        Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
+        Add(registry, GanttCommands.Unlink, ["Ctrl+Shift+F2"], x => !ReadOnly && Any(x) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), UnlinkAsync);
+        Add(registry, GanttCommands.SetAuto, ["Ctrl+Shift+A"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Auto), x => HasMode(x, GanttTaskMode.Auto));
+        Add(registry, GanttCommands.SetManual, ["Ctrl+Shift+M"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Manual), x => HasMode(x, GanttTaskMode.Manual));
+        Add(registry, GanttCommands.Expand, ["Alt+Shift+Plus"], x => Groups(x).Any(collapsed.Contains), x => ToggleGroupsAsync(Groups(x), false));
+        Add(registry, GanttCommands.Collapse, ["Alt+Shift+Minus"], x => Groups(x).Any(id => !collapsed.Contains(id)), x => ToggleGroupsAsync(Groups(x), true));
+        Add(registry, GanttCommands.ExpandAll, ["Alt+Shift+Multiply"], _ => !collapsed.IsEmpty, _ => SetCollapsedAsync([]));
+        Add(registry, GanttCommands.CollapseAll, [], _ => AllGroups().Any(), _ => SetCollapsedAsync([.. AllGroups()]));
+        Add(registry, GanttCommands.ExpandToLevel, [], _ => AllGroups().Any(), x => SetCollapsedAsync([.. AllGroups().Where(id => Gantt.Snapshot.GetLevel(id) + 1 >= LevelOf(x))]));
+        Add(registry, GanttCommands.TaskInformation, ["Shift+F2"], x => x.Selection.TaskIds.Count == 1, static _ => Task.CompletedTask, requiresReplacement: true);
+        Add(registry, GanttCommands.MoveEarlier, ["Alt+ArrowLeft"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, -1));
+        Add(registry, GanttCommands.MoveLater, ["Alt+ArrowRight"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, 1));
+        Add(registry, GanttCommands.EndEarlier, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, -1));
+        Add(registry, GanttCommands.EndLater, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, 1));
+        Add(registry, GanttCommands.ZoomIn, ["Ctrl+Plus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomIn), local: true);
+        Add(registry, GanttCommands.ZoomOut, ["Ctrl+Minus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomOut), local: true);
+        Add(registry, GanttCommands.ResetZoom, ["Ctrl+0"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ResetZoom), local: true);
+        Add(registry, GanttCommands.ZoomToFit, ["Ctrl+Shift+H"], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomToFit), local: true);
+        Add(registry, GanttCommands.ScrollToToday, [], _ => ShowsTimeline, _ => RevealAsync(today, null));
+        Add(registry, GanttCommands.ScrollToTask, [], x => FirstTask(x) is not null, x => FirstTask(x) is { } task ? RevealAsync(task.Start, task.Id) : Task.CompletedTask);
+        Add(registry, GanttCommands.ScrollToStart, [], _ => Gantt.Snapshot.Start is not null, _ => Gantt.Snapshot.Start is { } start ? RevealAsync(start, null) : Task.CompletedTask);
+        Add(registry, GanttCommands.ScrollToEnd, [], _ => Gantt.Snapshot.Finish is not null, _ => Gantt.Snapshot.Finish is { } finish ? RevealAsync(finish, null, true) : Task.CompletedTask);
+        Add(registry, GanttCommands.SelectAll, ["Ctrl+A"], _ => layout.Count > 0, _ => SelectAsync(VisibleTasks()).AsTask());
+        Add(registry, GanttCommands.Recalculate, [], _ => !ReadOnly, _ => WriteAsync(static e => e.Reschedule()));
+        Add(registry, GanttCommands.EditDependency, [], x => x.Selection.Dependencies.Count == 1, OpenDependencyAsync);
+        Add(registry, GanttCommands.HideColumn, [], x => (ColumnFor(x) is { Visible: true, CanHide: true } column) && (column.Kind != GanttColumnKind.Number), x => SetColumnVisibleAsync(ColumnFor(x), false));
+        Add(registry, GanttCommands.ShowColumn, [], x => ColumnFor(x) is { Visible: false }, x => SetColumnVisibleAsync(ColumnFor(x), true));
+        registry.Refresh();
+        registry.Changed += (_, _) => _ = PushCommandsAsync();
+        return registry;
+    }
+
+    private void Add(
+        GanttCommandRegistry registry,
+        string name,
+        IReadOnlyList<string> keys,
+        Func<GanttCommandContext, bool> canExecute,
+        Func<GanttCommandContext, Task> execute,
+        Func<GanttCommandContext, bool>? isChecked = null,
+        bool local = false,
+        bool requiresReplacement = false)
+    {
+        registry.Register(new GanttCommand
+        {
+            Name = name,
+            Keys = keys,
+            CanExecute = requiresReplacement ? x => (registry[name].Replacement is not null) && canExecute(x) : canExecute,
+            GetIsChecked = isChecked,
+            Execute = execute,
+            Local = local,
+            DefaultName = CommandName
+        });
+    }
+
+    private string CommandName(string name) => Gantt.EffectiveOptions.CommandName(name, CultureInfo.CurrentUICulture);
+
+    private async Task PushCommandsAsync()
+    {
+        if (controller is null)
+        {
+            return;
+        }
+
+        var list = new List<ScriptCommand>(Commands.All.Count);
+        foreach (var command in Commands.All)
+        {
+            list.Add(new ScriptCommand(command.Name, command.Keys, command.IsEnabled, command.RunsLocally));
+        }
+
+        if ((sentCommands is { } sent) && sent.SequenceEqual(list, ScriptCommandComparer.Instance))
+        {
+            return;
+        }
+
+        sentCommands = list;
+        await RunScriptAsync("setCommands", ScriptJson.ToElement(list)).ConfigureAwait(true);
+    }
+
+    private List<string> Ordered(IEnumerable<string> ids)
+    {
+        var current = Gantt.Snapshot;
+        return [.. ids.Where(current.Contains).Distinct(StringComparer.Ordinal).OrderBy(current.RowOf)];
+    }
+
+    private List<string> Roots(GanttCommandContext context)
+    {
+        var current = Gantt.Snapshot;
+        var chosen = new HashSet<string>(context.Selection.TaskIds, StringComparer.Ordinal);
+        return [.. Ordered(chosen).Where(id => !current.GetAncestors(id).Any(x => chosen.Contains(x.Id)))];
+    }
+
+    private IEnumerable<string> Family(string id) => [id, .. Gantt.Snapshot.GetDescendants(id).Select(static x => x.Id)];
+
+    private bool AllAllow(IEnumerable<string> ids, GanttTaskPermissions needed) => ids.All(id => Allows(id, needed));
+
+    private bool CanDelete(GanttCommandContext context)
+    {
+        var selection = context.Selection;
+        if (ReadOnly || ((selection.TaskIds.Count == 0) && (selection.Dependencies.Count == 0)))
+        {
+            return false;
+        }
+
+        return Roots(context).SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) &&
+            selection.Dependencies.All(x => Allows(x.PredecessorId, GanttTaskPermissions.Dependencies) && Allows(x.SuccessorId, GanttTaskPermissions.Dependencies));
+    }
+
+    private bool CanInsert()
+    {
+        var current = Gantt.Snapshot;
+        return (Selection.ActiveTaskId is not { } active) || (current.Find(active) is not { } task) || (task.ParentId is not { } parentId) || Allows(parentId, GanttTaskPermissions.Other);
+    }
+
+    private bool CanArrange(GanttCommandContext context, Func<GanttSnapshot, string, bool> feasible)
+    {
+        if (ReadOnly)
+        {
+            return false;
+        }
+
+        var roots = Roots(context);
+        var current = Gantt.Snapshot;
+        return (roots.Count > 0) && roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) && roots.Any(id => feasible(current, id));
+    }
+
+    private static int SiblingIndex(GanttSnapshot snapshot, string id, out int count)
+    {
+        var task = snapshot.Find(id)!;
+        var siblings = task.ParentId is { } parentId ? snapshot.GetChildren(parentId) : snapshot.TopLevel;
+        count = siblings.Length;
+        for (var i = 0; i < siblings.Length; i++)
+        {
+            if (String.Equals(siblings[i].Id, id, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool CanIndent(GanttSnapshot snapshot, string id)
+    {
+        var index = SiblingIndex(snapshot, id, out _);
+        if (index <= 0)
+        {
+            return false;
+        }
+
+        var parentId = snapshot.Find(id)!.ParentId;
+        var parent = (parentId is null ? snapshot.TopLevel : snapshot.GetChildren(parentId))[index - 1];
+        return (parent.Kind != GanttTaskKind.Milestone) && !Joins(snapshot, [parent.Id], Subtree(snapshot, id)) && !FinishBoundInto(snapshot, parent.Id);
+    }
+
+    private static bool CanOutdent(GanttSnapshot snapshot, string id)
+    {
+        if (snapshot.Find(id)?.ParentId is not { } parentId)
+        {
+            return false;
+        }
+
+        var siblings = snapshot.GetChildren(parentId);
+        var following = siblings.SkipWhile(x => !String.Equals(x.Id, id, StringComparison.Ordinal)).Skip(1).SelectMany(x => Subtree(snapshot, x.Id)).ToList();
+        return (following.Count == 0) || (!Joins(snapshot, [id], following) && !FinishBoundInto(snapshot, id));
+    }
+
+    private static IEnumerable<string> Subtree(GanttSnapshot snapshot, string id) => [id, .. snapshot.GetDescendants(id).Select(static x => x.Id)];
+
+    private static bool Joins(GanttSnapshot snapshot, IEnumerable<string> upper, IEnumerable<string> lower)
+    {
+        var lowered = new HashSet<string>(lower, StringComparer.Ordinal);
+        foreach (var id in upper)
+        {
+            if (snapshot.GetPredecessors(id).Any(x => lowered.Contains(x.PredecessorId)) || snapshot.GetSuccessors(id).Any(x => lowered.Contains(x.SuccessorId)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool FinishBoundInto(GanttSnapshot snapshot, string id) =>
+        !snapshot.HasChildren(id) && snapshot.GetPredecessors(id).Any(static x => x.Type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish);
+
+    private static bool CanMoveUp(GanttSnapshot snapshot, string id) => SiblingIndex(snapshot, id, out _) > 0;
+
+    private static bool CanMoveDown(GanttSnapshot snapshot, string id) => (SiblingIndex(snapshot, id, out var count) is >= 0 and var index) && (index < count - 1);
+
+    private async Task ArrangeAsync(GanttCommandContext context, Action<SnapshotEditor, string> arrange, Func<GanttSnapshot, string, bool> feasible, bool reverse)
+    {
+        var roots = Roots(context);
+        if (reverse)
+        {
+            roots.Reverse();
+        }
+
+        var refused = false;
+        await WriteAsync(editor =>
+        {
+            foreach (var id in roots)
+            {
+                try
+                {
+                    arrange(editor, id);
+                }
+                catch (GanttException)
+                {
+                    refused = true;
+                }
+            }
+        }, feasible: () => roots.Any(id => feasible(Gantt.Snapshot, id))).ConfigureAwait(true);
+        if (refused)
+        {
+            await RunScriptAsync("showReason", Gantt.EffectiveOptions.Localize(Reason(GanttReasonKind.Cycle)).Message).ConfigureAwait(true);
+        }
+    }
+
+    private Task LinkAsync(GanttCommandContext context)
+    {
+        var ids = Ordered(context.Selection.TaskIds);
+        return WriteAsync(editor =>
+        {
+            for (var i = 1; i < ids.Count; i++)
+            {
+                try
+                {
+                    editor.AddDependency(new GanttDependency { PredecessorId = ids[i - 1], SuccessorId = ids[i] });
+                }
+                catch (GanttException)
+                {
+                }
+            }
+        });
+    }
+
+    private Task UnlinkAsync(GanttCommandContext context)
+    {
+        var ids = new HashSet<string>(context.Selection.TaskIds, StringComparer.Ordinal);
+        var current = Gantt.Snapshot;
+        var keys = current.Dependencies
+            .Where(x => ids.Count == 1 ? ids.Contains(x.PredecessorId) || ids.Contains(x.SuccessorId) : ids.Contains(x.PredecessorId) && ids.Contains(x.SuccessorId))
+            .Select(static x => x.Key)
+            .ToList();
+        return WriteAsync(editor =>
+        {
+            foreach (var key in keys)
+            {
+                editor.RemoveDependency(key);
+            }
+        });
+    }
+
+    private bool CanSetMode(GanttCommandContext context) => !ReadOnly && Any(context) && AllAllow(context.Selection.TaskIds, GanttTaskPermissions.Other);
+
+    private bool HasMode(GanttCommandContext context, GanttTaskMode mode) =>
+        Any(context) && context.Selection.TaskIds.All(id => Gantt.Snapshot.Find(id)?.Mode == mode);
+
+    private Task SetModeAsync(GanttCommandContext context, GanttTaskMode mode)
+    {
+        var ids = Ordered(context.Selection.TaskIds);
+        return WriteAsync(editor =>
+        {
+            foreach (var id in ids)
+            {
+                if (editor.Find(id) is { } task)
+                {
+                    editor.ReplaceTask(task with { Mode = mode });
+                }
+            }
+        });
+    }
+
+    private List<string> Groups(GanttCommandContext context) => [.. context.Selection.TaskIds.Where(Gantt.Snapshot.HasChildren)];
+
+    private IEnumerable<string> AllGroups()
+    {
+        var current = Gantt.Snapshot;
+        return current.Tasks.Where(x => current.HasChildren(x.Id)).Select(static x => x.Id);
+    }
+
+    private static int LevelOf(GanttCommandContext context) => context.Argument is int level ? Math.Clamp(level, 1, 9) : 1;
+
+    private Task ToggleGroupsAsync(IEnumerable<string> ids, bool collapse) =>
+        SetCollapsedAsync(collapse ? collapsed.Union(ids) : collapsed.Except(ids));
+
+    private async Task SetCollapsedAsync(IEnumerable<string> ids)
+    {
+        var next = ids.ToImmutableHashSet(StringComparer.Ordinal);
+        if (next.SetEquals(collapsed))
+        {
+            return;
+        }
+
+        collapsed = next;
+        StateHasChanged();
+        await NotifyAsync(CollapsedIdsChanged, collapsed).ConfigureAwait(true);
+        Prepare();
+        await PruneSelectionAsync().ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private bool CanNudge(GanttCommandContext context, bool finish)
+    {
+        if (ReadOnly || !Any(context))
+        {
+            return false;
+        }
+
+        var current = Gantt.Snapshot;
+        var roots = Roots(context);
+        if (finish && roots.Any(id => current.HasChildren(id) || (current.Find(id)!.Kind == GanttTaskKind.Milestone)))
+        {
+            return false;
+        }
+
+        return roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Dates));
+    }
+
+    private async Task NudgeAsync(GanttCommandContext context, GanttOperation operation, int step)
+    {
+        var roots = Roots(context);
+        var result = await CommitAsync(
+            operation,
+            Int32.MaxValue,
+            null,
+            false,
+            () =>
+            {
+                var current = Gantt.Snapshot;
+                var reason = roots.All(current.Contains) ? null : Reason(GanttReasonKind.Changed);
+                return Plan(reason, editor =>
+                {
+                    foreach (var id in roots)
+                    {
+                        if (operation == GanttOperation.Move)
+                        {
+                            editor.Shift(id, step);
+                            continue;
+                        }
+
+                        var task = editor.Find(id)!;
+                        var finish = current.AddWorkingDays(task.Finish, step);
+                        if (finish >= task.Start)
+                        {
+                            editor.SetDates(id, task.Start, finish);
+                        }
+                    }
+                });
+            },
+            async changes =>
+            {
+                var args = new GanttTaskChangingEventArgs(operation, roots, changes);
+                await TaskChanging.InvokeAsync(args).ConfigureAwait(true);
+                return Canceled(args.Cancel, args.Reason);
+            },
+            changes => TaskChanged.InvokeAsync(new GanttTaskChangedEventArgs(operation, roots, changes))).ConfigureAwait(true);
+        await ShowRejectionAsync(result).ConfigureAwait(true);
+    }
+
+    private GanttTask? FirstTask(GanttCommandContext context) =>
+        Ordered(context.Selection.TaskIds).Select(Gantt.Snapshot.Find).FirstOrDefault(static x => x is not null);
+
+    private Task RevealAsync(DateOnly date, string? taskId, bool end = false) =>
+        RunScriptAsync("reveal", date.DayNumber, taskId is null ? -1 : layout.IndexOf(taskId), end);
+
+    private List<string> VisibleTasks()
+    {
+        var list = new List<string>(layout.Count);
+        for (var i = 0; i < layout.Count; i++)
+        {
+            if (layout[i] >= 0)
+            {
+                list.Add(snapshot.Tasks[layout[i]].Id);
+            }
+        }
+
+        return list;
+    }
+
+    private async Task RestoreAsync(bool undo)
+    {
+        IReadOnlyCollection<string>? targets = null;
+        await WriteCoreAsync(() => targets = undo ? Gantt.UndoStep() : Gantt.RedoStep()).ConfigureAwait(true);
+        if (targets is not null)
+        {
+            Prepare();
+            await SelectAsync(targets.Where(Gantt.Snapshot.Contains)).ConfigureAwait(true);
+        }
+    }
+
+    private Task WriteAsync(Action<SnapshotEditor> edit, Func<bool>? feasible = null) =>
+        WriteCoreAsync(() =>
+        {
+            if (feasible?.Invoke() ?? true)
+            {
+                Gantt.Write(null, GanttChangeOrigin.User, edit);
+            }
+        });
+
+    private async Task WriteCoreAsync(Action write)
+    {
+        var turn = await EnterGateAsync().ConfigureAwait(true);
+        turn?.Begin();
+        try
+        {
+            if (!IsDisposed)
+            {
+                write();
+            }
+        }
+        finally
+        {
+            turn?.End();
+        }
+
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task InsertAsync(GanttCommandContext context)
+    {
+        var current = Gantt.Snapshot;
+        var before = context.Selection.ActiveTaskId is { } active && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
+        var anchor = before is null ? null : current.Find(before);
+        var row = anchor is null ? current.Tasks.Length : current.RowOf(anchor.Id);
+        var start = row > 0 ? current.Tasks[row - 1].Start : row < current.Tasks.Length ? current.Tasks[row].Start : today;
+        start = current.AddWorkingDays(start, 0);
+        var task = new GanttTask
+        {
+            Id = GanttIds.Create(),
+            Name = string.Empty,
+            Start = start,
+            Finish = start,
+            ParentId = anchor is not null ? anchor.ParentId : current.Tasks.Length > 0 ? current.Tasks[^1].ParentId : null
+        };
+        await WriteAsync(editor => editor.AddTask(task, anchor?.Id)).ConfigureAwait(true);
+        if (Gantt.Snapshot.Contains(task.Id))
+        {
+            Prepare();
+            await SetSelectionAsync(new GanttSelection { TaskIds = [task.Id], ActiveTaskId = task.Id, ActiveColumnId = NameColumnId() }).ConfigureAwait(true);
+            await PushSelectionAsync().ConfigureAwait(true);
+        }
+    }
+
+    private string? NameColumnId() => viewColumns.Shown.FirstOrDefault(static x => x.Kind == GanttColumnKind.Name)?.Id;
+
+    private async Task DeleteAsync(GanttCommandContext context)
+    {
+        var result = await CommitDeleteAsync(Roots(context), [.. context.Selection.Dependencies]).ConfigureAwait(true);
+        await ShowRejectionAsync(result).ConfigureAwait(true);
+    }
+
+    private Task<ScriptCommitResult> CommitDeleteAsync(List<string> taskIds, List<GanttDependencyKey> keys) =>
+        CommitAsync(
+            GanttOperation.Delete,
+            Int32.MaxValue,
+            null,
+            false,
+            () =>
+            {
+                var current = Gantt.Snapshot;
+                var reason = taskIds.All(current.Contains) && keys.All(x => current.FindDependency(x.PredecessorId, x.SuccessorId) is not null) ? null : Reason(GanttReasonKind.Changed);
+                return Plan(reason, editor =>
+                {
+                    foreach (var key in keys)
+                    {
+                        if (editor.FindDependency(key) is not null)
+                        {
+                            editor.RemoveDependency(key);
+                        }
+                    }
+
+                    if (taskIds.Count > 0)
+                    {
+                        editor.DeleteTasks(taskIds);
+                    }
+                });
+            },
+            async changes =>
+            {
+                var args = new GanttDeletingEventArgs(taskIds, keys, changes);
+                await Deleting.InvokeAsync(args).ConfigureAwait(true);
+                return Canceled(args.Cancel, args.Reason);
+            },
+            changes => Deleted.InvokeAsync(new GanttDeletedEventArgs(taskIds, keys, changes)));
+
+    private async Task CopyAsync(GanttCommandContext context)
+    {
+        var ids = Ordered(context.Selection.TaskIds);
+        clip = TaskClipboard.Copy(Gantt.Snapshot, ids);
+        await RunScriptAsync("writeClipboard", ClipboardText(ids)).ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task CutAsync(GanttCommandContext context)
+    {
+        await CopyAsync(context).ConfigureAwait(true);
+        await DeleteAsync(context).ConfigureAwait(true);
+    }
+
+    private async Task PasteAsync(GanttCommandContext context)
+    {
+        if (clip is not { } source)
+        {
+            return;
+        }
+
+        List<string>? added = null;
+        var current = Gantt.Snapshot;
+        var before = context.Selection.ActiveTaskId is { } active && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
+        var parentId = before is null ? (current.Tasks.Length > 0 ? current.Tasks[^1].ParentId : null) : current.Find(before)!.ParentId;
+        var result = await CommitAsync(
+            GanttOperation.Paste,
+            Int32.MaxValue,
+            null,
+            false,
+            () => Plan(
+                (parentId is not null) && !Allows(parentId, GanttTaskPermissions.Other) ? Reason(GanttReasonKind.NotAllowed) : null,
+                editor => added = TaskClipboard.Paste(editor, source, parentId, before)),
+            async changes =>
+            {
+                var args = new GanttPastingEventArgs([.. added!.Select(id => changes.After.Find(id)!)], changes);
+                await Pasting.InvokeAsync(args).ConfigureAwait(true);
+                return Canceled(args.Cancel, args.Reason);
+            },
+            changes => Pasted.InvokeAsync(new GanttPastedEventArgs([.. added!.Select(id => changes.After.Find(id)!)], changes))).ConfigureAwait(true);
+        if (result.Accepted && (added is not null))
+        {
+            Prepare();
+            await SelectAsync(added).ConfigureAwait(true);
+        }
+
+        await ShowRejectionAsync(result).ConfigureAwait(true);
+    }
+
+    private string ClipboardText(List<string> ids)
+    {
+        var builder = new StringBuilder();
+        foreach (var id in ids)
+        {
+            if (layout.IndexOf(id) is var index and >= 0)
+            {
+                var row = TableRow(index);
+                var first = true;
+                foreach (var column in viewColumns.Shown)
+                {
+                    if (column.Kind == GanttColumnKind.Number)
+                    {
+                        continue;
+                    }
+
+                    if (!first)
+                    {
+                        builder.Append('\t');
+                    }
+
+                    first = false;
+                    builder.Append(CellText(row, column.Kind));
+                }
+
+                builder.Append("\r\n");
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string CellText(TableRowData row, GanttColumnKind kind) => kind switch
+    {
+        GanttColumnKind.Name => row.Name,
+        GanttColumnKind.Duration => row.Duration,
+        GanttColumnKind.Start => row.Start,
+        GanttColumnKind.Finish => row.Finish,
+        GanttColumnKind.Predecessors => row.Predecessors,
+        GanttColumnKind.Resources => row.Resources,
+        GanttColumnKind.Progress => row.Progress.ToString(CultureInfo.InvariantCulture) + "%",
+        GanttColumnKind.Notes => row.Notes,
+        _ => string.Empty
+    };
+
+    private async Task OpenDependencyAsync(GanttCommandContext context)
+    {
+        var key = context.Selection.Dependencies[0];
+        var current = Gantt.Snapshot;
+        if (current.FindDependency(key.PredecessorId, key.SuccessorId) is not { } dependency)
+        {
+            return;
+        }
+
+        var info = new ScriptDependency(
+            key.PredecessorId,
+            key.SuccessorId,
+            TaskLabel(current, key.PredecessorId),
+            TaskLabel(current, key.SuccessorId),
+            (int)dependency.Type,
+            dependency.Lag.Value == 0 ? "0" : TextFormats.Lag(dependency.Lag, language));
+        await RunScriptAsync("openDependency", ScriptJson.ToElement(info)).ConfigureAwait(true);
+    }
+
+    private string TaskLabel(GanttSnapshot current, string id) =>
+        TextFormats.Number(current, id, Numbering) + " " + (current.Find(id)?.Name ?? string.Empty);
+
+    private GanttColumn? ColumnFor(GanttCommandContext context)
+    {
+        var id = context.Argument as string ?? context.Selection.ActiveColumnId;
+        return id is null ? null : columns.FirstOrDefault(x => String.Equals(x.Id, id, StringComparison.Ordinal));
+    }
+
+    private async Task SetColumnVisibleAsync(GanttColumn? column, bool visible)
+    {
+        if (column is null)
+        {
+            return;
+        }
+
+        columns = [.. columns.Select(x => ReferenceEquals(x, column) ? x with { Visible = visible } : x)];
+        StateHasChanged();
+        await NotifyAsync(ColumnsChanged, columns).ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private Task ShowRejectionAsync(ScriptCommitResult result) =>
+        result.Reason is { } reason ? RunScriptAsync("showReason", reason) : Task.CompletedTask;
+
+    private sealed class ScriptCommandComparer : IEqualityComparer<ScriptCommand>
+    {
+        public static ScriptCommandComparer Instance { get; } = new();
+
+        public bool Equals(ScriptCommand? x, ScriptCommand? y) =>
+            (x is not null) && (y is not null) && String.Equals(x.Name, y.Name, StringComparison.Ordinal) && (x.Enabled == y.Enabled) && (x.Local == y.Local) && x.Keys.SequenceEqual(y.Keys, StringComparer.Ordinal);
+
+        public int GetHashCode(ScriptCommand obj) => StringComparer.Ordinal.GetHashCode(obj.Name);
+    }
+}

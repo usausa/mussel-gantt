@@ -1,0 +1,47 @@
+namespace MusselGantt;
+
+using System.ComponentModel;
+using System.Diagnostics;
+
+public sealed class JavaScriptTests
+{
+    [Fact]
+    public async Task ScriptFunctionsPassTheirTests()
+    {
+        var startInfo = new ProcessStartInfo("node")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            WorkingDirectory = TestPaths.Root
+        };
+        startInfo.ArgumentList.Add("--test");
+        startInfo.ArgumentList.Add(Path.Combine("MusselGantt.Tests", "js", "MusselGantt.test.mjs"));
+
+        using var process = StartProcess(startInfo);
+        if (process is null)
+        {
+            Assert.Skip("node was not found, so the JS tests are skipped.");
+        }
+
+        var token = Xunit.TestContext.Current.CancellationToken;
+        var output = process.StandardOutput.ReadToEndAsync(token);
+        var errors = process.StandardError.ReadToEndAsync(token);
+        await process.WaitForExitAsync(token).ConfigureAwait(true);
+        var log = await output.ConfigureAwait(true) + await errors.ConfigureAwait(true);
+
+        Assert.True(process.ExitCode == 0, log);
+    }
+
+    private static Process? StartProcess(ProcessStartInfo startInfo)
+    {
+        try
+        {
+            return Process.Start(startInfo);
+        }
+        catch (Win32Exception)
+        {
+            return null;
+        }
+    }
+}

@@ -1,0 +1,180 @@
+namespace MusselGantt;
+
+using System.Collections.Immutable;
+
+public sealed record GanttTexts
+{
+    public static GanttTexts English { get; } = new()
+    {
+        Reasons = new Dictionary<GanttReasonKind, string>
+        {
+            [GanttReasonKind.Unreadable] = "'{0}' cannot be read.",
+            [GanttReasonKind.OutOfRange] = "'{0}' is out of range.",
+            [GanttReasonKind.MissingTask] = "There is no task {0}.",
+            [GanttReasonKind.SelfOrFamily] = "Task {0} is this task, one of its groups or one of its subtasks.",
+            [GanttReasonKind.Duplicate] = "Task {0} is given more than once.",
+            [GanttReasonKind.Cycle] = "The dependency would make a cycle.",
+            [GanttReasonKind.GroupSuccessor] = "A group can follow only FS and SS dependencies.",
+            [GanttReasonKind.FinishBeforeStart] = "The finish is before the start.",
+            [GanttReasonKind.Changed] = "The schedule has changed. Try again.",
+            [GanttReasonKind.Canceled] = "The change was canceled.",
+            [GanttReasonKind.NotAllowed] = "This change is not allowed for the task."
+        },
+        Issues = new Dictionary<GanttIssueKind, string>
+        {
+            [GanttIssueKind.DuplicateId] = "The ID '{0}' is used more than once.",
+            [GanttIssueKind.InvalidParent] = "The parent '{1}' of the task '{0}' does not exist or makes a cycle.",
+            [GanttIssueKind.MilestoneWithChildren] = "The milestone '{0}' has children, so it became a task.",
+            [GanttIssueKind.MissingDates] = "The task '{0}' has no readable dates, so it was left out.",
+            [GanttIssueKind.InvalidFinish] = "The finish of the task '{0}' did not fit its start, so it was set to the start.",
+            [GanttIssueKind.InvalidProgress] = "The progress of the task '{0}' was not a whole number from 0 to 100.",
+            [GanttIssueKind.InvalidDependency] = "The dependency from '{0}' to '{1}' cannot be used.",
+            [GanttIssueKind.DuplicateDependency] = "A second dependency between '{0}' and '{1}' was left out.",
+            [GanttIssueKind.GroupSuccessor] = "The group '{1}' can follow only FS and SS dependencies, so the dependency from '{0}' was left out.",
+            [GanttIssueKind.Cycle] = "The dependency from '{0}' to '{1}' made a cycle, so it was left out.",
+            [GanttIssueKind.LagOutOfRange] = "The lag of the dependency from '{0}' to '{1}' was out of range.",
+            [GanttIssueKind.InvalidAssignment] = "The resource '{1}' of the task '{0}' does not exist or is assigned twice.",
+            [GanttIssueKind.InvalidCalendar] = "The calendar had no working day of the week or repeated a date.",
+            [GanttIssueKind.InvalidColor] = "The color '{0}' cannot be used, so it was left out.",
+            [GanttIssueKind.UnreadableData] = "The data of the task '{0}' cannot be read as the data type."
+        },
+        Columns = new Dictionary<GanttColumnKind, string>
+        {
+            [GanttColumnKind.Number] = "#",
+            [GanttColumnKind.Name] = "Task Name",
+            [GanttColumnKind.Duration] = "Duration",
+            [GanttColumnKind.Start] = "Start",
+            [GanttColumnKind.Finish] = "Finish",
+            [GanttColumnKind.Predecessors] = "Predecessors",
+            [GanttColumnKind.Resources] = "Resource Names",
+            [GanttColumnKind.Progress] = "% Complete",
+            [GanttColumnKind.Mode] = "Task Mode",
+            [GanttColumnKind.Notes] = "Notes"
+        },
+        Violations = new Dictionary<GanttTaskEnd, string>
+        {
+            [GanttTaskEnd.Start] = "The start is before {0} ({1}).",
+            [GanttTaskEnd.Finish] = "The finish is before {0} ({1})."
+        },
+        Commands = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Undo"] = "Undo",
+            ["Redo"] = "Redo",
+            ["Cut"] = "Cut",
+            ["Copy"] = "Copy",
+            ["Paste"] = "Paste",
+            ["InsertTask"] = "Insert Task",
+            ["Delete"] = "Delete",
+            ["Indent"] = "Indent",
+            ["Outdent"] = "Outdent",
+            ["MoveUp"] = "Move Up",
+            ["MoveDown"] = "Move Down",
+            ["Link"] = "Link Tasks",
+            ["Unlink"] = "Unlink Tasks",
+            ["SetAuto"] = "Auto Schedule",
+            ["SetManual"] = "Manually Schedule",
+            ["Expand"] = "Expand",
+            ["Collapse"] = "Collapse",
+            ["ExpandAll"] = "Expand All",
+            ["CollapseAll"] = "Collapse All",
+            ["ExpandToLevel"] = "Expand to Level",
+            ["TaskInformation"] = "Task Information",
+            ["MoveEarlier"] = "Move Earlier",
+            ["MoveLater"] = "Move Later",
+            ["EndEarlier"] = "Finish Earlier",
+            ["EndLater"] = "Finish Later",
+            ["ZoomIn"] = "Zoom In",
+            ["ZoomOut"] = "Zoom Out",
+            ["ResetZoom"] = "Reset Zoom",
+            ["ZoomToFit"] = "Entire Project",
+            ["ScrollToToday"] = "Scroll to Today",
+            ["ScrollToTask"] = "Scroll to Task",
+            ["ScrollToStart"] = "Scroll to Start",
+            ["ScrollToEnd"] = "Scroll to End",
+            ["SelectAll"] = "Select All",
+            ["Recalculate"] = "Calculate Project",
+            ["EditDependency"] = "Edit Dependency",
+            ["HideColumn"] = "Hide Column",
+            ["ShowColumn"] = "Show Column"
+        },
+        DependencyTypes = new Dictionary<GanttDependencyType, string>
+        {
+            [GanttDependencyType.FinishToStart] = "Finish-to-Start (FS)",
+            [GanttDependencyType.StartToStart] = "Start-to-Start (SS)",
+            [GanttDependencyType.FinishToFinish] = "Finish-to-Finish (FF)",
+            [GanttDependencyType.StartToFinish] = "Start-to-Finish (SF)"
+        },
+        ShowColumnFormat = "Show {0}",
+        DependencyTitle = "Task Dependency",
+        PredecessorLabel = "From",
+        SuccessorLabel = "To",
+        TypeLabel = "Type",
+        LagLabel = "Lag",
+        DeleteText = "Delete",
+        OkText = "OK",
+        CancelText = "Cancel",
+        TotalRowName = "Project",
+        WorkingDayUnit = "d",
+        CalendarDayUnit = "ed",
+        ListSeparator = ",",
+        ListSeparators = [",", ";"],
+        DateWithDayFormat = "{1} {0}",
+        YearFormat = "{0}",
+        YearMonthFormat = "{2} {0}",
+        MonthFormat = "{2}",
+        QuarterFormat = "Q{3}",
+        WeekFormat = "W{4} {5}"
+    };
+
+    public IReadOnlyDictionary<GanttReasonKind, string> Reasons { get; init; } = ImmutableDictionary<GanttReasonKind, string>.Empty;
+
+    public IReadOnlyDictionary<GanttIssueKind, string> Issues { get; init; } = ImmutableDictionary<GanttIssueKind, string>.Empty;
+
+    public IReadOnlyDictionary<GanttColumnKind, string> Columns { get; init; } = ImmutableDictionary<GanttColumnKind, string>.Empty;
+
+    public IReadOnlyDictionary<GanttTaskEnd, string> Violations { get; init; } = ImmutableDictionary<GanttTaskEnd, string>.Empty;
+
+    public IReadOnlyDictionary<string, string> Commands { get; init; } = ImmutableDictionary<string, string>.Empty;
+
+    public IReadOnlyDictionary<GanttDependencyType, string> DependencyTypes { get; init; } = ImmutableDictionary<GanttDependencyType, string>.Empty;
+
+    public string? ShowColumnFormat { get; init; }
+
+    public string? DependencyTitle { get; init; }
+
+    public string? PredecessorLabel { get; init; }
+
+    public string? SuccessorLabel { get; init; }
+
+    public string? TypeLabel { get; init; }
+
+    public string? LagLabel { get; init; }
+
+    public string? DeleteText { get; init; }
+
+    public string? OkText { get; init; }
+
+    public string? CancelText { get; init; }
+
+    public string? TotalRowName { get; init; }
+
+    public string? DateWithDayFormat { get; init; }
+
+    public string? YearFormat { get; init; }
+
+    public string? YearMonthFormat { get; init; }
+
+    public string? MonthFormat { get; init; }
+
+    public string? QuarterFormat { get; init; }
+
+    public string? WeekFormat { get; init; }
+
+    public string? WorkingDayUnit { get; init; }
+
+    public string? CalendarDayUnit { get; init; }
+
+    public string? ListSeparator { get; init; }
+
+    public IReadOnlyList<string>? ListSeparators { get; init; }
+}

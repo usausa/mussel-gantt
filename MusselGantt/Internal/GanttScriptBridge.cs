@@ -1,0 +1,92 @@
+namespace MusselGantt.Internal;
+
+using System.Text.Json;
+
+using Microsoft.JSInterop;
+
+internal sealed class GanttScriptBridge(MusselGanttView view)
+{
+    [JSInvokable]
+    public void SetWindow(int originDay, int firstRow, int lastRow, int firstDay, int lastDay)
+    {
+        if (!view.IsDisposed)
+        {
+            view.OnWindow(originDay, firstRow, lastRow, firstDay, lastDay);
+        }
+    }
+
+    [JSInvokable]
+    public Task<double> ZoomAsync(int originDay, double dayWidth, int firstDay, int lastDay) =>
+        view.IsDisposed ? Task.FromResult(dayWidth) : view.OnZoomAsync(originDay, dayWidth, firstDay, lastDay);
+
+    [JSInvokable]
+    public Task SetTableWidthAsync(double width) => view.IsDisposed ? Task.CompletedTask : view.OnTableWidthAsync(width);
+
+    [JSInvokable]
+    public Task SetColumnWidthAsync(string id, double width) => view.IsDisposed ? Task.CompletedTask : view.OnColumnWidthAsync(id, width);
+
+    [JSInvokable]
+    public Task ToggleAsync(string id) => view.IsDisposed ? Task.CompletedTask : view.OnToggleAsync(id);
+
+    [JSInvokable]
+    public Task ScrolledAsync(int originDay, double leftDay, double top) =>
+        view.IsDisposed ? Task.CompletedTask : view.OnScrolledAsync(originDay, leftDay, top);
+
+    [JSInvokable]
+    public Task SelectAsync(JsonElement selection) =>
+        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.OnSelectionAsync(view.SelectionOf(selection) ?? GanttSelection.Empty));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitTaskAsync(string operation, string id, int value, bool calendarDays, long startVersion, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitTaskAsync(OperationOf(operation), id, value, calendarDays, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitAddTaskAsync(int start, int finish, bool calendarDays, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitAddTaskAsync(start, finish, calendarDays, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitConnectAsync(string predecessorId, string successorId, int type, long startVersion, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitConnectAsync(predecessorId, successorId, (GanttDependencyType)type, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitReconnectAsync(string predecessorId, string successorId, bool movesPredecessor, string taskId, int type, long startVersion, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitReconnectAsync(new GanttDependencyKey(predecessorId, successorId), movesPredecessor, taskId, (GanttDependencyType)type, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitDependencyAsync(string predecessorId, string successorId, int type, string lag, int rejectionsSeen) =>
+        ScriptJson.ToElement(await Run(() => view.CommitDependencyAsync(new GanttDependencyKey(predecessorId, successorId), (GanttDependencyType)type, lag, rejectionsSeen, null)).ConfigureAwait(true));
+
+    [JSInvokable]
+    public JsonElement Unconnectable(string fixedId, bool fixedIsPredecessor, string? predecessorId, string? successorId) =>
+        ScriptJson.ToElement(view.IsDisposed
+            ? new ScriptTargets(new Dictionary<string, string>(), new Dictionary<string, string>())
+            : view.UnconnectableTargets(fixedId, fixedIsPredecessor, (predecessorId is not null) && (successorId is not null) ? new GanttDependencyKey(predecessorId, successorId) : null));
+
+    [JSInvokable]
+    public Task ExecuteCommandAsync(string name, string? argument, JsonElement? selection) =>
+        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.ExecuteFromScriptAsync(name, view.SelectionOf(selection), argument));
+
+    [JSInvokable]
+    public async Task<JsonElement> MenuAsync(string kind, string? columnId, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.MenuAsync(kind, columnId, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public Task MenuItemAsync(string name, string? argument, JsonElement? selection) =>
+        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.OnMenuItemAsync(name, argument, view.SelectionOf(selection)));
+
+    [JSInvokable]
+    public Task PointerAsync(bool doubleClick, int kind, string? taskId, string? predecessorId, string? successorId, int? day, bool shift, bool ctrl, bool alt, bool meta) =>
+        view.IsDisposed
+            ? Task.CompletedTask
+            : view.ReportAsync(view.OnElementPointerAsync(doubleClick, (GanttElementKind)kind, taskId, (predecessorId is not null) && (successorId is not null) ? new GanttDependencyKey(predecessorId, successorId) : null, day, shift, ctrl, alt, meta));
+
+    private static GanttOperation OperationOf(string operation) => operation switch
+    {
+        "start" => GanttOperation.Start,
+        "finish" => GanttOperation.Finish,
+        "progress" => GanttOperation.Progress,
+        _ => GanttOperation.Move
+    };
+
+    private Task<T> Run<T>(Func<Task<T>> action) => view.IsDisposed ? Task.FromException<T>(new ObjectDisposedException(nameof(MusselGanttView))) : view.ReportAsync(action());
+}

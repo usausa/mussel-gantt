@@ -1,0 +1,62 @@
+namespace MusselGantt;
+
+using System.Collections.Immutable;
+
+public enum GanttIssueSeverity
+{
+    Error,
+    Warning
+}
+
+public enum GanttIssueKind
+{
+    DuplicateId,
+    InvalidParent,
+    MilestoneWithChildren,
+    MissingDates,
+    InvalidFinish,
+    InvalidProgress,
+    InvalidDependency,
+    DuplicateDependency,
+    GroupSuccessor,
+    Cycle,
+    LagOutOfRange,
+    InvalidAssignment,
+    InvalidCalendar,
+    InvalidColor,
+    UnreadableData
+}
+
+public sealed record GanttIssue(GanttIssueSeverity Severity, GanttIssueKind Kind, string? Message)
+{
+    public string? TaskId { get; init; }
+
+    public GanttDependencyKey? Dependency { get; init; }
+
+    public string? ResourceId { get; init; }
+
+    public ImmutableArray<string> Arguments { get; init; } = [];
+}
+
+public enum GanttReasonKind
+{
+    Unreadable,
+    OutOfRange,
+    MissingTask,
+    SelfOrFamily,
+    Duplicate,
+    Cycle,
+    GroupSuccessor,
+    FinishBeforeStart,
+    Changed,
+    Canceled,
+    NotAllowed,
+    App
+}
+
+public sealed record GanttReason(GanttReasonKind Kind, string? Message = null)
+{
+    public ImmutableArray<string> Arguments { get; init; } = [];
+}
+
+public sealed record GanttViolation(GanttDependency Dependency, string TaskId, GanttTaskEnd End, DateOnly Required);

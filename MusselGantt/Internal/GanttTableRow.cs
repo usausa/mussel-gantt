@@ -1,0 +1,251 @@
+namespace MusselGantt.Internal;
+
+using System.Globalization;
+using System.Text;
+
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+
+internal sealed class GanttTableRow : ComponentBase
+{
+    private TableRowData? renderedData;
+
+    private int renderedIndex = -1;
+
+    private ViewColumns? renderedColumns;
+
+    private bool renderedExpanded;
+
+    private int renderedHeight;
+
+    [Parameter]
+    [EditorRequired]
+    public TableRowData Data { get; set; } = default!;
+
+    [Parameter]
+    public int Index { get; set; }
+
+    [Parameter]
+    [EditorRequired]
+    public ViewColumns Columns { get; set; } = default!;
+
+    [Parameter]
+    public bool Expanded { get; set; }
+
+    [Parameter]
+    public int RowHeight { get; set; }
+
+    protected override bool ShouldRender() =>
+        !ReferenceEquals(Data, renderedData) || (Index != renderedIndex) || !ReferenceEquals(Columns, renderedColumns) || (Expanded != renderedExpanded) || (RowHeight != renderedHeight);
+
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        renderedData = Data;
+        renderedIndex = Index;
+        renderedColumns = Columns;
+        renderedExpanded = Expanded;
+        renderedHeight = RowHeight;
+        var data = Data;
+        var classes = new StringBuilder("mussel-gantt-row");
+        if (data.Group)
+        {
+            classes.Append(" mussel-gantt-group");
+        }
+
+        if (data.Kind == RowKind.Total)
+        {
+            classes.Append(" mussel-gantt-total");
+        }
+        else if (data.Kind == RowKind.Empty)
+        {
+            classes.Append(" mussel-gantt-new");
+        }
+
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", classes.ToString());
+        builder.AddAttribute(2, "role", "row");
+        builder.AddAttribute(3, "aria-rowindex", Index + 2);
+        if (data.Task is { } task)
+        {
+            builder.AddAttribute(4, "aria-level", data.Level + 1);
+            if (data.Group)
+            {
+                builder.AddAttribute(5, "aria-expanded", Expanded ? "true" : "false");
+            }
+
+            builder.AddAttribute(6, "data-id", task.Id);
+        }
+
+        var style = $"top:{(Index * RowHeight).ToString(CultureInfo.InvariantCulture)}px";
+        if (data.Color is { } color)
+        {
+            style += $";--mussel-gantt-c:{color}";
+        }
+
+        builder.AddAttribute(7, "style", style);
+        builder.OpenElement(8, "div");
+        builder.AddAttribute(9, "class", "mussel-gantt-frozen");
+        for (var i = 0; i < Columns.FrozenCount; i++)
+        {
+            AddCell(builder, i);
+        }
+
+        builder.CloseElement();
+        builder.OpenElement(10, "div");
+        builder.AddAttribute(11, "class", "mussel-gantt-flowclip");
+        builder.OpenElement(12, "div");
+        builder.AddAttribute(13, "class", "mussel-gantt-flow");
+        for (var i = Columns.FrozenCount; i < Columns.Shown.Count; i++)
+        {
+            AddCell(builder, i);
+        }
+
+        builder.CloseElement();
+        builder.CloseElement();
+        builder.CloseElement();
+    }
+
+    private static void AddText(RenderTreeBuilder builder, string text) => builder.AddContent(41, text);
+
+    private static void AddIssue(RenderTreeBuilder builder, string? issue)
+    {
+        if (issue is not null)
+        {
+            builder.AddAttribute(27, "title", issue);
+        }
+    }
+
+    private string NameStyle(int index)
+    {
+        var data = Data;
+        var indent = 4 + (data.Level * 16) + (data.Group ? 0 : 16);
+        return $"{Columns.Styles[index]};padding-left:{indent.ToString(CultureInfo.InvariantCulture)}px";
+    }
+
+    private void AddCell(RenderTreeBuilder builder, int index)
+    {
+        var column = Columns.Shown[index];
+        var data = Data;
+        var kind = column.Kind;
+        var classes = kind switch
+        {
+            GanttColumnKind.Number => "mussel-gantt-cell mussel-gantt-number",
+            GanttColumnKind.Name => "mussel-gantt-cell mussel-gantt-name",
+            GanttColumnKind.Duration or GanttColumnKind.Progress => "mussel-gantt-cell mussel-gantt-end",
+            _ => "mussel-gantt-cell"
+        };
+        var issue = kind switch
+        {
+            GanttColumnKind.Start => data.StartIssue,
+            GanttColumnKind.Finish => data.FinishIssue,
+            _ => null
+        };
+        if (issue is not null)
+        {
+            classes += " mussel-gantt-issue";
+        }
+
+        builder.OpenElement(20, "div");
+        builder.SetKey(column.Id);
+        builder.AddAttribute(21, "class", classes);
+        builder.AddAttribute(22, "role", "gridcell");
+        builder.AddAttribute(24, "data-col", column.Id);
+        builder.AddAttribute(25, "style", kind == GanttColumnKind.Name ? NameStyle(index) : Columns.Styles[index]);
+        if (data.Kind != RowKind.Empty)
+        {
+            switch (kind)
+            {
+                case GanttColumnKind.Number:
+                    builder.AddContent(26, data.Number);
+                    break;
+                case GanttColumnKind.Name:
+                    AddName(builder);
+                    break;
+                case GanttColumnKind.Duration:
+                    AddText(builder, data.Duration);
+                    break;
+                case GanttColumnKind.Start:
+                    AddIssue(builder, issue);
+                    builder.AddContent(28, data.Start);
+                    break;
+                case GanttColumnKind.Finish:
+                    AddIssue(builder, issue);
+                    builder.AddContent(30, data.Finish);
+                    break;
+                case GanttColumnKind.Predecessors:
+                    AddText(builder, data.Predecessors);
+                    break;
+                case GanttColumnKind.Resources:
+                    AddText(builder, data.Resources);
+                    break;
+                case GanttColumnKind.Progress:
+                    AddProgress(builder);
+                    break;
+                case GanttColumnKind.Mode:
+                    AddMode(builder);
+                    break;
+                case GanttColumnKind.Notes:
+                    AddText(builder, data.Notes);
+                    break;
+                default:
+                    if ((column.Template is { } template) && (data.Task is { } task))
+                    {
+                        builder.AddContent(31, template(task));
+                    }
+
+                    break;
+            }
+        }
+
+        builder.CloseElement();
+    }
+
+    private void AddName(RenderTreeBuilder builder)
+    {
+        var data = Data;
+        if (data.Group && (data.Task is { } task))
+        {
+            builder.OpenElement(54, "span");
+            builder.AddAttribute(55, "class", "mussel-gantt-toggle");
+            builder.AddAttribute(56, "data-toggle", task.Id);
+            builder.CloseElement();
+        }
+
+        builder.OpenElement(58, "span");
+        builder.AddAttribute(59, "class", "mussel-gantt-text");
+        builder.AddContent(60, data.Name);
+        builder.CloseElement();
+    }
+
+    private void AddProgress(RenderTreeBuilder builder)
+    {
+        var progress = Data.Progress.ToString(CultureInfo.InvariantCulture);
+        builder.OpenElement(70, "span");
+        builder.AddAttribute(71, "class", "mussel-gantt-meter");
+        builder.OpenElement(72, "span");
+        builder.AddAttribute(73, "style", $"width:{progress}%");
+        builder.CloseElement();
+        builder.CloseElement();
+        builder.OpenElement(74, "span");
+        builder.AddAttribute(75, "class", "mussel-gantt-percent");
+        builder.AddContent(76, progress + "%");
+        builder.CloseElement();
+    }
+
+    private void AddMode(RenderTreeBuilder builder)
+    {
+        if (!Data.Manual)
+        {
+            return;
+        }
+
+        builder.OpenElement(80, "svg");
+        builder.AddAttribute(81, "class", "mussel-gantt-pin");
+        builder.AddAttribute(82, "viewBox", "0 0 16 16");
+        builder.AddAttribute(83, "aria-hidden", "true");
+        builder.OpenElement(84, "path");
+        builder.AddAttribute(85, "d", "M5 1h6l-1 5 3 3v1H9v5l-1 1-1-1v-5H3V9l3-3z");
+        builder.CloseElement();
+        builder.CloseElement();
+    }
+}

@@ -1,0 +1,126 @@
+namespace MusselGantt.Languages.Japanese;
+
+public static class JapaneseTexts
+{
+    public static GanttTexts Default { get; } = new()
+    {
+        Reasons = new Dictionary<GanttReasonKind, string>
+        {
+            [GanttReasonKind.Unreadable] = "「{0}」を読めません",
+            [GanttReasonKind.OutOfRange] = "「{0}」は範囲の外です",
+            [GanttReasonKind.MissingTask] = "{0} のタスクがありません",
+            [GanttReasonKind.SelfOrFamily] = "{0} は、このタスクか、その親か子のタスクです",
+            [GanttReasonKind.Duplicate] = "{0} が 2 回あります",
+            [GanttReasonKind.Cycle] = "依存が循環になります",
+            [GanttReasonKind.GroupSuccessor] = "グループには FS と SS の依存しか付けられません",
+            [GanttReasonKind.FinishBeforeStart] = "終了が開始より前です",
+            [GanttReasonKind.Changed] = "予定が変わりました。もう一度行ってください",
+            [GanttReasonKind.Canceled] = "変更できませんでした",
+            [GanttReasonKind.NotAllowed] = "このタスクは、この変更ができません"
+        },
+        Issues = new Dictionary<GanttIssueKind, string>
+        {
+            [GanttIssueKind.DuplicateId] = "ID「{0}」が重なっています",
+            [GanttIssueKind.InvalidParent] = "タスク「{0}」の親「{1}」がないか、親が循環しています",
+            [GanttIssueKind.MilestoneWithChildren] = "マイルストーン「{0}」に子があるので、タスクにしました",
+            [GanttIssueKind.MissingDates] = "タスク「{0}」の日付を読めないので、外しました",
+            [GanttIssueKind.InvalidFinish] = "タスク「{0}」の終了が開始と合わないので、開始と同じ日にしました",
+            [GanttIssueKind.InvalidProgress] = "タスク「{0}」の進捗が 0〜100 の整数ではありませんでした",
+            [GanttIssueKind.InvalidDependency] = "「{0}」から「{1}」への依存を使えません",
+            [GanttIssueKind.DuplicateDependency] = "「{0}」と「{1}」の間の 2 本目の依存を外しました",
+            [GanttIssueKind.GroupSuccessor] = "グループ「{1}」には FS と SS の依存しか付けられないので、「{0}」からの依存を外しました",
+            [GanttIssueKind.Cycle] = "「{0}」から「{1}」への依存が循環になるので、外しました",
+            [GanttIssueKind.LagOutOfRange] = "「{0}」から「{1}」への依存のラグが範囲の外でした",
+            [GanttIssueKind.InvalidAssignment] = "タスク「{0}」のリソース「{1}」がないか、2 回割り当てられています",
+            [GanttIssueKind.InvalidCalendar] = "暦に稼働の曜日がないか、同じ日付が 2 回ありました",
+            [GanttIssueKind.InvalidColor] = "色「{0}」を使えないので、外しました",
+            [GanttIssueKind.UnreadableData] = "タスク「{0}」のデータを、データの型として読めません"
+        },
+        Columns = new Dictionary<GanttColumnKind, string>
+        {
+            [GanttColumnKind.Number] = "番号",
+            [GanttColumnKind.Name] = "タスク名",
+            [GanttColumnKind.Duration] = "期間",
+            [GanttColumnKind.Start] = "開始日",
+            [GanttColumnKind.Finish] = "終了日",
+            [GanttColumnKind.Predecessors] = "先行タスク",
+            [GanttColumnKind.Resources] = "リソース名",
+            [GanttColumnKind.Progress] = "達成率",
+            [GanttColumnKind.Mode] = "タスク モード",
+            [GanttColumnKind.Notes] = "メモ"
+        },
+        Violations = new Dictionary<GanttTaskEnd, string>
+        {
+            [GanttTaskEnd.Start] = "開始が {0} より前です({1})",
+            [GanttTaskEnd.Finish] = "終了が {0} より前です({1})"
+        },
+        Commands = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Undo"] = "元に戻す",
+            ["Redo"] = "やり直し",
+            ["Cut"] = "切り取り",
+            ["Copy"] = "コピー",
+            ["Paste"] = "貼り付け",
+            ["InsertTask"] = "タスクを挿入",
+            ["Delete"] = "削除",
+            ["Indent"] = "字下げ",
+            ["Outdent"] = "字上げ",
+            ["MoveUp"] = "上へ移動",
+            ["MoveDown"] = "下へ移動",
+            ["Link"] = "タスクをつなぐ",
+            ["Unlink"] = "つながりを外す",
+            ["SetAuto"] = "自動にする",
+            ["SetManual"] = "手動にする",
+            ["Expand"] = "開く",
+            ["Collapse"] = "閉じる",
+            ["ExpandAll"] = "全部を開く",
+            ["CollapseAll"] = "全部を閉じる",
+            ["ExpandToLevel"] = "段まで開く",
+            ["TaskInformation"] = "タスクの情報",
+            ["MoveEarlier"] = "1 稼働日前へ",
+            ["MoveLater"] = "1 稼働日後へ",
+            ["EndEarlier"] = "終了を 1 稼働日前へ",
+            ["EndLater"] = "終了を 1 稼働日後へ",
+            ["ZoomIn"] = "拡大",
+            ["ZoomOut"] = "縮小",
+            ["ResetZoom"] = "既定の倍率",
+            ["ZoomToFit"] = "全体を表示",
+            ["ScrollToToday"] = "今日へ",
+            ["ScrollToTask"] = "選んだタスクへ",
+            ["ScrollToStart"] = "全体の初めへ",
+            ["ScrollToEnd"] = "全体の終わりへ",
+            ["SelectAll"] = "すべて選択",
+            ["Recalculate"] = "計算し直す",
+            ["EditDependency"] = "依存を直す",
+            ["HideColumn"] = "列を隠す",
+            ["ShowColumn"] = "列を出す"
+        },
+        DependencyTypes = new Dictionary<GanttDependencyType, string>
+        {
+            [GanttDependencyType.FinishToStart] = "終了-開始 (FS)",
+            [GanttDependencyType.StartToStart] = "開始-開始 (SS)",
+            [GanttDependencyType.FinishToFinish] = "終了-終了 (FF)",
+            [GanttDependencyType.StartToFinish] = "開始-終了 (SF)"
+        },
+        ShowColumnFormat = "「{0}」を出す",
+        DependencyTitle = "タスクの依存",
+        PredecessorLabel = "先行",
+        SuccessorLabel = "後続",
+        TypeLabel = "種類",
+        LagLabel = "ラグ",
+        DeleteText = "削除",
+        OkText = "OK",
+        CancelText = "キャンセル",
+        TotalRowName = "全体",
+        WorkingDayUnit = "日",
+        CalendarDayUnit = "暦日",
+        ListSeparator = ",",
+        ListSeparators = [",", "、", ";"],
+        DateWithDayFormat = "{0}({1})",
+        YearFormat = "{0}年",
+        YearMonthFormat = "{0}年{1}月",
+        MonthFormat = "{1}月",
+        QuarterFormat = "第{3}四半期",
+        WeekFormat = "{4}週 {5}"
+    };
+}

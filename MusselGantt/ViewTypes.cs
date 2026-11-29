@@ -1,0 +1,86 @@
+namespace MusselGantt;
+
+public enum GanttLayout
+{
+    Both,
+    Table,
+    Timeline
+}
+
+public enum GanttGridLines
+{
+    None,
+    Lower,
+    Upper,
+    Both
+}
+
+[Flags]
+public enum GanttBarLabels
+{
+    None = 0,
+    Progress = 1,
+    Resources = 2,
+    Name = 4
+}
+
+public readonly record struct GanttTimeRange(DateOnly Start, DateOnly End);
+
+public readonly record struct GanttScrollPosition(DateOnly Date, double Top);
+
+public readonly record struct GanttLegendItem(string Id, string Name, string Color);
+
+public enum GanttCommitMode
+{
+    Optimistic,
+    Wait
+}
+
+public enum GanttOperation
+{
+    Move,
+    Start,
+    Finish,
+    Progress,
+    AddTask,
+    Connect,
+    Reconnect,
+    EditDependency,
+    Delete,
+    Paste,
+    Command
+}
+
+[Flags]
+public enum GanttTaskPermissions
+{
+    None = 0,
+    Dates = 1,
+    Progress = 2,
+    Dependencies = 4,
+    Other = 8,
+    All = Dates | Progress | Dependencies | Other
+}
+
+public enum GanttElementKind
+{
+    Bar,
+    Row,
+    Dependency,
+    Background
+}
+
+public sealed record GanttSelection
+{
+    public static GanttSelection Empty { get; } = new();
+
+    public IReadOnlyList<string> TaskIds { get; init; } = [];
+
+    public IReadOnlyList<GanttDependencyKey> Dependencies { get; init; } = [];
+
+    public string? ActiveTaskId { get; init; }
+
+    public string? ActiveColumnId { get; init; }
+
+    public bool WholeRows { get; init; }
+}

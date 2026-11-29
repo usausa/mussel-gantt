@@ -1,9 +1,16 @@
 <Solution>
   <Folder Name="/Example/">
+    <Project Path="Example.Client/Example.Client.csproj" />
+    <Project Path="Example/Example.csproj" DefaultStartup="true" />
   </Folder>
   <Folder Name="/Library/">
+    <Project Path="MusselGantt.Core/MusselGantt.Core.csproj" />
+    <Project Path="MusselGantt/MusselGantt.csproj" />
   </Folder>
   <Folder Name="/Tests/">
+    <Project Path="MusselGantt.Core.Tests/MusselGantt.Core.Tests.csproj" />
+    <Project Path="MusselGantt.E2ETests/MusselGantt.E2ETests.csproj" />
+    <Project Path="MusselGantt.Tests/MusselGantt.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

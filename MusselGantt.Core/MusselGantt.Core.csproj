@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <RootNamespace>MusselGantt</RootNamespace>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>MusselGantt.Core</PackageId>
+    <Title>MusselGantt.Core</Title>
+    <Description>Model, calendars, scheduling, undo and JSON of MusselGantt, without UI</Description>
+    <PackageTags>gantt schedule project model calendar</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MusselSheet.Core" Version="2.0.0" />
+  </ItemGroup>
+
+</Project>

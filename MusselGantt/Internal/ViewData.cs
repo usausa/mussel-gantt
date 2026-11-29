@@ -1,0 +1,117 @@
+namespace MusselGantt.Internal;
+
+internal sealed class ViewColumns
+{
+    public ViewColumns(IReadOnlyList<GanttColumn> all, int frozen)
+    {
+        var shown = new List<GanttColumn>();
+        var frozenCount = 0;
+        for (var i = 0; i < all.Count; i++)
+        {
+            var column = all[i];
+            if (!column.Visible && (column.Kind != GanttColumnKind.Number))
+            {
+                continue;
+            }
+
+            shown.Add(column);
+            if (i < frozen)
+            {
+                frozenCount++;
+            }
+        }
+
+        All = all;
+        Shown = shown;
+        FrozenCount = frozenCount;
+        Styles = [.. Enumerable.Range(0, shown.Count).Select(static i => $"width:var(--mussel-gantt-col-{i.ToString(System.Globalization.CultureInfo.InvariantCulture)})")];
+    }
+
+    public IReadOnlyList<string> Styles { get; }
+
+    public IReadOnlyList<GanttColumn> All { get; }
+
+    public IReadOnlyList<GanttColumn> Shown { get; }
+
+    public int FrozenCount { get; }
+
+    public double FrozenWidth
+    {
+        get
+        {
+            var width = 0d;
+            for (var i = 0; i < FrozenCount; i++)
+            {
+                width += Shown[i].Width;
+            }
+
+            return width;
+        }
+    }
+}
+
+internal enum RowKind
+{
+    Task,
+    Total,
+    Empty
+}
+
+internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number, int Level, bool Group, string Name)
+{
+    public string Duration { get; init; } = string.Empty;
+
+    public string Start { get; init; } = string.Empty;
+
+    public string Finish { get; init; } = string.Empty;
+
+    public string Predecessors { get; init; } = string.Empty;
+
+    public string Resources { get; init; } = string.Empty;
+
+    public int Progress { get; init; }
+
+    public bool Manual { get; init; }
+
+    public string Notes { get; init; } = string.Empty;
+
+    public string? StartIssue { get; init; }
+
+    public string? FinishIssue { get; init; }
+
+    public string? Color { get; init; }
+}
+
+internal enum BarShape
+{
+    Bar,
+    Dot,
+    Diamond
+}
+
+internal sealed record BarRowData(string Id, BarShape Shape, double Left, double Right, double Done)
+{
+    public bool Group { get; init; }
+
+    public bool Manual { get; init; }
+
+    public bool Violated { get; init; }
+
+    public bool Filled { get; init; }
+
+    public int Progress { get; init; }
+
+    public string? Color { get; init; }
+
+    public string Label { get; init; } = string.Empty;
+
+    public double LabelX { get; init; }
+
+    public string Tooltip { get; init; } = string.Empty;
+
+    public int StartDay { get; init; }
+
+    public int FinishDay { get; init; }
+
+    public GanttTaskPermissions Permissions { get; init; } = GanttTaskPermissions.All;
+}

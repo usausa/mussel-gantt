@@ -1,0 +1,187 @@
+namespace MusselGantt.Internal;
+
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+using Microsoft.JSInterop;
+
+internal static class ScriptCalls
+{
+    public static string KindName(GanttReasonKind kind) =>
+        String.Create(kind.ToString().Length, kind.ToString(), static (span, name) =>
+        {
+            name.CopyTo(span);
+            span[0] = Char.ToLowerInvariant(span[0]);
+        });
+
+    public static string[] Flatten(IEnumerable<GanttDependencyKey> keys)
+    {
+        var list = new List<string>();
+        foreach (var key in keys)
+        {
+            list.Add(key.PredecessorId);
+            list.Add(key.SuccessorId);
+        }
+
+        return [.. list];
+    }
+
+    public static GanttDependencyKey[] Keys(string[]? flat)
+    {
+        if (flat is null)
+        {
+            return [];
+        }
+
+        var keys = new GanttDependencyKey[flat.Length / 2];
+        for (var i = 0; i < keys.Length; i++)
+        {
+            keys[i] = new GanttDependencyKey(flat[i * 2], flat[(i * 2) + 1]);
+        }
+
+        return keys;
+    }
+
+    public static async Task ReleaseAsync(IJSObjectReference? attached, IJSObjectReference? loaded)
+    {
+        try
+        {
+            if (attached is not null)
+            {
+                try
+                {
+                    await attached.InvokeVoidAsync("dispose").ConfigureAwait(true);
+                }
+                catch (JSException)
+                {
+                }
+
+                await attached.DisposeAsync().ConfigureAwait(true);
+            }
+
+            if (loaded is not null)
+            {
+                await loaded.DisposeAsync().ConfigureAwait(true);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException)
+        {
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+}
+
+internal sealed record ScriptOptions
+{
+    public required double ScrollX { get; init; }
+
+    public required double ScrollTop { get; init; }
+
+    public required double MinDayWidth { get; init; }
+
+    public required double MaxDayWidth { get; init; }
+
+    public required IReadOnlyList<double> BandLimits { get; init; }
+
+    public required double MinColumnWidth { get; init; }
+
+    public required double MinTableWidth { get; init; }
+
+    public required double BarSpace { get; init; }
+
+    public required double DefaultDayWidth { get; init; }
+}
+
+internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies);
+
+internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? Id = null);
+
+internal sealed record ScriptCommand(string Name, IReadOnlyList<string> Keys, bool Enabled, bool Local);
+
+internal sealed record ScriptCalendar(IReadOnlyList<int> Off, IReadOnlyList<int> Days);
+
+internal sealed record ScriptTexts
+{
+    public required string DatePattern { get; init; }
+
+    public required string DateSeparator { get; init; }
+
+    public required string EraName { get; init; }
+
+    public required IReadOnlyList<string> DayNames { get; init; }
+
+    public required IReadOnlyList<string> MonthNames { get; init; }
+
+    public required IReadOnlyList<string> AbbreviatedMonthNames { get; init; }
+
+    public required string DateWithDay { get; init; }
+
+    public required string WorkingDayUnit { get; init; }
+
+    public required IReadOnlyDictionary<string, string> Reasons { get; init; }
+
+    public required IReadOnlyList<string> DependencyTypes { get; init; }
+
+    public required string DependencyTitle { get; init; }
+
+    public required string PredecessorLabel { get; init; }
+
+    public required string SuccessorLabel { get; init; }
+
+    public required string TypeLabel { get; init; }
+
+    public required string LagLabel { get; init; }
+
+    public required string DeleteText { get; init; }
+
+    public required string OkText { get; init; }
+
+    public required string CancelText { get; init; }
+}
+
+internal sealed record ScriptMenuEntry(string Name, string Label, string? Key, bool Enabled, string? Argument);
+
+internal sealed record ScriptTargets(IReadOnlyDictionary<string, string> Targets, IReadOnlyDictionary<string, string> Numbers);
+
+internal sealed record ScriptDependency(string PredecessorId, string SuccessorId, string Predecessor, string Successor, int Type, string Lag);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, GenerationMode = JsonSourceGenerationMode.Serialization)]
+[JsonSerializable(typeof(ScriptOptions))]
+[JsonSerializable(typeof(ScriptState))]
+[JsonSerializable(typeof(ScriptCommitResult))]
+[JsonSerializable(typeof(List<ScriptCommand>))]
+[JsonSerializable(typeof(ScriptCalendar))]
+[JsonSerializable(typeof(ScriptTexts))]
+[JsonSerializable(typeof(List<ScriptMenuEntry>))]
+[JsonSerializable(typeof(ScriptTargets))]
+[JsonSerializable(typeof(ScriptDependency))]
+internal sealed partial class ScriptJsonContext : JsonSerializerContext;
+
+internal static class ScriptJson
+{
+    public static JsonElement ToElement(ScriptOptions value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptOptions);
+
+    public static JsonElement ToElement(ScriptState value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptState);
+
+    public static JsonElement ToElement(ScriptCommitResult value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptCommitResult);
+
+    public static JsonElement ToElement(List<ScriptCommand> value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ListScriptCommand);
+
+    public static JsonElement ToElement(ScriptCalendar value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptCalendar);
+
+    public static JsonElement ToElement(ScriptTexts value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptTexts);
+
+    public static JsonElement ToElement(List<ScriptMenuEntry> value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ListScriptMenuEntry);
+
+    public static JsonElement ToElement(ScriptTargets value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptTargets);
+
+    public static JsonElement ToElement(ScriptDependency value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDependency);
+}

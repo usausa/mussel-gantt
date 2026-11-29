@@ -1,0 +1,348 @@
+namespace MusselGantt.E2ETests;
+
+using System.Text.RegularExpressions;
+
+using static Microsoft.Playwright.Assertions;
+
+public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
+{
+    private static readonly string? ForcedMode = Environment.GetEnvironmentVariable("MUSSELGANTT_E2E_MODE");
+
+    private SamplePage? opened;
+
+    public static TheoryData<string> Modes => ["server", "wasm"];
+
+    public async ValueTask DisposeAsync()
+    {
+        if (opened is not null)
+        {
+            await opened.DisposeAsync().ConfigureAwait(true);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingABarMovesItAndKeepsItsWorkingDays(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("api");
+        var start = await sample.DayAsync("api", "start");
+        var width = await sample.NumberAsync("day-width");
+        var shape = await sample.ShapeAsync("api");
+        var version = await sample.VersionAsync();
+
+        await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + (5 * width), shape[1] + (shape[3] / 2));
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal(NextWorkingDay(start + 5), await sample.DayAsync("api", "start"));
+        await Expect(sample.Cell("api", "Duration")).ToHaveTextAsync("6日");
+        Assert.True(await sample.DayAsync("join", "start") > await sample.DayAsync("api", "finish"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheEndsAndTheProgressChangeOnlyTheirValue(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("pages");
+        var start = await sample.DayAsync("pages", "start");
+        var finish = await sample.DayAsync("pages", "finish");
+        var width = await sample.NumberAsync("day-width");
+        var shape = await sample.ShapeAsync("pages");
+        var version = await sample.VersionAsync();
+
+        await sample.DragAsync(shape[0] + shape[2] - 2, shape[1] + (shape[3] / 2), shape[0] + shape[2] - 2 + (3 * width), shape[1] + (shape[3] / 2));
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal(start, await sample.DayAsync("pages", "start"));
+        Assert.Equal(PreviousWorkingDay(finish + 3), await sample.DayAsync("pages", "finish"));
+        var done = await SamplePage.RectAsync(sample.Bar("pages").Locator(".mussel-gantt-done"));
+        shape = await sample.ShapeAsync("pages");
+        version = await sample.VersionAsync();
+        await sample.DragAsync(done[0] + done[2], shape[1] + shape[3] - 2, done[0] + done[2] + (4 * width), shape[1] + shape[3] - 2);
+        await sample.WaitForSettledAsync(version);
+
+        Assert.True(await sample.DayAsync("pages", "progress") > 10);
+        Assert.Equal(start, await sample.DayAsync("pages", "start"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingOnTheEmptyRowAddsATask(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var count = await sample.Rows.CountAsync();
+        var scroll = await sample.ScrollAsync();
+        await sample.ScrollToAsync(scroll[0], 100_000);
+        await sample.WaitForWindowAsync();
+        var empty = await SamplePage.RectAsync(sample.Page.Locator(".mussel-gantt-row.mussel-gantt-new"));
+        var table = await SamplePage.RectAsync(sample.Table);
+        var x = table[0] + table[2] + 100;
+        var version = await sample.VersionAsync();
+
+        await sample.DragAsync(x, empty[1] + (empty[3] / 2), x + 60, empty[1] + (empty[3] / 2));
+        await sample.WaitForSettledAsync(version);
+
+        await Expect(sample.Rows).ToHaveCountAsync(count + 1);
+        await Expect(sample.Page.Locator(".mussel-gantt-cell.mussel-gantt-active[data-col='Name']")).ToHaveTextAsync(string.Empty);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingFromAConnectorAddsADependency(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var from = await sample.ShapeAsync("needs");
+        var to = await sample.ShapeAsync("data");
+        var version = await sample.VersionAsync();
+
+        await sample.DragAsync(from[0] + from[2] + 10, from[1] + (from[3] / 2), to[0] + 4, to[1] + (to[3] / 2));
+        await sample.WaitForSettledAsync(version);
+
+        await Expect(sample.Cell("data", "Predecessors")).ToHaveTextAsync(new Regex("^2,|,2(,|$)|^2FS"));
+        Assert.Equal(1, await sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='needs'][data-to='data']").CountAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ClickingTwoEndsAddsADependency(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var from = await sample.ShapeAsync("survey");
+        var to = await sample.ShapeAsync("data");
+        var version = await sample.VersionAsync();
+
+        await sample.Mouse.ClickAsync((float)(from[0] - 10), (float)(from[1] + (from[3] / 2)));
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-linking"));
+        await sample.Mouse.ClickAsync((float)(to[0] + to[2] - 4), (float)(to[1] + (to[3] / 2)));
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal("3", await sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='survey'][data-to='data']").GetAttributeAsync("data-type"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TargetsThatCannotBeConnectedShowTheirReason(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("screens");
+        var from = await sample.ShapeAsync("join");
+        var to = await sample.ShapeAsync("screens");
+        var links = await sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link").CountAsync();
+
+        await sample.Mouse.MoveAsync((float)(from[0] - 10), (float)(from[1] + (from[3] / 2)));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync((float)(to[0] + 4), (float)(to[1] + (to[3] / 2)), new() { Steps = 10 });
+        await Expect(sample.Page.Locator(".mussel-gantt-target-bad")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync("依存が循環になります");
+        await sample.Mouse.UpAsync();
+
+        await Expect(sample.Page.Locator(".mussel-gantt-reason")).ToHaveTextAsync("依存が循環になります");
+        Assert.Equal(links, await sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link").CountAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ASelectedLineIsDeletedWithTheDeleteKey(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("api");
+        var point = await sample.LinkPointAsync("pages", "join");
+        var version = await sample.VersionAsync();
+
+        await sample.Mouse.ClickAsync((float)point[0], (float)point[1]);
+        await Expect(sample.Page.Locator(".mussel-gantt-link-selected")).ToHaveCountAsync(1);
+        await sample.Keyboard.PressAsync("Delete");
+        await sample.WaitForSettledAsync(version);
+
+        await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='pages'][data-to='join']")).ToHaveCountAsync(0);
+        await Expect(sample.Cell("join", "Predecessors")).ToHaveTextAsync("11");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheDependencyWindowChangesTheType(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("api");
+        var point = await sample.LinkPointAsync("pages", "join");
+        var version = await sample.VersionAsync();
+
+        await sample.Mouse.DblClickAsync((float)point[0], (float)point[1]);
+        await Expect(sample.Page.Locator(".mussel-gantt-dialog")).ToBeVisibleAsync();
+        await Expect(sample.Page.Locator(".mussel-gantt-dialog-value").First).ToHaveTextAsync("10 画面の作成");
+        await sample.Page.Locator(".mussel-gantt-dialog-type").SelectOptionAsync("2");
+        await sample.Page.Locator(".mussel-gantt-dialog-ok").ClickAsync();
+        await sample.WaitForSettledAsync(version);
+
+        await Expect(sample.Page.Locator(".mussel-gantt-dialog")).ToHaveCountAsync(0);
+        await Expect(sample.Cell("join", "Predecessors")).ToHaveTextAsync("10FF,11");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task DraggingTheEndOfASelectedLineReconnectsIt(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("api");
+        var point = await sample.LinkPointAsync("pages", "join");
+        var to = await sample.ShapeAsync("api");
+
+        await sample.Mouse.ClickAsync((float)point[0], (float)point[1]);
+        await Expect(sample.Page.Locator(".mussel-gantt-link-handle")).ToHaveCountAsync(2);
+        var version = await sample.VersionAsync();
+        await sample.DragAsync(point[4], point[5], to[0] + 4, to[1] + (to[3] / 2));
+        await sample.WaitForSettledAsync(version);
+
+        await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='pages'][data-to='join']")).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='pages'][data-to='api']")).ToHaveCountAsync(1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheMenuDeletesAndUndoBringsTheTaskBack(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var shape = await sample.ShapeAsync("data");
+        var count = await sample.Rows.CountAsync();
+
+        await sample.Mouse.ClickAsync((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)), new() { Button = MouseButton.Right });
+        await sample.MenuItem("削除").ClickAsync();
+        await Expect(sample.Rows).ToHaveCountAsync(count - 1);
+        await sample.Keyboard.PressAsync("Control+z");
+
+        await Expect(sample.Rows).ToHaveCountAsync(count);
+        await Expect(sample.Row("data")).ToHaveClassAsync(new Regex("mussel-gantt-selected"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task EscapeCancelsADrag(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var start = await sample.DayAsync("data", "start");
+        var shape = await sample.ShapeAsync("data");
+
+        await sample.Mouse.MoveAsync((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync((float)(shape[0] + (shape[2] / 2) + 120), (float)(shape[1] + (shape[3] / 2)), new() { Steps = 8 });
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
+        await sample.Page.WaitForTimeoutAsync(300);
+        Assert.Equal(start, await sample.DayAsync("data", "start"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task KeysMoveInsertAndSelectTasks(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var start = await sample.DayAsync("data", "start");
+        var count = await sample.Rows.CountAsync();
+
+        await sample.Cell("data", "Number").ClickAsync();
+        var version = await sample.VersionAsync();
+        await sample.Keyboard.PressAsync("Alt+ArrowRight");
+        await sample.WaitForSettledAsync(version);
+        Assert.Equal(NextWorkingDay(start + 1), await sample.DayAsync("data", "start"));
+        await sample.Keyboard.PressAsync("Insert");
+        await Expect(sample.Rows).ToHaveCountAsync(count + 1);
+        await sample.Keyboard.PressAsync("Control+a");
+
+        await Expect(sample.Page.Locator(".mussel-gantt-table .mussel-gantt-row.mussel-gantt-selected")).ToHaveCountAsync(await sample.Rows.CountAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ReadOnlyViewsDoNotDrag(string mode)
+    {
+        var sample = await OpenAsync("?readonly=true", mode);
+        var start = await sample.DayAsync("data", "start");
+        var shape = await sample.ShapeAsync("data");
+
+        await sample.Mouse.MoveAsync((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)));
+        await Expect(sample.Page.Locator(".mussel-gantt-connector")).ToHaveCountAsync(0);
+        await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + 100, shape[1] + (shape[3] / 2));
+        await sample.Page.WaitForTimeoutAsync(300);
+
+        Assert.Equal(start, await sample.DayAsync("data", "start"));
+        await Expect(sample.Page.Locator(".mussel-gantt-row.mussel-gantt-new")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task RefusedChangesComeBackWithTheReason(string mode)
+    {
+        var sample = await OpenAsync("?refuse=true", mode);
+        var start = await sample.DayAsync("data", "start");
+        var shape = await sample.ShapeAsync("data");
+        var width = await sample.NumberAsync("day-width");
+
+        await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + (7 * width), shape[1] + (shape[3] / 2));
+
+        await Expect(sample.Page.Locator(".mussel-gantt-reason")).ToHaveTextAsync("この見本では変えられません");
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
+        Assert.Equal(start, await sample.DayAsync("data", "start"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task WaitModeShowsThePendingShapeUntilTheAnswer(string mode)
+    {
+        var sample = await OpenAsync("?commit=wait", mode);
+        var start = await sample.DayAsync("data", "start");
+        var shape = await sample.ShapeAsync("data");
+        var width = await sample.NumberAsync("day-width");
+        var version = await sample.VersionAsync();
+
+        await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + (7 * width), shape[1] + (shape[3] / 2));
+
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending]")).ToHaveCountAsync(1);
+        await sample.WaitForSettledAsync(version);
+        Assert.Equal(NextWorkingDay(start + 7), await sample.DayAsync("data", "start"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ColumnsHideAndShowFromTheMenu(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+
+        await sample.ColumnHeader("Duration").ClickAsync(new() { Button = MouseButton.Right });
+        await Expect(sample.MenuItem("切り取り")).ToHaveCountAsync(0);
+        await sample.MenuItem("列を隠す").ClickAsync();
+        await Expect(sample.ColumnHeader("Duration")).ToHaveCountAsync(0);
+        await sample.Cell("data", "Name").ClickAsync(new() { Button = MouseButton.Right });
+        await sample.MenuItem("「期間」を出す").ClickAsync();
+
+        await Expect(sample.ColumnHeader("Duration")).ToHaveCountAsync(1);
+    }
+
+    private static int NextWorkingDay(int day)
+    {
+        var date = DateOnly.FromDayNumber(day);
+        return date.DayOfWeek switch
+        {
+            DayOfWeek.Saturday => day + 2,
+            DayOfWeek.Sunday => day + 1,
+            _ => day
+        };
+    }
+
+    private static int PreviousWorkingDay(int day)
+    {
+        var date = DateOnly.FromDayNumber(day);
+        return date.DayOfWeek switch
+        {
+            DayOfWeek.Saturday => day - 1,
+            DayOfWeek.Sunday => day - 2,
+            _ => day
+        };
+    }
+
+    private async Task<SamplePage> OpenAsync(string path, string mode) =>
+        opened = await app.OpenAsync(path, ForcedMode ?? mode).ConfigureAwait(true);
+}

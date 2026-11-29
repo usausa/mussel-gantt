@@ -1,0 +1,48 @@
+@inherits LayoutComponentBase
+
+<MudThemeProvider Theme="Styles.Theme" IsDarkMode="dark" />
+<MudPopoverProvider />
+
+<div class="@LayoutClass">
+    <header class="layout-bar">
+        <span class="layout-title">MusselGantt</span>
+        <nav class="page-switch" aria-label="ページ">
+            <NavLink class="page" href="" Match="NavLinkMatch.All">基本</NavLink>
+            <NavLink class="page" href="large">大きな予定</NavLink>
+        </nav>
+        <span class="layout-spacer"></span>
+        <MudIconButton Icon="@DarkIcon" Color="Color.Inherit" Size="Size.Small" aria-label="暗い配色" aria-pressed="@DarkText" OnClick="ToggleDark" />
+        <RenderModeSwitch />
+    </header>
+    <div class="layout-body">
+        <ErrorBoundary @ref="errorBoundary">
+            <ChildContent>
+                @Body
+            </ChildContent>
+            <ErrorContent>
+                <div class="pa-3">
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">このページでエラーが起きました。</MudAlert>
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="Recover">再試行</MudButton>
+                </div>
+            </ErrorContent>
+        </ErrorBoundary>
+    </div>
+</div>
+
+@code {
+    private ErrorBoundary? errorBoundary;
+
+    private bool dark;
+
+    private string LayoutClass => dark ? "layout mussel-dark" : "layout";
+
+    private string DarkIcon => dark ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode;
+
+    private string DarkText => dark ? "true" : "false";
+
+    private void ToggleDark() => dark = !dark;
+
+    private void Recover() => errorBoundary?.Recover();
+
+    protected override void OnParametersSet() => errorBoundary?.Recover();
+}

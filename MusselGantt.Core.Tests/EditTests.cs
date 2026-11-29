@@ -1,0 +1,123 @@
+namespace MusselGantt;
+
+using MusselGantt.Internal;
+
+using static MusselGantt.TestData;
+
+public sealed class EditTests
+{
+    [Fact]
+    public void APreviewShowsThePushWithoutWriting()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(3)), Task("b", Nov(4), Nov(5)));
+        gantt.Connect(Link("a", "b"));
+        var version = gantt.Snapshot.Version;
+
+        var preview = gantt.Preview(editor => editor.SetDates("a", Nov(4), Nov(5)));
+
+        Assert.Equal(version, gantt.Snapshot.Version);
+        Assert.Equal(Nov(6), preview.After.Find("b")!.Start);
+        Assert.Contains("b", preview.ToArgs(GanttChangeOrigin.User).UpdatedTasks);
+    }
+
+    [Fact]
+    public void APreviewIsWrittenAsOneChangeOnlyWhileTheGanttIsTheSame()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(3)));
+        var changes = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => changes.Add(e);
+        var preview = gantt.Preview(editor => editor.SetProgress("a", 50));
+        var stale = gantt.Preview(editor => editor.SetProgress("a", 70));
+
+        Assert.True(gantt.Apply(preview, null, GanttChangeOrigin.User));
+        Assert.False(gantt.Apply(stale, null, GanttChangeOrigin.User));
+
+        Assert.Equal(50, gantt.Find("a")!.Progress);
+        Assert.Equal(GanttChangeOrigin.User, Assert.Single(changes).Origin);
+        Assert.True(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void ApplyingInsideAnUpdateJoinsTheUpdate()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(3)));
+        var changes = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => changes.Add(e);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.SetProgress("a", 10);
+            Assert.True(gantt.Apply(gantt.Preview(editor => editor.SetDates("a", Nov(3), Nov(4))), null, GanttChangeOrigin.User));
+        }
+
+        Assert.Single(changes);
+        Assert.Equal((Nov(3), 10), (gantt.Find("a")!.Start, gantt.Find("a")!.Progress));
+    }
+
+    [Fact]
+    public void CopiedTasksKeepTheirTreeDependenciesAndAssignments()
+    {
+        var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(3), "g"), Task("b", Nov(4), Nov(5), "g"), Task("c", Nov(6), Nov(6)));
+        gantt.Add(new GanttResource { Id = "r", Name = "R" });
+        gantt.Replace(gantt.Find("a")! with { ResourceIds = ["r"] });
+        gantt.Connect(Link("a", "b"));
+        gantt.Connect(Link("b", "c"));
+
+        var clip = TaskClipboard.Copy(gantt.Snapshot, ["a", "g", "missing"]);
+        List<string>? added = null;
+        gantt.Write(null, GanttChangeOrigin.User, editor => added = TaskClipboard.Paste(editor, clip, null, "c"));
+
+        Assert.Equal(["g", "a", "b"], clip.Tasks.Select(static x => x.Id));
+        Assert.Equal(["g"], clip.Roots);
+        Assert.Single(clip.Dependencies);
+        Assert.Equal(3, added!.Count);
+        var top = gantt.Snapshot.TopLevel;
+        Assert.Equal(["g", added[0], "c"], top.Select(static x => x.Id));
+        var copies = gantt.Snapshot.GetChildren(added[0]);
+        Assert.Equal(["a", "b"], copies.Select(static x => x.Name));
+        Assert.Equal(["r"], copies[0].ResourceIds);
+        Assert.NotNull(gantt.Snapshot.FindDependency(copies[0].Id, copies[1].Id));
+        Assert.Empty(gantt.Snapshot.GetSuccessors(copies[1].Id));
+    }
+
+    [Fact]
+    public void PastedAssignmentsDropResourcesThatAreGone()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(3)));
+        gantt.Add(new GanttResource { Id = "r", Name = "R" });
+        gantt.Replace(gantt.Find("a")! with { ResourceIds = ["r"] });
+        var clip = TaskClipboard.Copy(gantt.Snapshot, ["a"]);
+        gantt.DeleteResources(["r"]);
+
+        List<string>? added = null;
+        gantt.Write(null, GanttChangeOrigin.User, editor => added = TaskClipboard.Paste(editor, clip, null, null));
+
+        Assert.Empty(gantt.Find(added![0])!.ResourceIds);
+    }
+
+    [Theory]
+    [InlineData("", 0, GanttLagUnit.WorkingDays)]
+    [InlineData("3", 3, GanttLagUnit.WorkingDays)]
+    [InlineData("+2d", 2, GanttLagUnit.WorkingDays)]
+    [InlineData("-4ed", -4, GanttLagUnit.CalendarDays)]
+    [InlineData(" 5 ed ", 5, GanttLagUnit.CalendarDays)]
+    public void LagsAreReadLikeThePredecessorColumn(string text, int value, GanttLagUnit unit)
+    {
+        var language = MusselGanttOptions.Default.LanguageFor(CultureInfo.GetCultureInfo("en-US"));
+
+        Assert.Null(TextFormats.ReadLag(text, language, out var lag));
+        Assert.Equal(new GanttLag(value, unit), lag);
+    }
+
+    [Theory]
+    [InlineData("two", GanttReasonKind.Unreadable)]
+    [InlineData("3x", GanttReasonKind.Unreadable)]
+    [InlineData("+", GanttReasonKind.Unreadable)]
+    [InlineData("999999", GanttReasonKind.OutOfRange)]
+    public void UnreadableLagsGiveAReason(string text, GanttReasonKind kind)
+    {
+        var language = MusselGanttOptions.Default.LanguageFor(CultureInfo.GetCultureInfo("en-US"));
+
+        Assert.Equal(kind, TextFormats.ReadLag(text, language, out _)!.Kind);
+    }
+}

@@ -1,0 +1,292 @@
+namespace MusselGantt;
+
+public sealed class GanttTaskChangingEventArgs : EventArgs
+{
+    internal GanttTaskChangingEventArgs(GanttOperation operation, IReadOnlyList<string> taskIds, GanttChangedEventArgs changes)
+    {
+        Operation = operation;
+        TaskIds = taskIds;
+        Changes = changes;
+    }
+
+    public GanttOperation Operation { get; }
+
+    public IReadOnlyList<string> TaskIds { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttTaskChangedEventArgs : EventArgs
+{
+    internal GanttTaskChangedEventArgs(GanttOperation operation, IReadOnlyList<string> taskIds, GanttChangedEventArgs changes)
+    {
+        Operation = operation;
+        TaskIds = taskIds;
+        Changes = changes;
+    }
+
+    public GanttOperation Operation { get; }
+
+    public IReadOnlyList<string> TaskIds { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttTaskAddingEventArgs : EventArgs
+{
+    internal GanttTaskAddingEventArgs(GanttTask task, GanttChangedEventArgs changes)
+    {
+        Task = task;
+        Changes = changes;
+    }
+
+    public GanttTask Task { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttTaskAddedEventArgs : EventArgs
+{
+    internal GanttTaskAddedEventArgs(GanttTask task, GanttChangedEventArgs changes)
+    {
+        Task = task;
+        Changes = changes;
+    }
+
+    public GanttTask Task { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttConnectingEventArgs : EventArgs
+{
+    internal GanttConnectingEventArgs(GanttDependency dependency, GanttChangedEventArgs changes)
+    {
+        Dependency = dependency;
+        Changes = changes;
+    }
+
+    public GanttDependency Dependency { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttConnectedEventArgs : EventArgs
+{
+    internal GanttConnectedEventArgs(GanttDependency dependency, GanttChangedEventArgs changes)
+    {
+        Dependency = dependency;
+        Changes = changes;
+    }
+
+    public GanttDependency Dependency { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttReconnectingEventArgs : EventArgs
+{
+    internal GanttReconnectingEventArgs(GanttDependency oldDependency, GanttDependency newDependency, GanttChangedEventArgs changes)
+    {
+        OldDependency = oldDependency;
+        NewDependency = newDependency;
+        Changes = changes;
+    }
+
+    public GanttDependency OldDependency { get; }
+
+    public GanttDependency NewDependency { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttReconnectedEventArgs : EventArgs
+{
+    internal GanttReconnectedEventArgs(GanttDependency oldDependency, GanttDependency newDependency, GanttChangedEventArgs changes)
+    {
+        OldDependency = oldDependency;
+        NewDependency = newDependency;
+        Changes = changes;
+    }
+
+    public GanttDependency OldDependency { get; }
+
+    public GanttDependency NewDependency { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttDependencyCommittingEventArgs : EventArgs
+{
+    internal GanttDependencyCommittingEventArgs(GanttDependency oldDependency, GanttDependency newDependency, GanttChangedEventArgs changes)
+    {
+        OldDependency = oldDependency;
+        NewDependency = newDependency;
+        Changes = changes;
+    }
+
+    public GanttDependency OldDependency { get; }
+
+    public GanttDependency NewDependency { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttDependencyCommittedEventArgs : EventArgs
+{
+    internal GanttDependencyCommittedEventArgs(GanttDependency oldDependency, GanttDependency newDependency, GanttChangedEventArgs changes)
+    {
+        OldDependency = oldDependency;
+        NewDependency = newDependency;
+        Changes = changes;
+    }
+
+    public GanttDependency OldDependency { get; }
+
+    public GanttDependency NewDependency { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttDeletingEventArgs : EventArgs
+{
+    internal GanttDeletingEventArgs(IReadOnlyList<string> taskIds, IReadOnlyList<GanttDependencyKey> dependencies, GanttChangedEventArgs changes)
+    {
+        TaskIds = taskIds;
+        Dependencies = dependencies;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<string> TaskIds { get; }
+
+    public IReadOnlyList<GanttDependencyKey> Dependencies { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttDeletedEventArgs : EventArgs
+{
+    internal GanttDeletedEventArgs(IReadOnlyList<string> taskIds, IReadOnlyList<GanttDependencyKey> dependencies, GanttChangedEventArgs changes)
+    {
+        TaskIds = taskIds;
+        Dependencies = dependencies;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<string> TaskIds { get; }
+
+    public IReadOnlyList<GanttDependencyKey> Dependencies { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttPastingEventArgs : EventArgs
+{
+    internal GanttPastingEventArgs(IReadOnlyList<GanttTask> tasks, GanttChangedEventArgs changes)
+    {
+        Tasks = tasks;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<GanttTask> Tasks { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttPastedEventArgs : EventArgs
+{
+    internal GanttPastedEventArgs(IReadOnlyList<GanttTask> tasks, GanttChangedEventArgs changes)
+    {
+        Tasks = tasks;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<GanttTask> Tasks { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttCommitRejectedEventArgs : EventArgs
+{
+    internal GanttCommitRejectedEventArgs(GanttOperation operation, GanttReason reason)
+    {
+        Operation = operation;
+        Reason = reason;
+    }
+
+    public GanttOperation Operation { get; }
+
+    public GanttReason Reason { get; }
+}
+
+public sealed class GanttElementPointerEventArgs : EventArgs
+{
+    internal GanttElementPointerEventArgs(GanttElementKind kind, string? taskId, GanttDependencyKey? dependency, DateOnly? date, bool shiftKey, bool ctrlKey, bool altKey, bool metaKey)
+    {
+        Kind = kind;
+        TaskId = taskId;
+        Dependency = dependency;
+        Date = date;
+        ShiftKey = shiftKey;
+        CtrlKey = ctrlKey;
+        AltKey = altKey;
+        MetaKey = metaKey;
+    }
+
+    public GanttElementKind Kind { get; }
+
+    public string? TaskId { get; }
+
+    public GanttDependencyKey? Dependency { get; }
+
+    public DateOnly? Date { get; }
+
+    public bool ShiftKey { get; }
+
+    public bool CtrlKey { get; }
+
+    public bool AltKey { get; }
+
+    public bool MetaKey { get; }
+}
+
+public sealed class GanttMenuItemClickedEventArgs : EventArgs
+{
+    internal GanttMenuItemClickedEventArgs(string name, GanttSelection selection)
+    {
+        Name = name;
+        Selection = selection;
+    }
+
+    public string Name { get; }
+
+    public GanttSelection Selection { get; }
+}

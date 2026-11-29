@@ -1,0 +1,118 @@
+namespace MusselGantt;
+
+public enum GanttTaskKind
+{
+    Task,
+    Milestone
+}
+
+public enum GanttTaskMode
+{
+    Auto,
+    Manual
+}
+
+public enum GanttTaskStatus
+{
+    NotStarted,
+    InProgress,
+    Completed
+}
+
+public enum GanttTaskEnd
+{
+    Start,
+    Finish
+}
+
+public enum GanttDependencyType
+{
+    FinishToStart,
+    StartToStart,
+    FinishToFinish,
+    StartToFinish
+}
+
+public enum GanttLagUnit
+{
+    WorkingDays,
+    CalendarDays
+}
+
+public enum GanttDayKind
+{
+    Default,
+    NonWorking,
+    Working
+}
+
+public enum GanttChangeOrigin
+{
+    User,
+    Api,
+    Undo,
+    Redo,
+    Load
+}
+
+[Flags]
+public enum GanttChangeParts
+{
+    None = 0,
+    Dates = 1,
+    Progress = 2,
+    Name = 4,
+    Kind = 8,
+    Mode = 16,
+    Parent = 32,
+    Order = 64,
+    Notes = 128,
+    Color = 256,
+    Assignments = 512,
+    Data = 1024,
+    Type = 2048,
+    Lag = 4096
+}
+
+public enum GanttHistoryMode
+{
+    Record,
+    Skip,
+    Merge
+}
+
+public enum GanttNumbering
+{
+    Row,
+    Wbs
+}
+
+public enum GanttColorMode
+{
+    Group,
+    Task,
+    Resource
+}
+
+public enum GanttColorKind
+{
+    Color,
+    Palette,
+    TaskDefault,
+    GroupDefault
+}
+
+public enum GanttColumnKind
+{
+    Number,
+    Name,
+    Duration,
+    Start,
+    Finish,
+    Predecessors,
+    Resources,
+    Progress,
+    Mode,
+    Notes,
+    Custom
+}
