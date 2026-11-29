@@ -1,4 +1,4 @@
-:where(.mussel-gantt) {
+:where(.mussel-gantt, .mussel-gantt-colors) {
     --mussel-gantt-background: #ffffff;
     --mussel-gantt-header-background: #f6f8fa;
     --mussel-gantt-text: var(--mussel-primary-text, #1f2328);
@@ -44,8 +44,8 @@
     --mussel-critical: #f2495c;
 }
 
-:where(.mussel-dark) :where(.mussel-gantt),
-:where(.mussel-gantt.mussel-dark) {
+:where(.mussel-dark) :where(.mussel-gantt, .mussel-gantt-colors),
+:where(.mussel-gantt.mussel-dark, .mussel-gantt-colors.mussel-dark) {
     --mussel-gantt-background: #1f1f1d;
     --mussel-gantt-header-background: #262624;
     --mussel-gantt-grid-upper: #4d4b45;
@@ -831,6 +831,90 @@ circle.mussel-gantt-frame {
 
 .mussel-gantt-dialog-space {
     flex: 1;
+}
+
+.mussel-gantt-notice {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.mussel-gantt-export {
+    position: absolute;
+    top: 0;
+    left: -200000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.mussel-gantt-export-head {
+    fill: var(--mussel-gantt-header-background);
+}
+
+.mussel-gantt-export-text {
+    font: var(--mussel-gantt-font);
+    fill: var(--mussel-gantt-text);
+    dominant-baseline: central;
+}
+
+.mussel-gantt-export-title,
+.mussel-gantt-export-strong {
+    font-weight: 600;
+}
+
+.mussel-gantt-export-muted {
+    fill: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-export-center {
+    text-anchor: middle;
+}
+
+.mussel-gantt-export-end {
+    text-anchor: end;
+}
+
+.mussel-gantt-export-lines,
+.mussel-gantt-export-frame,
+.mussel-gantt-export-frozen {
+    fill: none;
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+
+.mussel-gantt-export-lines {
+    stroke: var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-export-frame {
+    stroke: var(--mussel-gantt-line);
+}
+
+.mussel-gantt-export-frozen {
+    stroke: var(--mussel-gantt-frozen-line);
+}
+
+.mussel-gantt-export-issue {
+    fill: none;
+    stroke: var(--mussel-gantt-violation);
+    stroke-width: 1;
+}
+
+.mussel-gantt-export-meter {
+    fill: var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-export-done {
+    fill: var(--mussel-gantt-c, var(--mussel-gantt-task-color));
+}
+
+.mussel-gantt-export-mark {
+    fill: var(--mussel-gantt-text);
 }
 
 .mussel-gantt-sink,

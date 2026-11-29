@@ -133,6 +133,7 @@ public sealed partial class MusselGanttView
                 return;
             }
 
+            CompleteExportRender();
             if (controller is not { } current)
             {
                 return;
@@ -192,7 +193,7 @@ public sealed partial class MusselGanttView
     {
         try
         {
-            var state = new ScriptState(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline, ValidationMode == GanttValidationMode.Revert, (int)WeekStart);
+            var state = new ScriptState(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline, ValidationMode == GanttValidationMode.Revert, (int)FirstDayOfWeek);
             if (state != sentState)
             {
                 sentState = state;
@@ -252,6 +253,7 @@ public sealed partial class MusselGanttView
             ListSeparator = language.ListSeparator,
             ListSeparators = language.ListSeparators,
             TodayText = options.Text(uiCulture, static x => x.TodayText),
+            CellInputLabel = options.Text(uiCulture, static x => x.CellInputLabel),
             DependencyTitle = options.Text(uiCulture, static x => x.DependencyTitle),
             PredecessorLabel = options.Text(uiCulture, static x => x.PredecessorLabel),
             SuccessorLabel = options.Text(uiCulture, static x => x.SuccessorLabel),

@@ -72,7 +72,7 @@ public static class GanttCommands
 
     public const string SelectAll = nameof(SelectAll);
 
-    public const string Recalculate = nameof(Recalculate);
+    public const string Reschedule = nameof(Reschedule);
 
     public const string EditDependency = nameof(EditDependency);
 

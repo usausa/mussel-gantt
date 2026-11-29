@@ -98,12 +98,15 @@ public sealed class CellTests : BunitContext
         GanttCellCommittedEventArgs? committed = null;
         var view = RenderView(gantt, parameters => parameters.Add(static p => p.CellCommitted, e => committed = e));
 
-        await Commit(view, "a", "Duration", "6");
+        var result = await Commit(view, "a", "Duration", "6");
+        var first = committed!;
+        var unchanged = await Commit(view, "c", "Name", "Review");
 
+        var cell = Assert.Single(first.Cells);
+        Assert.Equal(("1 task(s) moved.", null), (result.Notice, unchanged.Notice));
         Assert.Equal((Nov(10), Nov(10)), (gantt.Find("b")!.Start, gantt.Find("m")!.Start));
-        var cell = Assert.Single(committed!.Cells);
         Assert.Equal(("a", "Duration", "6"), (cell.TaskId, cell.ColumnId, cell.Text));
-        Assert.Contains("b", committed.Changes.UpdatedTasks);
+        Assert.Contains("b", first.Changes.UpdatedTasks);
     }
 
     [Fact]
@@ -291,6 +294,23 @@ public sealed class CellTests : BunitContext
         Assert.False(a.QuerySelector("[data-col='Duration']")!.HasAttribute("aria-readonly"));
         Assert.True(g.QuerySelector("[data-col='Duration']")!.HasAttribute("aria-readonly"));
         Assert.False(g.QuerySelector("[data-col='Name']")!.HasAttribute("aria-readonly"));
+    }
+
+    [Fact]
+    public void RowsAndCellsCarryTheTreegridAttributes()
+    {
+        var gantt = Create([Task("x", Nov(2), Nov(6)), Task("y", Nov(3), Nov(4)) with { Mode = GanttTaskMode.Manual }, Task("g", Nov(2), Nov(2)), Task("g1", Nov(9), Nov(10), "g"), Task("g2", Nov(9), Nov(10), "g")], [Link("x", "y")]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.Columns, [.. GanttColumn.Defaults.Select(static x => x with { Visible = true })]));
+
+        var rows = view.FindAll(".mussel-gantt-table .mussel-gantt-row[data-id]").ToDictionary(static x => x.GetAttribute("data-id")!);
+        var y = rows["y"];
+
+        Assert.Equal(("1", "3", "2"), (y.GetAttribute("aria-level"), y.GetAttribute("aria-setsize"), y.GetAttribute("aria-posinset")));
+        Assert.Equal(("2", "2", "2", "true"), (rows["g2"].GetAttribute("aria-level"), rows["g2"].GetAttribute("aria-setsize"), rows["g2"].GetAttribute("aria-posinset"), rows["g"].GetAttribute("aria-expanded")));
+        Assert.Equal([.. Enumerable.Range(1, 10).Select(static x => x.ToString(CultureInfo.InvariantCulture))], y.QuerySelectorAll(".mussel-gantt-cell").Select(static x => x.GetAttribute("aria-colindex")));
+        Assert.Equal("true", y.QuerySelector("[data-col='Start']")!.GetAttribute("aria-invalid"));
+        Assert.False(y.QuerySelector("[data-col='Finish']")!.HasAttribute("aria-invalid"));
+        Assert.Equal(GanttTexts.English.Modes[GanttTaskMode.Manual], y.QuerySelector("[data-col='Mode']")!.GetAttribute("aria-label"));
     }
 
     private static Task<ScriptCommitResult> Commit(IRenderedComponent<MusselGanttView> view, string? id, string column, string text, int rejections = 0) =>

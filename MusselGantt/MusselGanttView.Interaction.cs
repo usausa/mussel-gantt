@@ -1,5 +1,6 @@
 namespace MusselGantt;
 
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -270,12 +271,23 @@ public sealed partial class MusselGanttView
             }
 
             await RefreshCommandsAsync().ConfigureAwait(true);
-            return new ScriptCommitResult(true, Gantt.Snapshot.Version, null, rejections, current.CreatedId);
+            return new ScriptCommitResult(true, Gantt.Snapshot.Version, null, rejections, current.CreatedId, PushedNotice(preview.Pushed));
         }
         finally
         {
             turn?.End();
         }
+    }
+
+    private string? PushedNotice(int pushed)
+    {
+        if (pushed == 0)
+        {
+            return null;
+        }
+
+        var format = Gantt.EffectiveOptions.Text(CultureInfo.CurrentUICulture, static x => x.PushedTasksFormat);
+        return MusselGanttOptions.Fill(format.Length > 0 ? format : "{0}", pushed.ToString(CultureInfo.InvariantCulture));
     }
 
     private CommitPlan Plan(GanttReason? reason, Action<SnapshotEditor> edit, string? createdId = null, DateOnly? date = null)

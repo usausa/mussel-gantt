@@ -305,6 +305,15 @@ public sealed class ViewTests : BunitContext
     }
 
     [Fact]
+    public void TheLegendGivesThePaletteColorsSoTheyWorkOutsideTheView()
+    {
+        var gantt = Create([Task("x", Nov(2), Nov(2)), Task("x1", Nov(2), Nov(3), "x"), Task("y", Nov(2), Nov(2)), Task("y1", Nov(2), Nov(3), "y"), Task("z", Nov(2), Nov(2)), Task("z1", Nov(2), Nov(3), "z")]);
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Palette, ["#ff0000", "not a color", "#00ff00"]));
+
+        Assert.Equal(["#ff0000", "var(--mussel-gantt-palette-2)", "#00ff00"], view.Instance.GetLegend().Select(static x => x.Color));
+    }
+
+    [Fact]
     public void ColorsArePassedAsVariables()
     {
         var gantt = Create([Task("x", Nov(2), Nov(2)), Task("x1", Nov(2), Nov(3), "x")]);

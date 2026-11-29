@@ -1,12 +1,25 @@
 namespace Example.Client.Components.Pages;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 public sealed partial class HomePage
 {
     private const string RefusedReason = "この見本では変えられません";
 
+    private const string FailedText = "書き出せませんでした";
+
     private readonly Gantt gantt = SampleSchedules.Basic(DateOnly.FromDateTime(DateTime.Today));
+
+    private MusselGanttView? view;
+
+    private string? message;
+
+    [Inject]
+    private IJSRuntime Runtime { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "scale")]
+    public double? Scale { get; set; }
 
     [SupplyParameterFromQuery(Name = "readonly")]
     public bool ReadOnly { get; set; }
@@ -39,6 +52,54 @@ public sealed partial class HomePage
         {
             e.Cancel = true;
             e.Reason = RefusedReason;
+        }
+    }
+
+    private Task ExportSvgAsync() =>
+        ExportAsync(static target => target.ExportSvgAsync(new GanttSvgExportOptions { EmbedFonts = true }), "gantt.svg", "image/svg+xml");
+
+    private Task ExportImageAsync(GanttImageFormat format)
+    {
+        var png = format == GanttImageFormat.Png;
+        var scale = Scale ?? 2;
+        return ExportAsync(target => target.ExportImageAsync(new GanttImageExportOptions { Format = format, Scale = scale }), png ? "gantt.png" : "gantt.jpg", png ? "image/png" : "image/jpeg");
+    }
+
+    private async Task ExportAsync(Func<MusselGanttView, Task<GanttExportResult>> export, string name, string type)
+    {
+        if (view is not { } target)
+        {
+            return;
+        }
+
+        GanttExportResult result;
+        try
+        {
+            result = await export(target);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JSException)
+        {
+            message = FailedText;
+            return;
+        }
+
+        message = result.Error?.Message;
+        if (result.Content is not { } content)
+        {
+            return;
+        }
+
+        await using (content)
+        {
+            using var stream = new DotNetStreamReference(content, true);
+            try
+            {
+                await using var module = await Runtime.InvokeAsync<IJSObjectReference>("import", "./js/download.js");
+                await module.InvokeVoidAsync("download", name, type, stream);
+            }
+            catch (JSDisconnectedException)
+            {
+            }
         }
     }
 

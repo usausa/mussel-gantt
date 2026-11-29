@@ -36,6 +36,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         Assert.Equal(NextWorkingDay(start + 5), await sample.DayAsync("api", "start"));
         await Expect(sample.Cell("api", "Duration")).ToHaveTextAsync("6日");
+        await Expect(sample.Page.Locator(".mussel-gantt-notice")).ToHaveTextAsync(new Regex("^[0-9]+ 件のタスクを押し出しました$"));
         Assert.True(await sample.DayAsync("join", "start") > await sample.DayAsync("api", "finish"));
     }
 

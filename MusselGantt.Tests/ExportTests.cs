@@ -1,0 +1,151 @@
+namespace MusselGantt;
+
+using System.Text.Json;
+
+using MusselGantt.Internal;
+
+using static MusselGantt.ViewTestData;
+
+public sealed class ExportTests : BunitContext
+{
+    private const string TooLargeExport = """{"id":1,"empty":false,"tooLarge":true}""";
+
+    private const string EmptyExport = """{"id":1,"empty":true,"tooLarge":false}""";
+
+    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+
+    private readonly BunitJSModuleInterop module;
+
+    public ExportTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        module = JSInterop.SetupModule(MusselGanttView.ModulePath);
+    }
+
+    [Fact]
+    public async Task TheExportDrawsEveryRowAndTheShownColumnsUntilTheScriptAnswers()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var view = RenderView(Many(200), static parameters => parameters.Add(static p => p.ShowTotalRow, true));
+        Task<GanttExportResult>? pending = null;
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportSvgAsync();
+        });
+
+        var svg = view.Find(".mussel-gantt-export svg");
+        Assert.True(view.FindAll(".mussel-gantt-scroller .mussel-gantt-task").Count < 200);
+        Assert.Equal(201, svg.QuerySelectorAll(".mussel-gantt-task").Length);
+        Assert.Equal(["#", "Task Name", "Duration", "Start", "Finish", "Predecessors", "Resource Names", "% Complete"], svg.QuerySelectorAll(".mussel-gantt-export-title").Select(static x => x.TextContent));
+        Assert.Equal([.. Enumerable.Range(0, 201).Select(static x => x.ToString(CultureInfo.InvariantCulture))], svg.QuerySelectorAll(".mussel-gantt-export-muted").Select(static x => x.TextContent));
+        Assert.Contains(svg.QuerySelectorAll(".mussel-gantt-export-text"), static x => x.TextContent == "t199");
+
+        await view.InvokeAsync(() => export.SetResult(TooLargeExport));
+        var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Null(result.Content);
+        Assert.Equal("The image is larger than the browser can draw.", result.Error!.Message);
+        Assert.Empty(view.FindAll(".mussel-gantt-export"));
+    }
+
+    [Fact]
+    public async Task ImageOptionsReachTheScriptAndAJpegAlwaysHasABackground()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var view = RenderView(Sample());
+        Task<GanttExportResult>? pending = null;
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportImageAsync(new GanttImageExportOptions { Format = GanttImageFormat.Jpeg, Scale = 3, Quality = 0.5, Background = GanttExportBackground.Transparent, IncludeTable = false });
+        });
+
+        var options = (JsonElement)controller.Invocations["exportGantt"][0].Arguments[0]!;
+        Assert.Equal(("jpeg", true, true, 3d, 0.5d), (options.GetProperty("format").GetString(), options.GetProperty("background").GetBoolean(), options.GetProperty("fonts").GetBoolean(), options.GetProperty("scale").GetDouble(), options.GetProperty("quality").GetDouble()));
+        Assert.Empty(view.FindAll(".mussel-gantt-export .mussel-gantt-export-title"));
+        Assert.Equal("0", view.Find(".mussel-gantt-export svg > svg").GetAttribute("x"));
+
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+        var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Null(result.Content);
+        Assert.Null(result.Error);
+    }
+
+    [Fact]
+    public async Task SvgOptionsReachTheScript()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var view = RenderView(Sample());
+
+        await view.InvokeAsync(() =>
+        {
+            _ = view.Instance.ExportSvgAsync(new GanttSvgExportOptions { Background = GanttExportBackground.Transparent, EmbedFonts = true });
+        });
+
+        var options = (JsonElement)controller.Invocations["exportGantt"][0].Arguments[0]!;
+        Assert.Equal(("svg", false, true), (options.GetProperty("format").GetString(), options.GetProperty("background").GetBoolean(), options.GetProperty("fonts").GetBoolean()));
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+    }
+
+    [Fact]
+    public async Task TheViewRangeComesFromTheScript()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<int[]>("visibleDays", static _ => true).SetResult([10, 19]);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var view = RenderView(Sample());
+
+        await view.InvokeAsync(() =>
+        {
+            _ = view.Instance.ExportSvgAsync(new GanttSvgExportOptions { Range = GanttExportRange.Visible });
+        });
+
+        var width = view.Instance.Axis.DayWidth;
+        Assert.Equal($"{Svg.Number(10 * width)} 0 {Svg.Number(10 * width)} {Svg.Number(5 * view.Instance.RowHeight)}", view.Find(".mussel-gantt-export svg.mussel-gantt-chart").GetAttribute("viewBox"));
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+    }
+
+    [Fact]
+    public async Task TheTaskRangeStartsADayBeforeTheFirstTaskAndCoversTheLabels()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var view = RenderView(Sample());
+
+        await view.InvokeAsync(() =>
+        {
+            _ = view.Instance.ExportSvgAsync();
+        });
+
+        var axis = view.Instance.Axis;
+        var box = view.Find(".mussel-gantt-export svg.mussel-gantt-chart").GetAttribute("viewBox")!.Split(' ').Select(static x => Double.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(axis.X(Nov(1)), box[0]);
+        Assert.True(box[0] + box[2] > axis.XEnd(Nov(13)) + 6);
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+    }
+
+    [Fact]
+    public async Task AGanttWithoutTasksExportsNothing()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var view = RenderView(new Gantt());
+
+        var result = await view.InvokeAsync(() => view.Instance.ExportSvgAsync());
+
+        Assert.Null(result.Content);
+        Assert.Null(result.Error);
+        Assert.Empty(controller.Invocations["exportGantt"]);
+    }
+
+    private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
+        Render<MusselGanttView>(parameters =>
+        {
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English);
+            configure?.Invoke(parameters);
+        });
+}

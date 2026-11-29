@@ -28,6 +28,7 @@ public sealed class OperationTests : BunitContext
         Assert.Equal((Nov(5), Nov(11)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
         Assert.Equal(Nov(12), gantt.Find("b")!.Start);
         Assert.Contains("b", pushed!);
+        Assert.Equal("2 task(s) moved.", result.Notice);
         Assert.Equal(gantt.Snapshot.Version, result.Version);
     }
 

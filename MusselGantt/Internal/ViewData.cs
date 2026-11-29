@@ -94,6 +94,10 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public string ModeText { get; init; } = string.Empty;
 
     public string NotesText { get; init; } = string.Empty;
+
+    public int Position { get; init; }
+
+    public int SetSize { get; init; }
 }
 
 internal enum BarShape

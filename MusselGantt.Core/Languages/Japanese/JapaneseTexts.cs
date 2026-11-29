@@ -16,7 +16,8 @@ public static class JapaneseTexts
             [GanttReasonKind.FinishBeforeStart] = "終了が開始より前です",
             [GanttReasonKind.Changed] = "予定が変わりました。もう一度行ってください",
             [GanttReasonKind.Canceled] = "変更できませんでした",
-            [GanttReasonKind.NotAllowed] = "このタスクは、この変更ができません"
+            [GanttReasonKind.NotAllowed] = "このタスクは、この変更ができません",
+            [GanttReasonKind.TooLarge] = "画像が大きすぎて、ブラウザーで描けません"
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
@@ -90,7 +91,7 @@ public static class JapaneseTexts
             ["ScrollToStart"] = "全体の初めへ",
             ["ScrollToEnd"] = "全体の終わりへ",
             ["SelectAll"] = "すべて選択",
-            ["Recalculate"] = "計算し直す",
+            ["Reschedule"] = "計算し直す",
             ["EditDependency"] = "依存を直す",
             ["HideColumn"] = "列を隠す",
             ["ShowColumn"] = "列を出す"
@@ -109,6 +110,8 @@ public static class JapaneseTexts
         },
         ShowColumnFormat = "「{0}」を出す",
         TodayText = "今日",
+        PushedTasksFormat = "{0} 件のタスクを押し出しました",
+        CellInputLabel = "セルの入力",
         UnreadCellsFormat = "{0} 個のセルを読めませんでした",
         DependencyTitle = "タスクの依存",
         PredecessorLabel = "先行",

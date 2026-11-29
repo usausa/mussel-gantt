@@ -69,6 +69,21 @@ public static class SampleSchedules
         return gantt;
     }
 
+    public static Gantt Colored(DateOnly today)
+    {
+        var gantt = Basic(today);
+        using (gantt.BeginUpdate())
+        {
+            gantt.Replace(gantt.Find("test")! with { Color = "#8250df" });
+            gantt.Replace(gantt.Find("accept")! with { Color = "#cf222e" });
+            gantt.Replace(gantt.Snapshot.Resources.First(static x => x.Id == "tanaka") with { Color = "#bf8700" });
+        }
+
+        gantt.ClearHistory();
+        gantt.MarkSaved();
+        return gantt;
+    }
+
     public static Gantt Large(int tasks, DateOnly start)
     {
         var gantt = new Gantt();

@@ -68,12 +68,14 @@ internal sealed class GanttTableRow : ComponentBase
         if (data.Task is { } task)
         {
             builder.AddAttribute(4, "aria-level", data.Level + 1);
+            builder.AddAttribute(5, "aria-setsize", data.SetSize);
+            builder.AddAttribute(6, "aria-posinset", data.Position);
             if (data.Group)
             {
-                builder.AddAttribute(5, "aria-expanded", Expanded ? "true" : "false");
+                builder.AddAttribute(7, "aria-expanded", Expanded ? "true" : "false");
             }
 
-            builder.AddAttribute(6, "data-id", task.Id);
+            builder.AddAttribute(8, "data-id", task.Id);
         }
 
         var style = $"top:{(Index * RowHeight).ToString(CultureInfo.InvariantCulture)}px";
@@ -82,19 +84,19 @@ internal sealed class GanttTableRow : ComponentBase
             style += $";--mussel-gantt-c:{color}";
         }
 
-        builder.AddAttribute(7, "style", style);
-        builder.OpenElement(8, "div");
-        builder.AddAttribute(9, "class", "mussel-gantt-frozen");
+        builder.AddAttribute(9, "style", style);
+        builder.OpenElement(10, "div");
+        builder.AddAttribute(11, "class", "mussel-gantt-frozen");
         for (var i = 0; i < Columns.FrozenCount; i++)
         {
             AddCell(builder, i);
         }
 
         builder.CloseElement();
-        builder.OpenElement(10, "div");
-        builder.AddAttribute(11, "class", "mussel-gantt-flowclip");
         builder.OpenElement(12, "div");
-        builder.AddAttribute(13, "class", "mussel-gantt-flow");
+        builder.AddAttribute(13, "class", "mussel-gantt-flowclip");
+        builder.OpenElement(14, "div");
+        builder.AddAttribute(15, "class", "mussel-gantt-flow");
         for (var i = Columns.FrozenCount; i < Columns.Shown.Count; i++)
         {
             AddCell(builder, i);
@@ -149,9 +151,20 @@ internal sealed class GanttTableRow : ComponentBase
         builder.SetKey(column.Id);
         builder.AddAttribute(21, "class", classes);
         builder.AddAttribute(22, "role", "gridcell");
+        builder.AddAttribute(16, "aria-colindex", index + 1);
         if (!Editable(kind))
         {
             builder.AddAttribute(23, "aria-readonly", "true");
+        }
+
+        if (issue is not null)
+        {
+            builder.AddAttribute(17, "aria-invalid", "true");
+        }
+
+        if ((kind == GanttColumnKind.Mode) && (data.Kind == RowKind.Task))
+        {
+            builder.AddAttribute(18, "aria-label", data.ModeText);
         }
 
         builder.AddAttribute(24, "data-col", column.Id);

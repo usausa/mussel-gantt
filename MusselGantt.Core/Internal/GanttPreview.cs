@@ -1,6 +1,6 @@
 namespace MusselGantt.Internal;
 
-internal sealed record GanttPreview(GanttSnapshot Before, GanttSnapshot After, ChangeSet Changes)
+internal sealed record GanttPreview(GanttSnapshot Before, GanttSnapshot After, ChangeSet Changes, int Pushed)
 {
     public bool HasChanges => Changes.HasChanges;
 

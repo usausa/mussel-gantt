@@ -102,7 +102,7 @@ internal sealed record ScriptOptions
 
 internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies, bool Revert, int WeekStart);
 
-internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? Id = null);
+internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? Id = null, string? Notice = null);
 
 internal sealed record ScriptCommand(string Name, IReadOnlyList<string> Keys, bool Enabled, bool Local);
 
@@ -140,6 +140,8 @@ internal sealed record ScriptTexts
 
     public required string TodayText { get; init; }
 
+    public required string CellInputLabel { get; init; }
+
     public required string DependencyTitle { get; init; }
 
     public required string PredecessorLabel { get; init; }
@@ -163,6 +165,21 @@ internal sealed record ScriptTargets(IReadOnlyDictionary<string, string> Targets
 
 internal sealed record ScriptDependency(string PredecessorId, string SuccessorId, string Predecessor, string Successor, int Type, string Lag);
 
+internal sealed record ScriptExportOptions
+{
+    public int Frame { get; init; }
+
+    public required string Format { get; init; }
+
+    public bool Background { get; init; }
+
+    public bool Fonts { get; init; }
+
+    public double Scale { get; init; } = 1;
+
+    public double Quality { get; init; } = 0.92;
+}
+
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, GenerationMode = JsonSourceGenerationMode.Serialization)]
 [JsonSerializable(typeof(ScriptOptions))]
 [JsonSerializable(typeof(ScriptState))]
@@ -174,6 +191,7 @@ internal sealed record ScriptDependency(string PredecessorId, string SuccessorId
 [JsonSerializable(typeof(ScriptTargets))]
 [JsonSerializable(typeof(ScriptDependency))]
 [JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(ScriptExportOptions))]
 internal sealed partial class ScriptJsonContext : JsonSerializerContext;
 
 internal static class ScriptJson
@@ -197,4 +215,6 @@ internal static class ScriptJson
     public static JsonElement ToElement(ScriptDependency value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDependency);
 
     public static JsonElement ToElement(List<string> value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ListString);
+
+    public static JsonElement ToElement(ScriptExportOptions value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptExportOptions);
 }

@@ -1,0 +1,340 @@
+# MusselGantt API reference
+
+The view component, `AddMusselGantt` and what only the view uses (columns, commands, menus, export, the selection and the event arguments of the view) are in `MusselGantt`. Everything else is in `MusselGantt.Core`, which has no UI and also works on a server.
+
+The behaviour is in the [specification](SPEC.md). Dates are `DateOnly`, and lengths are CSS pixels.
+
+## 📋 MusselGanttView
+
+The view component. `Gantt` is required, and other attributes such as `class` and `id` go to the root element. The root gets `data-attached` once its script is attached and placed, and the content is hidden until then.
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `Gantt` | `Gantt` | required | The gantt to show and edit |
+| `ReadOnly` | `bool` | `false` | Takes no editing operations and shows no empty row. Selection, copy, scrolling, zooming and export still work |
+| `CommitMode` | `GanttCommitMode` | `Optimistic` | `Optimistic` shows the result without waiting for C#; `Wait` shows it as pending until the answer |
+| `ValidationMode` | `GanttValidationMode` | `Stay` | A refused cell with `Wait`: `Stay` keeps the editor open with the reason, `Revert` goes back to the old value and moves. With `Optimistic` both go back to the old value |
+| `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates`, `Progress`, `Dependencies` and `Other` (name, resources, mode and notes), or `All` and `None`. `null` allows everything |
+| `Layout` | `GanttLayout` | `Both` | `Both`, `Table` or `Timeline` |
+| `Columns` | `IReadOnlyList<GanttColumn>?` | `null` | The table columns in order; `null` uses `GanttColumn.Defaults` |
+| `FrozenColumns` | `int` | `1` | How many columns from the start stay while the table scrolls sideways, hidden ones included |
+| `TableWidth` | `double?` | `null` | The width of the table beside the timeline; `null` uses the default |
+| `Numbering` | `GanttNumbering` | `Row` | `Row` or `Wbs` numbers in the number column and in predecessors |
+| `RowHeight` | `int` | `28` | The height of every row of the table and the timeline |
+| `ShowColumnLines` | `bool` | `true` | Lines between the table columns |
+| `ShowTotalRow` | `bool` | `false` | A read-only total row, numbered 0, at the top |
+| `CollapsedIds` | `IReadOnlyCollection<string>?` | `null` | The collapsed groups |
+| `DayWidth` | `double` | `24` | The width of one day, which is the zoom |
+| `MinDayWidth`, `MaxDayWidth` | `double` | `0.5`, `64` | The zoom limits |
+| `FirstDayOfWeek` | `DayOfWeek` | `Monday` | The first day of weeks in the time scale and the calendar popup |
+| `GridLines` | `GanttGridLines` | `Lower` | Vertical lines of the timeline at the units of the scale: `None`, `Lower`, `Upper` or `Both` |
+| `ShowToday` | `bool` | `true` | The line of today |
+| `TimeRange` | `GanttTimeRange?` | `null` | `Start` and `End` of the timeline; `null` runs from a year before the first task to a year after the last |
+| `ScrollPosition` | `GanttScrollPosition?` | `null` | `Date` at the left of the timeline and `Top` in pixels, applied when it changes |
+| `SingleDayBars` | `bool` | `false` | Draws one-day tasks as bars instead of dots |
+| `BarLabels` | `GanttBarLabels` | `Progress \| Resources` | The text beside bars: the flags `Progress`, `Resources` and `Name`, or `None` |
+| `ShowDependencies` | `bool` | `true` | The dependency lines |
+| `TooltipText` | `Func<GanttTask, string?>?` | `null` | Replaces the tooltip of a bar; `null` from the function keeps the built-in text |
+| `ColorMode` | `GanttColorMode` | `Group` | `Group`, `Task` or `Resource` |
+| `AutoColorLevel` | `int` | `0` | The level of the groups that get automatic colors; 0 is the top level |
+| `Palette` | `IReadOnlyList<string>?` | `null` | CSS colors of the automatic colors in order; a color that cannot be read uses the default color at the same position |
+| `Culture` | `CultureInfo?` | `null` | Formats of dates and numbers, units and list separators; `null` uses `CultureInfo.CurrentCulture` |
+| `TimeProvider` | `TimeProvider?` | `null` | Today; `null` uses `TimeProvider.System` |
+
+### Events
+
+| Name | Arguments | Description |
+|---|---|---|
+| `SelectionChanged` | `GanttSelection` | The selection, after the browser or `SelectAsync` changed it |
+| `ColumnsChanged` | `IReadOnlyList<GanttColumn>` | A column was resized, hidden or shown by the user |
+| `TableWidthChanged` | `double` | The splitter was dragged |
+| `CollapsedIdsChanged` | `IReadOnlyCollection<string>` | A group was expanded or collapsed |
+| `DayWidthChanged` | `double` | The zoom changed |
+| `ScrollPositionChanged` | `GanttScrollPosition` | The date at the left or the top changed |
+| `ElementClicked`, `ElementDoubleClicked` | `GanttElementPointerEventArgs` | `Kind` (`Bar`, `Dependency`, `Row` or `Background`), `TaskId`, `Dependency`, `Date`, `ShiftKey`, `CtrlKey`, `AltKey` and `MetaKey` |
+| `MenuItemClicked` | `GanttMenuItemClickedEventArgs` | `Name` and `Selection`, for the items of `GanttMenuOptions.Items` |
+| `TaskChanging`, `TaskChanged` | `GanttTaskChangingEventArgs`, `GanttTaskChangedEventArgs` | `Operation` and `TaskIds`, for dragging bars and the keys that move them |
+| `CellCommitting`, `CellCommitted` | `GanttCellCommittingEventArgs`, `GanttCellCommittedEventArgs` | `Cells` (`GanttCellInput`: `TaskId`, `ColumnId` and `Text`), for cells, pastes, Ctrl+D and Ctrl+Enter |
+| `TaskAdding`, `TaskAdded` | `GanttTaskAddingEventArgs`, `GanttTaskAddedEventArgs` | `Task`, for a task drawn on the empty row |
+| `Connecting`, `Connected` | `GanttConnectingEventArgs`, `GanttConnectedEventArgs` | `Dependency` |
+| `Reconnecting`, `Reconnected` | `GanttReconnectingEventArgs`, `GanttReconnectedEventArgs` | `OldDependency` and `NewDependency` |
+| `DependencyCommitting`, `DependencyCommitted` | `GanttDependencyCommittingEventArgs`, `GanttDependencyCommittedEventArgs` | `OldDependency` and `NewDependency`, for the dependency dialog |
+| `Deleting`, `Deleted` | `GanttDeletingEventArgs`, `GanttDeletedEventArgs` | `TaskIds` and `Dependencies`, including what goes along, for delete and cut |
+| `Pasting`, `Pasted` | `GanttPastingEventArgs`, `GanttPastedEventArgs` | `Tasks`, for pasting copied tasks |
+| `CommitRejected` | `GanttCommitRejectedEventArgs` | `Operation` and `Reason` (`GanttReason`) |
+
+The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules have passed. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
+`GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell` or `Command`.
+
+### Members
+
+| Name | Description |
+|---|---|
+| `Commands` | The command registry of the view (Commands) |
+| `Selection` | The current `GanttSelection` |
+| `SelectAsync(taskIds)`, `SelectAsync(taskIds, dependencies)`, `ClearSelectionAsync()` | Change the selection |
+| `GetLegend()` | `GanttLegendItem` (`Id`, `Name` and `Color`) for each color source of the color mode: the groups with automatic colors and the tasks with their own colors, or the resources |
+| `ExportSvgAsync(options, cancellationToken)`, `ExportImageAsync(options, cancellationToken)` | Export |
+
+`GanttSelection` has `TaskIds`, `Dependencies` (`GanttDependencyKey`), `ActiveTaskId`, `ActiveColumnId` and `WholeRows`. `GanttSelection.Empty` selects nothing.
+
+### Columns
+
+`GanttColumn` has `Kind` (`GanttColumnKind`), `Key` (the ID of a `Custom` column, or of a second column of a kind), `Header` (`null` uses the language), `Width` (`100`), `Visible` (`true`), `CanHide` (`true`, a user can hide it) and `Template` (`RenderFragment<GanttTask>?` for `Custom` columns). `Id` is `Key`, or the name of the kind.
+
+| `GanttColumn.Defaults` | Width | Shown |
+|---|---|---|
+| `Number` | 48 | Always |
+| `Name` | 240 | Yes |
+| `Duration` | 64 | Yes |
+| `Start`, `Finish` | 120 | Yes |
+| `Predecessors` | 96 | Yes |
+| `Resources` | 120 | Yes |
+| `Progress` | 96 | Yes |
+| `Mode` | 56 | No |
+| `Notes` | 160 | No |
+
+### Menus
+
+`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
+
+## ⌨️ Commands
+
+`GanttCommandRegistry` is a view's registry of commands.  
+
+| Name | Description |
+|---|---|
+| `this[name]`, `TryGet(name, out command)`, `All` | The commands |
+| `Add(command)`, `Remove(name)` | Commands of the app |
+| `SetKeys(name, keys)` | Replaces the keys of a command; an empty list removes them |
+| `SetCanExecute(name, canExecute)` | Adds a check to a built-in command; both must allow it |
+| `SetExecute(name, execute)` | Replaces what a built-in command does |
+| `ExecuteAsync(name, argument)` | Runs a command with the current selection |
+| `Changed` | The enabled or checked state of a command changed; also after `Add`, `Remove`, `SetKeys` and `SetExecute` |
+
+`GanttCommand` has `Name`, `DisplayName`, `Keys`, `IsEnabled`, `IsChecked`, `CanExecute`, `GetIsChecked` and `Execute`. The functions receive `GanttCommandContext`: `View`, `Gantt`, `Selection` and `Argument`.  
+Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd` are read as `Ctrl`, and on Mac `Ctrl` matches ⌘).
+
+| `GanttCommands` | Keys | Description |
+|---|---|---|
+| `Undo`, `Redo` | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo and redo |
+| `Cut`, `Copy`, `Paste` | Ctrl+X, Ctrl+C, Ctrl+V | Selected tasks |
+| `InsertTask` | Insert | A new task before the selected row |
+| `Delete` | Delete with rows or a line selected, Ctrl+Delete | Deletes the selected tasks with their descendants, or the selected dependencies |
+| `Indent`, `Outdent` | Alt+Shift+Right, Alt+Shift+Left | Indent and outdent |
+| `MoveUp`, `MoveDown` | Alt+Shift+Up, Alt+Shift+Down | Swaps with the sibling before or after |
+| `Link`, `Unlink` | Ctrl+F2, Ctrl+Shift+F2 | Links the selected tasks in order. `Unlink` removes every dependency of one selected task, or the dependencies between several |
+| `SetAuto`, `SetManual` | Ctrl+Shift+A, Ctrl+Shift+M | Scheduling mode |
+| `Expand`, `Collapse` | Alt+Shift+Plus, Alt+Shift+Minus | The selected groups |
+| `ExpandAll`, `CollapseAll`, `ExpandToLevel` | Alt+Shift+`*` on the numeric keypad, none, none | `ExpandToLevel` takes a level from 1 to 9 |
+| `TaskInformation` | Shift+F2 | Enabled only when the app sets its execution |
+| `MoveEarlier`, `MoveLater` | Alt+Left, Alt+Right | Moves the selected tasks by one working day |
+| `EndEarlier`, `EndLater` | none | Moves the finish by one working day |
+| `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit` | Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+Shift+H | Zoom |
+| `ScrollToToday`, `ScrollToTask`, `ScrollToStart`, `ScrollToEnd` | none | Scrolling |
+| `SelectAll` | Ctrl+A | Every task |
+| `Reschedule` | none | Pushes every task that can move |
+| `EditDependency`, `HideColumn`, `ShowColumn` | none | Menu only. `EditDependency` opens the dependency dialog; the column commands take a column ID |
+
+## 🧱 Gantt
+
+The model. It works without a view. Writing is not thread-safe.  
+
+| Name | Description |
+|---|---|
+| `new Gantt()` | An empty gantt; set `DataType` and `Options` with `init` |
+| `DataType` | `JsonTypeInfo?` of the `Data` of tasks, for JSON |
+| `Options` | The `MusselGanttOptions` the gantt and its views follow. If not set, the registered ones once a view shows the gantt, and the built-in languages until then |
+| `Snapshot`, `Find(id)` | The current `GanttSnapshot`, and a task of it |
+| `Add(task, beforeId)`, `Replace(task)`, `Delete(taskIds)` | Adds a task (as the last child of its parent, or before a sibling), replaces it with a record made by `with`, and deletes tasks with their descendants and dependencies |
+| `Move(taskId, parentId, beforeId)`, `Indent(taskId)`, `Outdent(taskId)`, `MoveUp(taskId)`, `MoveDown(taskId)` | The tree |
+| `SetStart(taskId, start)`, `SetFinish(taskId, finish)`, `SetDuration(taskId, duration)`, `SetDates(taskId, start, finish)`, `Shift(taskId, workingDays)`, `SetProgress(taskId, progress)` | Dates and progress, with the pushes that follow |
+| `Connect(dependency)`, `Disconnect(predecessorId, successorId)`, `Replace(dependency)`, `SetPredecessors(taskId, dependencies)` | Dependencies |
+| `Add(resource, beforeId)`, `Replace(resource)`, `DeleteResources(resourceIds)` | Resources; deleting a resource removes its assignments |
+| `SetCalendar(calendar)`, `SetStatusDate(statusDate)` | The calendar and the status date |
+| `Reschedule()` | Pushes every task that can move |
+| `BeginUpdate()` | An `IDisposable` scope; the changes inside become one change when the outermost scope ends |
+| `Changed` | `GanttChangedEventArgs` after each change |
+| `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `UndoLimit`, `ClearHistory()` | Undo; `UndoLimit` is 100 by default |
+| `Save(stream)`, `SaveAsync(stream)`, `ToJson()` | Writes the current snapshot as JSON |
+| `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. Throws `GanttException` when the text is not a gantt, or its version is missing, less than 1 or newer |
+| `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved` |
+
+Every writing method takes an optional `GanttWriteOptions`: `Tag` (any object, given back in `Changed`) and `History` (`GanttHistoryMode`: `Record`, `Skip` or `Merge`). `BeginUpdate` takes it too, and the outermost scope decides.  
+A write that breaks the model (a duplicate ID, a missing parent or end, a cycle, a milestone with children, a finish before the start, a dependency between a task and its ancestor or descendant, an FF or SF dependency to a group, a lag outside −9,999 to 9,999, a date outside `DateOnly`) throws `GanttException` and leaves the snapshot as it was.  
+
+`GanttChangedEventArgs`:  
+
+| Name | Description |
+|---|---|
+| `Before`, `After` | The snapshots |
+| `Origin` | `GanttChangeOrigin`: `User`, `Api`, `Undo`, `Redo` or `Load` |
+| `Tag` | The tag of the write, or `null` |
+| `AddedTasks`, `DeletedTasks`, `UpdatedTasks` | Task IDs; empty with `IsReset` |
+| `AddedDependencies`, `DeletedDependencies`, `UpdatedDependencies` | `GanttDependencyKey` values |
+| `AddedResources`, `DeletedResources`, `UpdatedResources` | Resource IDs |
+| `GetTaskChanges(id)`, `GetDependencyChanges(key)`, `GetResourceChanges(id)` | `GanttChangeParts` flags of an updated item: `Name`, `Dates`, `Progress`, `Mode`, `Kind`, `Parent`, `Order`, `Notes`, `Color`, `Assignments`, `Data`, `Type` and `Lag` |
+| `CalendarChanged`, `StatusDateChanged` | Whether they changed |
+| `IsReset` | Everything changed (loading) |
+
+## 📸 GanttSnapshot
+
+An immutable state of the gantt, readable from any thread.  
+
+| Name | Description |
+|---|---|
+| `Version` | Grows by 1 with each change |
+| `Tasks`, `TopLevel` | The tasks in table order, and the top level |
+| `Dependencies`, `Resources`, `Calendar`, `StatusDate` | The rest of the contents |
+| `Start`, `Finish`, `Progress` | The totals of the project; `Start` and `Finish` are `null` without tasks |
+| `Find(id)`, `Contains(id)` | A task by ID |
+| `GetParent(id)`, `GetChildren(id)`, `HasChildren(id)`, `GetAncestors(id)`, `GetDescendants(id)`, `GetLevel(id)` | The tree; the top level is 0 |
+| `GetRowNumber(id)`, `GetWbsNumber(id)`, `FindByRowNumber(number)`, `FindByWbsNumber(number)` | Numbers |
+| `GetDuration(id)`, `GetStatus(id)` | Working days, and `GanttTaskStatus`: `NotStarted`, `InProgress` or `Completed` |
+| `FindDependency(predecessorId, successorId)`, `GetPredecessors(id)`, `GetSuccessors(id)` | Dependencies |
+| `Violations`, `GetTaskViolations(taskId)` | `GanttViolation` values |
+| `FindResource(id)`, `GetAssignedResources(taskId)`, `GetAssignedTasks(resourceId)` | Resources |
+| `GetColors(mode, autoLevel, paletteSize)`, `GetResourceColors(paletteSize)` | `GanttTaskColor` (`Kind`: `Color`, `Palette`, `TaskDefault` or `GroupDefault`; `Color`; `Index`) for each task or resource |
+| `IsWorkingDay(date)`, `GetDay(date)`, `AddWorkingDays(date, days)`, `CountWorkingDays(from, to)`, `GetNextWorkingDay(date)`, `GetPreviousWorkingDay(date)` | The calendar |
+
+## 🧩 Elements
+
+All are records, changed with `with`.  
+
+| `GanttTask` | Type | Description |
+|---|---|---|
+| `Id` | `string` | A new ID by default |
+| `Name` | `string` | Empty by default |
+| `Kind` | `GanttTaskKind` | `Task` or `Milestone` |
+| `Start`, `Finish` | `DateOnly` | Required; a group takes them from its descendants |
+| `Progress` | `int` | 0 to 100 |
+| `Mode` | `GanttTaskMode` | `Auto` (pushed) or `Manual` |
+| `ParentId` | `string?` | `null` for the top level |
+| `Notes`, `Color` | `string?` | A CSS color of the task and its descendants |
+| `ResourceIds` | `ImmutableArray<string>` | The assigned resources in order |
+| `Data` | `object?` | App data of the type in `Gantt.DataType`, or `JsonElement` |
+
+| Type | Members |
+|---|---|
+| `GanttDependency` | `PredecessorId`, `SuccessorId`, `Type` (`GanttDependencyType`: `FinishToStart`, `StartToStart`, `FinishToFinish` or `StartToFinish`), `Lag` and `Key` |
+| `GanttLag` | `Value` and `Unit` (`GanttLagUnit`: `WorkingDays` or `CalendarDays`) |
+| `GanttDependencyKey` | `PredecessorId` and `SuccessorId` |
+| `GanttResource` | `Id`, `Name` and `Color` |
+| `GanttCalendar` | `NonWorkingDays` (Saturday and Sunday by default) and `Days`; `GanttCalendar.Default` |
+| `GanttCalendarDay` | `Date`, `Kind` (`GanttDayKind`: `Default`, `NonWorking` or `Working`), `Name` and `Color` |
+
+## 🔎 Issues, reasons and violations
+
+`GanttIssue` comes from loading: `Severity` (`GanttIssueSeverity`: `Error` or `Warning`), `Kind` (`GanttIssueKind`: `DuplicateId`, `InvalidParent`, `MilestoneWithChildren`, `MissingDates`, `InvalidFinish`, `InvalidProgress`, `InvalidDependency`, `DuplicateDependency`, `GroupSuccessor`, `Cycle`, `LagOutOfRange`, `InvalidAssignment`, `InvalidCalendar`, `InvalidColor` or `UnreadableData`), `Message`, `TaskId`, `Dependency`, `ResourceId` and `Arguments`.  
+`GanttReason` comes with a refused commit and an export that is too large: `Kind` (`GanttReasonKind`: `Unreadable`, `OutOfRange`, `MissingTask`, `SelfOrFamily`, `Duplicate`, `Cycle`, `GroupSuccessor`, `FinishBeforeStart`, `Changed`, `Canceled`, `NotAllowed`, `TooLarge` or `App`), `Message` and `Arguments`. `App` carries the reason the app gave.  
+`GanttViolation` is a dependency that a task does not keep: `Dependency`, `TaskId`, `End` (`GanttTaskEnd`: `Start` or `Finish`) and `Required`, the date the dependency asks for.
+
+## 💾 JSON
+
+`Save` and `ToJson` write the following, and `Load` reads it. Dates are `yyyy-MM-dd`. Items without a value and default values are not written, and unknown items are ignored.  
+
+| Item | Contents |
+|---|---|
+| `format` | `"mussel-gantt"` |
+| `version` | `1` |
+| `tasks` | `id`, `name`, `kind` (`"milestone"`), `start`, `finish`, `progress`, `mode` (`"manual"`), `parent`, `notes`, `color`, `resources` (IDs) and `data`, in table order. Groups have no dates or progress |
+| `dependencies` | `predecessor`, `successor`, `type` (`"SS"`, `"FF"` or `"SF"`; FS is not written), `lag` and `unit` (`"ed"` for calendar days) |
+| `resources` | `id`, `name` and `color` |
+| `calendar` | `nonWorkingDays` (English day names) and `days` (`date`, `kind` (`"nonWorking"` or `"working"`), `name` and `color`) |
+| `statusDate` | The status date |
+
+## 🖼️ Export
+
+`ExportSvgAsync` and `ExportImageAsync` return a `GanttExportResult`: `Content` (a `Stream` at its start that the app disposes, or `null` when nothing was exported) and `Error` (a `GanttReason` of the kind `TooLarge`). A gantt without tasks returns neither.  
+Until JS is attached to the view, and after the view is disposed, both throw `InvalidOperationException`. An export still running when the view is disposed returns a result without `Content` and `Error`.  
+Every row that the expansion shows is exported, without the empty row. Tooltips, classes, styles and the selection are not exported; colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS.  
+
+| `GanttSvgExportOptions` | Default | Description |
+|---|---|---|
+| `IncludeTable` | `true` | The table beside the timeline, with the shown columns. Template columns are blank |
+| `Range` | `Tasks` | `GanttExportRange`: `Tasks` (from the day before the first task to the end of the bar labels) or `Visible` (the days on the screen) |
+| `Background` | `Theme` | `GanttExportBackground`: `Theme` (the background color) or `Transparent` |
+| `EmbedFonts` | `false` | Embeds the fonts the page loaded with `@font-face` and the gantt uses |
+
+`GanttImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`GanttImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). JPEG always uses the `Theme` background.  
+
+## 🌐 Languages
+
+`MusselGanttOptions.Cultures` maps culture names (case-insensitive) to `GanttTexts`. The empty name (`GanttTexts.English`) and `ja` (`JapaneseTexts.Default`) are built in.  
+`services.AddMusselGantt(options => …)` sets what applies to every gantt a view shows and registers the `MusselGanttOptions`. A gantt with its own `Gantt.Options` follows those instead. It is optional; without it the built-in languages apply.  
+Each item is looked up from the culture to its parents; a missing or empty item falls back, and English is the last resort. So a language can set only some items, and the built-in texts change with `with`. The formats and units follow `Culture` of the view, and the other texts follow `CultureInfo.CurrentUICulture`.  
+
+```csharp
+builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseTexts.Default with { TotalRowName = "プロジェクト全体" });
+```
+
+| `GanttTexts` | Description |
+|---|---|
+| `Reasons` | The text for each `GanttReasonKind`, filled with its arguments |
+| `Issues`, `Violations` | Format strings for each `GanttIssueKind`, and for each end of a violation |
+| `Commands`, `Columns`, `DependencyTypes`, `Modes` | Display names by command name, by column kind, by dependency type and by mode |
+| `TotalRowName` | The name of the total row |
+| `WorkingDayUnit`, `CalendarDayUnit` | The units of durations and lags, written and read |
+| `ListSeparator`, `ListSeparators` | The separator written between predecessors and resources, and the ones read |
+| `DateWithDayFormat`, `YearFormat`, `YearMonthFormat`, `MonthFormat`, `QuarterFormat`, `WeekFormat` | Dates in the table and the time scale |
+| `DependencyTitle`, `PredecessorLabel`, `SuccessorLabel`, `TypeLabel`, `LagLabel`, `DeleteText`, `OkText`, `CancelText` | The dependency dialog |
+| `ShowColumnFormat`, `TodayText`, `UnreadCellsFormat`, `PushedTasksFormat`, `CellInputLabel` | The column menu, the calendar popup, the count of cells a paste could not read, the count of pushed tasks read aloud, and the name of the cell editor |
+
+`JapaneseTexts` is in `MusselGantt.Languages.Japanese` of `MusselGantt.Core`. A language of your own is written the same way.  
+
+## 🎨 Theme
+
+Link `_content/MusselGantt/MusselGantt.css` in the page head. Colors come from CSS variables, which an app changes from any selector. `mussel-dark` on a container, or on the view itself, switches to the dark values and to dark scrollbars (`color-scheme: dark`), the same class as the other Mussel libraries.  
+
+These are shared with the other Mussel libraries.  
+
+| Variable | Use |
+|---|---|
+| `--mussel-primary-text`, `--mussel-muted-text` | Text, and the number column and weekday initials |
+| `--mussel-grid-line` | Lines of the table and the time scale |
+| `--mussel-critical` | Violations |
+| `--mussel-font-family` | Font family |
+
+These are for the gantt only. Set them on `.mussel-gantt` or on a `class` given to the view.  
+
+| Variable | Use |
+|---|---|
+| `--mussel-gantt-background`, `--mussel-gantt-header-background` | The background, and the header of the table and the time scale |
+| `--mussel-gantt-text`, `--mussel-gantt-muted-text`, `--mussel-gantt-font` | Text |
+| `--mussel-gantt-line`, `--mussel-gantt-grid-lower`, `--mussel-gantt-grid-upper`, `--mussel-gantt-frozen-line` | Borders, the lines of the lower and upper units of the scale, and the edge of the frozen columns |
+| `--mussel-gantt-task-color`, `--mussel-gantt-group-color` | The default colors of tasks and groups |
+| `--mussel-gantt-palette-1` … `--mussel-gantt-palette-8` | The automatic colors |
+| `--mussel-gantt-rest-mix`, `--mussel-gantt-band-mix` | How much of the task color is in the rest of a bar (35%), and in the background of group rows (12%) |
+| `--mussel-gantt-bar-height`, `--mussel-gantt-bar-radius` | The height of bars as a part of the row (0.6), and their corner radius |
+| `--mussel-gantt-off-day`, `--mussel-gantt-saturday`, `--mussel-gantt-sunday` | Non-working days, and the Saturday and Sunday text of the scale |
+| `--mussel-gantt-today`, `--mussel-gantt-status` | The lines of today and the status date |
+| `--mussel-gantt-link`, `--mussel-gantt-link-width`, `--mussel-gantt-violation` | Dependency lines, and violations |
+| `--mussel-gantt-selection`, `--mussel-gantt-selection-mix` | The selection |
+| `--mussel-gantt-float-background`, `--mussel-gantt-float-shadow` | Popups, menus, the dialog and reasons |
+
+| Class or attribute | Use |
+|---|---|
+| `mussel-gantt` | The root of the view |
+| `data-attached` | Set on the root when JS is attached. The content is hidden until then |
+| `mussel-gantt-colors` | Set by the app on a container, such as a legend, to get the color variables of the gantt outside the view |
+| `mussel-gantt-row`, with `mussel-gantt-group`, `mussel-gantt-total`, `mussel-gantt-new` and `mussel-gantt-selected` | Table rows: groups, the total row, the empty row and selected rows |
+| `mussel-gantt-cell`, with `mussel-gantt-active`, `mussel-gantt-range` and `mussel-gantt-issue` | Table cells: the active cell, the selected range and dates with violations |
+| `mussel-gantt-task`, with `mussel-gantt-manual`, `mussel-gantt-bad` and `mussel-gantt-selected` | Bars: manual tasks, violations and selected bars |
+| `mussel-gantt-link`, `mussel-gantt-link-bad` | Dependency lines, and lines with violations |
+| `mussel-gantt-today`, `mussel-gantt-status` | The lines of today and the status date |
+| `mussel-gantt-reason`, `mussel-gantt-popup`, `mussel-gantt-menu`, `mussel-gantt-dialog` | Floating parts |
+
+## ⚠️ Limits
+
+| Item | Limit |
+|---|---|
+| Render mode | Needs an interactive render mode (Server, WebAssembly or Auto). A prerendered view stays hidden until JS is attached |
+| Size | The target is 1,000 tasks and 2,000 dependencies with a frame time under 16 ms (95th percentile) while dragging, scrolling and zooming, and 10,000 tasks that load, scroll and edit. With WebAssembly and large schedules or screens, publish with AOT |
+| Messages | In Interactive Server, one message from the browser is at most 32 KB by default (`HubOptions.MaximumReceiveMessageSize`). Pasting a large range or selecting many separate tasks needs a larger limit |
+| Dates | Dates that a calculation would take outside `DateOnly` throw `GanttException`. A calendar that finds no working day within 3,660 days throws too |
+| Export | Only in a browser, through the view. The image size is limited by the canvas of the browser |
+| Text | Names, notes and tooltips are plain text |
+
+## 🚧 Not supported yet
+
+Constraints, the critical path, slack, baselines, deadlines, scheduling from the finish, filtering and search, sorting and grouping rows, dragging rows to reorder them, the fill handle, colors by state or by condition, MS Project files (MSPDI), PDF export and printing, forced colors, and focus on bars and lines.

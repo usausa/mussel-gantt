@@ -18,7 +18,8 @@ public sealed record GanttTexts
             [GanttReasonKind.FinishBeforeStart] = "The finish is before the start.",
             [GanttReasonKind.Changed] = "The schedule has changed. Try again.",
             [GanttReasonKind.Canceled] = "The change was canceled.",
-            [GanttReasonKind.NotAllowed] = "This change is not allowed for the task."
+            [GanttReasonKind.NotAllowed] = "This change is not allowed for the task.",
+            [GanttReasonKind.TooLarge] = "The image is larger than the browser can draw."
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
@@ -92,7 +93,7 @@ public sealed record GanttTexts
             ["ScrollToStart"] = "Scroll to Start",
             ["ScrollToEnd"] = "Scroll to End",
             ["SelectAll"] = "Select All",
-            ["Recalculate"] = "Calculate Project",
+            ["Reschedule"] = "Calculate Project",
             ["EditDependency"] = "Edit Dependency",
             ["HideColumn"] = "Hide Column",
             ["ShowColumn"] = "Show Column"
@@ -111,6 +112,8 @@ public sealed record GanttTexts
         },
         ShowColumnFormat = "Show {0}",
         TodayText = "Today",
+        PushedTasksFormat = "{0} task(s) moved.",
+        CellInputLabel = "Cell input",
         UnreadCellsFormat = "{0} cell(s) could not be read.",
         DependencyTitle = "Task Dependency",
         PredecessorLabel = "From",
@@ -150,6 +153,10 @@ public sealed record GanttTexts
     public string? UnreadCellsFormat { get; init; }
 
     public string? TodayText { get; init; }
+
+    public string? PushedTasksFormat { get; init; }
+
+    public string? CellInputLabel { get; init; }
 
     public string? ShowColumnFormat { get; init; }
 

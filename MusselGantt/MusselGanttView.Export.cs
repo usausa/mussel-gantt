@@ -1,0 +1,494 @@
+namespace MusselGantt;
+
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.JSInterop;
+
+using MusselGantt.Internal;
+
+public sealed partial class MusselGanttView
+{
+    private const long MaxExportSize = 1L << 30;
+
+    private const double ExportTextSize = 12;
+
+    private const double ExportPadding = 4;
+
+    private const double ExportIndent = 16;
+
+    private const double MeterWidth = 36;
+
+    private const string PinPath = "M5 1h6l-1 5 3 3v1H9v5l-1 1-1-1v-5H3V9l3-3z";
+
+    private readonly List<ExportFrame> exportFrames = [];
+
+    private readonly List<TaskCompletionSource> exportRenders = [];
+
+    private int exportCount;
+
+    private bool exportRendered;
+
+    private RenderFragment ExportViews => builder =>
+    {
+        foreach (var frame in exportFrames)
+        {
+            builder.OpenElement(0, "div");
+            builder.SetKey(frame.Id);
+            builder.AddAttribute(1, "class", "mussel-gantt-export");
+            builder.AddAttribute(2, "aria-hidden", "true");
+            builder.AddAttribute(3, "data-export", frame.Id);
+            AddExport(builder, frame);
+            builder.CloseElement();
+        }
+    };
+
+    private int ExportRows => layout.Count - (ReadOnly ? 0 : 1);
+
+    public Task<GanttExportResult> ExportSvgAsync(GanttSvgExportOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new GanttSvgExportOptions();
+        return ExportAsync(
+            options.IncludeTable,
+            options.Range,
+            new ScriptExportOptions { Format = "svg", Background = options.Background == GanttExportBackground.Theme, Fonts = options.EmbedFonts },
+            cancellationToken);
+    }
+
+    public Task<GanttExportResult> ExportImageAsync(GanttImageExportOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= new GanttImageExportOptions();
+        var jpeg = options.Format == GanttImageFormat.Jpeg;
+        return ExportAsync(
+            options.IncludeTable,
+            options.Range,
+            new ScriptExportOptions
+            {
+                Format = jpeg ? "jpeg" : "png",
+                Background = jpeg || (options.Background == GanttExportBackground.Theme),
+                Fonts = true,
+                Scale = options.Scale,
+                Quality = options.Quality
+            },
+            cancellationToken);
+    }
+
+    private async Task<GanttExportResult> ExportAsync(bool includeTable, GanttExportRange range, ScriptExportOptions options, CancellationToken cancellationToken)
+    {
+        var current = controller ?? throw new InvalidOperationException(IsDisposed ? "The view is disposed." : "The view is not shown yet.");
+        var (first, last) = range == GanttExportRange.Visible ? await VisibleDaysAsync(current, cancellationToken).ConfigureAwait(true) : TaskDays();
+        if (IsDisposed || (ExportRows <= 0) || (last < first))
+        {
+            return new GanttExportResult(null, null);
+        }
+
+        var frame = new ExportFrame(++exportCount, includeTable, first, last);
+        var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        exportFrames.Add(frame);
+        exportRenders.Add(rendered);
+        exportRendered = false;
+        StateHasChanged();
+        try
+        {
+            await rendered.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
+            if (IsDisposed)
+            {
+                return new GanttExportResult(null, null);
+            }
+
+            var json = await current.InvokeAsync<string>("exportGantt", cancellationToken, ScriptJson.ToElement(options with { Frame = frame.Id })).ConfigureAwait(true);
+            if (IsDisposed)
+            {
+                return new GanttExportResult(null, null);
+            }
+
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.GetProperty("tooLarge").GetBoolean())
+            {
+                return new GanttExportResult(null, Gantt.EffectiveOptions.Localize(new GanttReason(GanttReasonKind.TooLarge)));
+            }
+
+            if (root.GetProperty("empty").GetBoolean())
+            {
+                return new GanttExportResult(null, null);
+            }
+
+            var reference = await current.InvokeAsync<IJSStreamReference>("takeExport", cancellationToken, root.GetProperty("id").GetInt32()).ConfigureAwait(true);
+            await using (reference.ConfigureAwait(true))
+            {
+                if (IsDisposed)
+                {
+                    return new GanttExportResult(null, null);
+                }
+
+                var source = await reference.OpenReadStreamAsync(MaxExportSize, cancellationToken).ConfigureAwait(true);
+                await using (source.ConfigureAwait(true))
+                {
+                    var content = new MemoryStream();
+                    await source.CopyToAsync(content, cancellationToken).ConfigureAwait(true);
+                    content.Position = 0;
+                    return new GanttExportResult(content, null);
+                }
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            return new GanttExportResult(null, null);
+        }
+        catch (Exception ex) when (IsDisposed && (ex is ObjectDisposedException or JSException))
+        {
+            return new GanttExportResult(null, null);
+        }
+        finally
+        {
+            exportFrames.Remove(frame);
+            exportRenders.Remove(rendered);
+            if (!IsDisposed)
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    private static async Task<(int First, int Last)> VisibleDaysAsync(IJSObjectReference current, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var days = await current.InvokeAsync<int[]>("visibleDays", cancellationToken).ConfigureAwait(true);
+            return days is [var first, var last] ? (first, last) : (0, -1);
+        }
+        catch (JSDisconnectedException)
+        {
+            return (0, -1);
+        }
+    }
+
+    private (int First, int Last) TaskDays()
+    {
+        if ((snapshot.Start is not { } start) || (snapshot.Finish is not { } finish))
+        {
+            return (0, -1);
+        }
+
+        var right = Axis.XEnd(finish);
+        for (var index = 0; index < ExportRows; index++)
+        {
+            var row = layout[index];
+            var data = row == RowLayout.TotalRow ? TotalBar() : row >= 0 ? BarRow(row) : null;
+            if ((data is not null) && (data.Label.Length > 0))
+            {
+                right = Math.Max(right, data.LabelX + TimeScale.TextWidth(data.Label, ExportTextSize));
+            }
+        }
+
+        return (Math.Max(0, Axis.DayOf(start) - 1), Math.Min(Axis.DayCount - 1, (int)Math.Ceiling(right / Axis.DayWidth)));
+    }
+
+    private void CompleteExportRender()
+    {
+        if (!exportRendered)
+        {
+            return;
+        }
+
+        exportRendered = false;
+        foreach (var rendered in exportRenders)
+        {
+            rendered.TrySetResult();
+        }
+    }
+
+    private void AddExport(RenderTreeBuilder builder, ExportFrame frame)
+    {
+        var rows = ExportRows;
+        var shown = frame.IncludeTable ? viewColumns.Shown : [];
+        var columnsWidth = 0d;
+        foreach (var column in shown)
+        {
+            columnsWidth += column.Width;
+        }
+
+        var left = Axis.X(Axis.DateAt(frame.FirstDay));
+        var width = Axis.XEnd(Axis.DateAt(frame.LastDay)) - left;
+        var head = HeadHeight;
+        var body = rows * (double)RowHeight;
+        var total = columnsWidth + width;
+        var id = $"mussel-gantt-export-{viewId}-{frame.Id.ToString(CultureInfo.InvariantCulture)}";
+        builder.OpenElement(10, "svg");
+        builder.AddAttribute(11, "width", Svg.Number(total));
+        builder.AddAttribute(12, "height", Svg.Number(head + body));
+        builder.AddAttribute(13, "viewBox", $"0 0 {Svg.Number(total)} {Svg.Number(head + body)}");
+        AddDefs(builder, id + "-arrow", id + "-arrow-bad");
+        builder.OpenElement(14, "rect");
+        builder.AddAttribute(15, "class", "mussel-gantt-export-head");
+        builder.AddAttribute(16, "width", Svg.Number(total));
+        builder.AddAttribute(17, "height", Svg.Number(head));
+        builder.CloseElement();
+        if (shown.Count > 0)
+        {
+            AddExportTable(builder, id, shown, rows, head);
+        }
+
+        builder.OpenElement(20, "svg");
+        builder.AddAttribute(21, "x", Svg.Number(columnsWidth));
+        builder.AddAttribute(22, "width", Svg.Number(width));
+        builder.AddAttribute(23, "height", Svg.Number(head));
+        builder.AddAttribute(24, "viewBox", $"{Svg.Number(left)} 0 {Svg.Number(width)} {Svg.Number(head)}");
+        builder.OpenComponent<GanttScaleView>(25);
+        builder.AddComponentParameter(26, nameof(GanttScaleView.Axis), Axis);
+        builder.AddComponentParameter(27, nameof(GanttScaleView.FirstDay), frame.FirstDay);
+        builder.AddComponentParameter(28, nameof(GanttScaleView.LastDay), frame.LastDay);
+        builder.AddComponentParameter(29, nameof(GanttScaleView.Language), language);
+        builder.AddComponentParameter(30, nameof(GanttScaleView.Calendar), snapshot.Calendar);
+        builder.AddComponentParameter(31, nameof(GanttScaleView.StatusDate), snapshot.StatusDate);
+        builder.AddComponentParameter(32, nameof(GanttScaleView.WeekStart), FirstDayOfWeek);
+        builder.AddComponentParameter(33, nameof(GanttScaleView.RowHeight), RowHeight);
+        builder.AddComponentParameter(34, nameof(GanttScaleView.PinLabels), true);
+        builder.CloseComponent();
+        builder.CloseElement();
+        builder.OpenElement(40, "svg");
+        builder.AddAttribute(41, "class", "mussel-gantt-chart");
+        builder.AddAttribute(42, "x", Svg.Number(columnsWidth));
+        builder.AddAttribute(43, "y", Svg.Number(head));
+        builder.AddAttribute(44, "width", Svg.Number(width));
+        builder.AddAttribute(45, "height", Svg.Number(body));
+        builder.AddAttribute(46, "viewBox", $"{Svg.Number(left)} 0 {Svg.Number(width)} {Svg.Number(body)}");
+        AddChart(builder, new ChartFrame(frame.FirstDay, frame.LastDay, 0, rows - 1, body, $"url(#{id}-arrow)", $"url(#{id}-arrow-bad)"));
+        builder.CloseElement();
+        var frameLines = new StringBuilder();
+        frameLines.Append("M0 ").Append(Svg.Number(head)).Append('H').Append(Svg.Number(total));
+        if (shown.Count > 0)
+        {
+            frameLines.Append('M').Append(Svg.Number(columnsWidth)).Append(" 0V").Append(Svg.Number(head + body));
+        }
+
+        builder.OpenElement(50, "path");
+        builder.AddAttribute(51, "class", "mussel-gantt-export-frame");
+        builder.AddAttribute(52, "d", frameLines.ToString());
+        builder.CloseElement();
+        builder.CloseElement();
+    }
+
+    private void AddExportTable(RenderTreeBuilder builder, string id, IReadOnlyList<GanttColumn> shown, int rows, double head)
+    {
+        var lefts = new double[shown.Count + 1];
+        for (var i = 0; i < shown.Count; i++)
+        {
+            lefts[i + 1] = lefts[i] + shown[i].Width;
+        }
+
+        var columnsWidth = lefts[^1];
+        var height = head + (rows * RowHeight);
+        builder.OpenElement(100, "defs");
+        for (var i = 0; i < shown.Count; i++)
+        {
+            builder.OpenElement(101, "clipPath");
+            builder.AddAttribute(102, "id", $"{id}-c{i.ToString(CultureInfo.InvariantCulture)}");
+            builder.OpenElement(103, "rect");
+            builder.AddAttribute(104, "x", Svg.Number(lefts[i]));
+            builder.AddAttribute(105, "width", Svg.Number(Math.Max(0, shown[i].Width - ExportPadding)));
+            builder.AddAttribute(106, "height", Svg.Number(height));
+            builder.CloseElement();
+            builder.CloseElement();
+        }
+
+        builder.CloseElement();
+        for (var index = 0; index < rows; index++)
+        {
+            var data = TableRow(index);
+            if (!data.Group && (data.Kind != RowKind.Total))
+            {
+                continue;
+            }
+
+            builder.OpenElement(110, "rect");
+            builder.AddAttribute(111, "class", "mussel-gantt-band");
+            builder.AddAttribute(112, "y", Svg.Number(head + (index * RowHeight)));
+            builder.AddAttribute(113, "width", Svg.Number(columnsWidth));
+            builder.AddAttribute(114, "height", RowHeight);
+            if ((data.Kind == RowKind.Task) && (data.Color is { } color))
+            {
+                builder.AddAttribute(115, "style", $"--mussel-gantt-c:{color}");
+            }
+
+            builder.CloseElement();
+        }
+
+        for (var i = 0; i < shown.Count; i++)
+        {
+            builder.OpenElement(120, "g");
+            builder.AddAttribute(121, "clip-path", $"url(#{id}-c{i.ToString(CultureInfo.InvariantCulture)})");
+            AddExportText(builder, 122, "mussel-gantt-export-text mussel-gantt-export-title", lefts[i] + ExportPadding, head / 2, HeaderText(shown[i]));
+            for (var index = 0; index < rows; index++)
+            {
+                AddExportCell(builder, shown[i], TableRow(index), lefts[i], lefts[i + 1], head + (index * RowHeight));
+            }
+
+            builder.CloseElement();
+        }
+
+        var lines = new StringBuilder();
+        for (var index = 1; index <= rows; index++)
+        {
+            lines.Append("M0 ").Append(Svg.Number(head + (index * RowHeight) - 0.5)).Append('H').Append(Svg.Number(columnsWidth));
+        }
+
+        var heads = new StringBuilder();
+        if (ShowColumnLines)
+        {
+            for (var i = 1; i < lefts.Length - 1; i++)
+            {
+                var x = Svg.Number(lefts[i] - 0.5);
+                heads.Append('M').Append(x).Append(" 0V").Append(Svg.Number(head));
+                lines.Append('M').Append(x).Append(' ').Append(Svg.Number(head)).Append('V').Append(Svg.Number(height));
+            }
+        }
+
+        AddExportPath(builder, 130, "mussel-gantt-export-lines", lines.ToString());
+        AddExportPath(builder, 133, "mussel-gantt-export-frame", heads.ToString());
+        var frozen = viewColumns.FrozenCount;
+        if ((frozen > 0) && (frozen < shown.Count))
+        {
+            AddExportPath(builder, 136, "mussel-gantt-export-frozen", $"M{Svg.Number(lefts[frozen] - 0.5)} 0V{Svg.Number(height)}");
+        }
+    }
+
+    private void AddExportCell(RenderTreeBuilder builder, GanttColumn column, TableRowData data, double left, double right, double top)
+    {
+        var middle = top + (RowHeight / 2.0);
+        switch (column.Kind)
+        {
+            case GanttColumnKind.Number:
+                AddExportText(builder, 200, "mussel-gantt-export-text mussel-gantt-export-muted mussel-gantt-export-center", (left + right) / 2, middle, data.Number);
+                break;
+            case GanttColumnKind.Name:
+            {
+                var indent = left + ExportPadding + (data.Level * ExportIndent);
+                if (data.Group && (data.Task is { } task))
+                {
+                    AddExportPath(builder, 203, "mussel-gantt-export-mark", collapsed.Contains(task.Id) ? Toggle(indent, middle, false) : Toggle(indent, middle, true));
+                }
+
+                AddExportText(builder, 206, data.Group ? "mussel-gantt-export-text mussel-gantt-export-strong" : "mussel-gantt-export-text", indent + ExportIndent, middle, data.Name);
+                break;
+            }
+
+            case GanttColumnKind.Duration:
+                AddExportText(builder, 209, "mussel-gantt-export-text mussel-gantt-export-end", right - ExportPadding, middle, data.Duration);
+                break;
+            case GanttColumnKind.Start:
+                AddExportDate(builder, data.Start, data.StartIssue is not null, left, middle);
+                break;
+            case GanttColumnKind.Finish:
+                AddExportDate(builder, data.Finish, data.FinishIssue is not null, left, middle);
+                break;
+            case GanttColumnKind.Predecessors:
+                AddExportText(builder, 212, "mussel-gantt-export-text", left + ExportPadding, middle, data.Predecessors);
+                break;
+            case GanttColumnKind.Resources:
+                AddExportText(builder, 215, "mussel-gantt-export-text", left + ExportPadding, middle, data.Resources);
+                break;
+            case GanttColumnKind.Progress:
+                AddExportProgress(builder, data, right, middle);
+                break;
+            case GanttColumnKind.Mode:
+                if (data.Manual)
+                {
+                    builder.OpenElement(218, "path");
+                    builder.AddAttribute(219, "class", "mussel-gantt-export-mark");
+                    builder.AddAttribute(220, "transform", $"translate({Svg.Number(left + ExportPadding)} {Svg.Number(middle - 7)}) scale(0.875)");
+                    builder.AddAttribute(221, "d", PinPath);
+                    builder.CloseElement();
+                }
+
+                break;
+            case GanttColumnKind.Notes:
+                AddExportText(builder, 222, "mussel-gantt-export-text", left + ExportPadding, middle, data.Notes);
+                break;
+        }
+    }
+
+    private static void AddExportDate(RenderTreeBuilder builder, string text, bool issue, double left, double middle)
+    {
+        var x = left + ExportPadding;
+        AddExportText(builder, 230, "mussel-gantt-export-text", x, middle, text);
+        if (issue && (text.Length > 0))
+        {
+            var y = Svg.Number(middle + 7.5);
+            AddExportPath(builder, 233, "mussel-gantt-export-issue", $"M{Svg.Number(x)} {y}H{Svg.Number(x + TimeScale.TextWidth(text, ExportTextSize))}");
+        }
+    }
+
+    private static void AddExportProgress(RenderTreeBuilder builder, TableRowData data, double right, double middle)
+    {
+        var text = data.Progress.ToString(CultureInfo.InvariantCulture) + "%";
+        var end = right - ExportPadding;
+        var meterRight = end - TimeScale.TextWidth(text, ExportTextSize) - ExportPadding;
+        builder.OpenElement(240, "rect");
+        builder.AddAttribute(241, "class", "mussel-gantt-export-meter");
+        builder.AddAttribute(242, "x", Svg.Number(meterRight - MeterWidth));
+        builder.AddAttribute(243, "y", Svg.Number(middle - 3));
+        builder.AddAttribute(244, "width", Svg.Number(MeterWidth));
+        builder.AddAttribute(245, "height", "6");
+        builder.CloseElement();
+        if (data.Progress > 0)
+        {
+            builder.OpenElement(246, "rect");
+            builder.AddAttribute(247, "class", "mussel-gantt-export-done");
+            builder.AddAttribute(248, "x", Svg.Number(meterRight - MeterWidth));
+            builder.AddAttribute(249, "y", Svg.Number(middle - 3));
+            builder.AddAttribute(250, "width", Svg.Number(MeterWidth * Math.Min(100, data.Progress) / 100.0));
+            builder.AddAttribute(251, "height", "6");
+            if ((data.Kind == RowKind.Task) && (data.Color is { } color))
+            {
+                builder.AddAttribute(252, "style", $"--mussel-gantt-c:{color}");
+            }
+
+            builder.CloseElement();
+        }
+
+        AddExportText(builder, 253, "mussel-gantt-export-text mussel-gantt-export-end", end, middle, text);
+    }
+
+    private static string Toggle(double left, double middle, bool expanded)
+    {
+        var x = left + 8;
+        return expanded
+            ? $"M{Svg.Number(x - 4)} {Svg.Number(middle - 2)}H{Svg.Number(x + 4)}L{Svg.Number(x)} {Svg.Number(middle + 2)}z"
+            : $"M{Svg.Number(x - 2)} {Svg.Number(middle - 4)}L{Svg.Number(x + 2)} {Svg.Number(middle)}L{Svg.Number(x - 2)} {Svg.Number(middle + 4)}z";
+    }
+
+    private static void AddExportText(RenderTreeBuilder builder, int sequence, string classes, double x, double y, string text)
+    {
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        builder.OpenElement(sequence, "text");
+        builder.AddAttribute(sequence + 1, "class", classes);
+        builder.AddAttribute(sequence + 2, "x", Svg.Number(x));
+        builder.AddAttribute(sequence + 3, "y", Svg.Number(y));
+        builder.AddContent(sequence + 4, text);
+        builder.CloseElement();
+    }
+
+    private static void AddExportPath(RenderTreeBuilder builder, int sequence, string classes, string path)
+    {
+        if (path.Length == 0)
+        {
+            return;
+        }
+
+        builder.OpenElement(sequence, "path");
+        builder.AddAttribute(sequence + 1, "class", classes);
+        builder.AddAttribute(sequence + 2, "d", path);
+        builder.CloseElement();
+    }
+
+    private sealed record ExportFrame(int Id, bool IncludeTable, int FirstDay, int LastDay);
+}

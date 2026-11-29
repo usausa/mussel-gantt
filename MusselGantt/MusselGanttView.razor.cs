@@ -186,7 +186,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public double MaxDayWidth { get; set; } = 64;
 
     [Parameter]
-    public DayOfWeek WeekStart { get; set; } = DayOfWeek.Monday;
+    public DayOfWeek FirstDayOfWeek { get; set; } = DayOfWeek.Monday;
 
     [Parameter]
     public GanttGridLines GridLines { get; set; } = GanttGridLines.Lower;
@@ -372,7 +372,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             var resourceColors = snapshot.GetResourceColors(PaletteSize);
             foreach (var resource in snapshot.Resources)
             {
-                if (resourceColors.TryGetValue(resource.Id, out var color) && (ColorValue(color) is { } value))
+                if (resourceColors.TryGetValue(resource.Id, out var color) && (LegendColor(color) is { } value))
                 {
                     items.Add(new GanttLegendItem(resource.Id, resource.Name, value));
                 }
@@ -385,7 +385,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         {
             var group = snapshot.HasChildren(task.Id);
             var source = (task.Color is not null) || ((ColorMode == GanttColorMode.Group) && group && (snapshot.GetLevel(task.Id) == AutoColorLevel));
-            if (source && colors.TryGetValue(task.Id, out var color) && (ColorValue(color) is { } value))
+            if (source && colors.TryGetValue(task.Id, out var color) && (LegendColor(color) is { } value))
             {
                 items.Add(new GanttLegendItem(task.Id, task.Name, value));
             }
@@ -403,6 +403,18 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         await ReleaseAsync().ConfigureAwait(true);
         self?.Dispose();
         self = null;
+    }
+
+    private string? LegendColor(GanttTaskColor color)
+    {
+        if ((color.Kind != GanttColorKind.Palette) || (Palette is not { Count: > 0 } palette) || (color.Index >= palette.Count))
+        {
+            return ColorValue(color);
+        }
+
+        return ColorValues.IsColor(palette[color.Index])
+            ? palette[color.Index]
+            : $"var(--mussel-gantt-palette-{((color.Index % DefaultPaletteSize) + 1).ToString(CultureInfo.InvariantCulture)})";
     }
 
     internal static string? ColorValue(GanttTaskColor color) => color.Kind switch
@@ -534,6 +546,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             barRows.Clear();
             totalBar = null;
         }
+
+        exportRendered = exportFrames.Count > 0;
     }
 
     private string DateText(DateOnly date)

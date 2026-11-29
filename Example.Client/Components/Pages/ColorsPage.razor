@@ -1,0 +1,22 @@
+@page "/colors"
+
+<PageTitle>色づけ - MusselGantt</PageTitle>
+
+<div class="gantt-page with-tools">
+    <div class="page-tools">
+        <MudToggleGroup T="GanttColorMode" @bind-Value="mode" Size="Size.Small" Outlined="true" data-action="color-mode">
+            <MudToggleItem Value="GanttColorMode.Group" Text="グループ" />
+            <MudToggleItem Value="GanttColorMode.Task" Text="タスク" />
+            <MudToggleItem Value="GanttColorMode.Resource" Text="リソース" />
+        </MudToggleGroup>
+        <div class="legend mussel-gantt-colors" data-legend>
+            @foreach (var item in legend)
+            {
+                <span class="legend-item" data-id="@item.Id"><span class="legend-swatch" style="background-color:@item.Color"></span>@item.Name</span>
+            }
+        </div>
+    </div>
+    <div class="gantt-host">
+        <MusselGanttView @ref="view" Gantt="gantt" ColorMode="mode" ShowTotalRow="true" />
+    </div>
+</div>

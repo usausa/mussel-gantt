@@ -25,6 +25,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         var sample = await OpenAsync(string.Empty, mode);
 
         await sample.Cell("api", "Name").ClickAsync();
+        await Expect(sample.Sink).ToHaveAttributeAsync("aria-label", "セルの入力");
         await sample.Keyboard.InsertTextAsync("API の実装");
         await sample.Keyboard.PressAsync("Tab");
         await sample.Keyboard.TypeAsync("5");

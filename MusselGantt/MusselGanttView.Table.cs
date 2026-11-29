@@ -145,6 +145,8 @@ public sealed partial class MusselGanttView
             FinishEdit = EditDate(task.Finish),
             StartDay = task.Start.DayNumber,
             FinishDay = task.Finish.DayNumber,
+            Position = snapshot.PositionAt(row),
+            SetSize = snapshot.SiblingCountAt(row),
             Permissions = PermissionsOf(task),
             StartIssue = Issues(violations, GanttTaskEnd.Start),
             FinishIssue = Issues(violations, GanttTaskEnd.Finish),

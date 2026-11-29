@@ -207,7 +207,7 @@ public sealed class Gantt
         var editor = new SnapshotEditor(before, DataType);
         edit(editor);
         editor.Complete();
-        return new GanttPreview(before, editor.Changes.HasChanges ? editor.Build(before.Version + 1) : before, editor.Changes);
+        return new GanttPreview(before, editor.Changes.HasChanges ? editor.Build(before.Version + 1) : before, editor.Changes, editor.PushedCount);
     }
 
     internal bool Apply(GanttPreview preview, GanttWriteOptions? options, GanttChangeOrigin origin)

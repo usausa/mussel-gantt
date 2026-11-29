@@ -27,6 +27,8 @@ internal sealed class SnapshotEditor
 
     private readonly HashSet<string> regroup = new(StringComparer.Ordinal);
 
+    private readonly HashSet<string> pushed = new(StringComparer.Ordinal);
+
     private readonly JsonTypeInfo? dataType;
 
     private GanttCalendar calendar;
@@ -542,6 +544,8 @@ internal sealed class SnapshotEditor
         }
     }
 
+    public int PushedCount => pushed.Count;
+
     public void Reschedule() => pushAll = true;
 
     public void Complete()
@@ -1012,6 +1016,7 @@ internal sealed class SnapshotEditor
         var (start, finish) = ScheduleRules.MoveTo(work, task, earliest);
         tasks[id] = task with { Start = start, Finish = finish };
         Changes.Tasks.MarkUpdated(id, GanttChangeParts.Dates);
+        pushed.Add(id);
     }
 
     private void Aggregate(string id, WorkCalendar work)

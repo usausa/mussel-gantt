@@ -141,6 +141,10 @@ public sealed class GanttSnapshot
 
     internal int SizeAt(int row) => Index.Sizes[row];
 
+    internal int PositionAt(int row) => Index.Positions[row];
+
+    internal int SiblingCountAt(int row) => Index.SiblingCount(row);
+
     internal int LevelAt(int row) => Index.Levels[row];
 
     internal int DurationAt(int row) => DurationOf(Tasks[row]);
@@ -170,6 +174,7 @@ public sealed class GanttSnapshot
             Rows = new Dictionary<string, int>(tasks.Length, StringComparer.Ordinal);
             Levels = new int[tasks.Length];
             Sizes = new int[tasks.Length];
+            Positions = new int[tasks.Length];
             parents = new int[tasks.Length];
             var top = ImmutableArray.CreateBuilder<GanttTask>();
             for (var i = 0; i < tasks.Length; i++)
@@ -181,11 +186,13 @@ public sealed class GanttSnapshot
                     parents[i] = parent;
                     Levels[i] = Levels[parent] + 1;
                     Add(Children, parentId, task);
+                    Positions[i] = Children[parentId].Count;
                 }
                 else
                 {
                     parents[i] = -1;
                     top.Add(task);
+                    Positions[i] = top.Count;
                 }
             }
 
@@ -218,6 +225,8 @@ public sealed class GanttSnapshot
         public int[] Levels { get; }
 
         public int[] Sizes { get; }
+
+        public int[] Positions { get; }
 
         public Dictionary<string, List<GanttTask>> Children { get; } = new(StringComparer.Ordinal);
 
@@ -271,6 +280,8 @@ public sealed class GanttSnapshot
 
         public bool IsViolated(GanttDependencyKey key) =>
             dependencyViolations.GetOrAdd(key, static (dependencyKey, lookup) => lookup.BuildIsViolated(dependencyKey), this);
+
+        public int SiblingCount(int row) => parents[row] >= 0 ? Children[snapshot.Tasks[parents[row]].Id].Count : TopLevel.Length;
 
         private bool IsLeaf(int row) => Sizes[row] == 1;
 

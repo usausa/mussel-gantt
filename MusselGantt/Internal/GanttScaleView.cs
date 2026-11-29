@@ -10,7 +10,7 @@ internal sealed class GanttScaleView : ComponentBase
 {
     private const double LabelSize = 12;
 
-    private (TimeAxis Axis, int First, int Last, GanttLanguage? Language, GanttCalendar? Calendar, DateOnly? Status, DayOfWeek WeekStart, int Height) rendered;
+    private (TimeAxis Axis, int First, int Last, GanttLanguage? Language, GanttCalendar? Calendar, DateOnly? Status, DayOfWeek WeekStart, int Height, bool Pin) rendered;
 
     [Parameter]
     public TimeAxis Axis { get; set; }
@@ -37,6 +37,9 @@ internal sealed class GanttScaleView : ComponentBase
 
     [Parameter]
     public int RowHeight { get; set; }
+
+    [Parameter]
+    public bool PinLabels { get; set; }
 
     protected override bool ShouldRender() => Key() != rendered;
 
@@ -66,14 +69,19 @@ internal sealed class GanttScaleView : ComponentBase
         var lines = new StringBuilder();
         builder.OpenElement(4, "g");
         builder.AddAttribute(5, "class", "mussel-gantt-upper");
-        foreach (var (start, _) in TimeScale.Cells(upper, first, last, WeekStart))
+        foreach (var (start, end) in TimeScale.Cells(upper, first, last, WeekStart))
         {
             var x = axis.X(start);
-            builder.OpenElement(6, "text");
-            builder.AddAttribute(7, "x", Svg.Number(x + 4));
-            builder.AddAttribute(8, "y", Svg.Number(height / 2.0));
-            builder.AddContent(9, TimeScale.Label(upper, start, Language, WeekStart));
-            builder.CloseElement();
+            var label = TimeScale.Label(upper, start, Language, WeekStart);
+            if (LabelLeft(x, end, left, right, label) is { } at)
+            {
+                builder.OpenElement(6, "text");
+                builder.AddAttribute(7, "x", Svg.Number(at + 4));
+                builder.AddAttribute(8, "y", Svg.Number(height / 2.0));
+                builder.AddContent(9, label);
+                builder.CloseElement();
+            }
+
             if (x >= left)
             {
                 lines.Append('M').Append(Svg.Number(x)).Append(" 0V").Append(Svg.Number(height * 2));
@@ -93,11 +101,15 @@ internal sealed class GanttScaleView : ComponentBase
             else
             {
                 var cell = ((end ?? DateOnly.MaxValue).DayNumber - start.DayNumber) * axis.DayWidth;
-                builder.OpenElement(20, "text");
-                builder.AddAttribute(21, "x", Svg.Number(x + 3));
-                builder.AddAttribute(22, "y", Svg.Number(height * 1.5));
-                builder.AddContent(23, TimeScale.Fit(lower, start, cell, LabelSize, Language, WeekStart));
-                builder.CloseElement();
+                var label = TimeScale.Fit(lower, start, cell, LabelSize, Language, WeekStart);
+                if (LabelLeft(x, end, left, right, label) is { } at)
+                {
+                    builder.OpenElement(20, "text");
+                    builder.AddAttribute(21, "x", Svg.Number(at + 3));
+                    builder.AddAttribute(22, "y", Svg.Number(height * 1.5));
+                    builder.AddContent(23, label);
+                    builder.CloseElement();
+                }
             }
 
             if (x >= left)
@@ -135,8 +147,19 @@ internal sealed class GanttScaleView : ComponentBase
         builder.CloseElement();
     }
 
-    private (TimeAxis Axis, int First, int Last, GanttLanguage? Language, GanttCalendar? Calendar, DateOnly? Status, DayOfWeek WeekStart, int Height) Key() =>
-        (Axis, FirstDay, LastDay, Language, Calendar, StatusDate, WeekStart, RowHeight);
+    private (TimeAxis Axis, int First, int Last, GanttLanguage? Language, GanttCalendar? Calendar, DateOnly? Status, DayOfWeek WeekStart, int Height, bool Pin) Key() =>
+        (Axis, FirstDay, LastDay, Language, Calendar, StatusDate, WeekStart, RowHeight, PinLabels);
+
+    private double? LabelLeft(double x, DateOnly? end, double left, double right, string label)
+    {
+        if (!PinLabels || (x >= left))
+        {
+            return x;
+        }
+
+        var room = (end is { } next ? Axis.X(next) : right) - left;
+        return room >= TimeScale.TextWidth(label, LabelSize) + 8 ? left : null;
+    }
 
     private void AddDay(RenderTreeBuilder builder, DateOnly date, double x, WorkCalendar work, string[] initials)
     {

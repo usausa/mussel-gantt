@@ -51,6 +51,7 @@ public enum GanttReasonKind
     Changed,
     Canceled,
     NotAllowed,
+    TooLarge,
     App
 }
 

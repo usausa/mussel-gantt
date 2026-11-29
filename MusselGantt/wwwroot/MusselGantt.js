@@ -8,6 +8,32 @@ const LongPress = 400;
 const EdgeZone = 40;
 const EdgeStep = 16;
 const ReasonDuration = 3000;
+const NoBreakSpace = String.fromCharCode(0xA0);
+const ExportProperties = [
+    ['fill', true, 'rgb(0, 0, 0)'],
+    ['fill-opacity', true, '1'],
+    ['fill-rule', true, 'nonzero'],
+    ['stroke', true, 'none'],
+    ['stroke-width', true, '1px'],
+    ['stroke-dasharray', true, 'none'],
+    ['stroke-dashoffset', true, '0px'],
+    ['stroke-opacity', true, '1'],
+    ['stroke-linecap', true, 'butt'],
+    ['stroke-linejoin', true, 'miter'],
+    ['shape-rendering', true, 'auto'],
+    ['font-family', true, null],
+    ['font-size', true, null],
+    ['font-weight', true, '400'],
+    ['font-style', true, 'normal'],
+    ['letter-spacing', true, 'normal'],
+    ['text-anchor', true, 'start'],
+    ['dominant-baseline', true, 'auto'],
+    ['visibility', true, 'visible'],
+    ['color', true, null],
+    ['opacity', false, '1']
+];
+const ExportDefinitions = 'defs, marker, symbol, clipPath, mask, pattern, linearGradient, radialGradient, filter';
+const ExportGeometry = { rect: ['x', 'y', 'width', 'height', 'rx', 'ry'], circle: ['cx', 'cy', 'r'], ellipse: ['cx', 'cy', 'rx', 'ry'] };
 const QueuedKeys = ['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Delete', 'Backspace', 'F2', 'Home', 'End', 'PageUp', 'PageDown'];
 const AnswerLimit = 60000;
 const AllRejections = 2147483647;
@@ -578,6 +604,233 @@ export function edgeScroll(position, low, high) {
     return 0;
 }
 
+function normalizeFamily(name) {
+    return name.trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+}
+
+function localUrl(value) {
+    return value.replace(/url\(\s*(['"]?)[^#'")]*#([^'")]+)\1\s*\)/g, 'url(#$2)');
+}
+
+async function readDataUrl(url, base, cache) {
+    const key = new URL(url, base).href;
+    if (!cache.has(key)) {
+        cache.set(key, (async () => {
+            try {
+                const response = await fetch(key, { mode: 'cors', credentials: 'same-origin' });
+                if (!response.ok) {
+                    return null;
+                }
+
+                const blob = await response.blob();
+                return await new Promise(resolve => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => resolve(null);
+                    reader.readAsDataURL(blob);
+                });
+            } catch {
+                return null;
+            }
+        })());
+    }
+
+    return cache.get(key);
+}
+
+function inlineStyles(root) {
+    const families = new Set();
+    const entries = [];
+    const walk = (element, parent) => {
+        const style = getComputedStyle(element);
+        const definition = element.closest(ExportDefinitions);
+        if ((style.display === 'none') && !definition) {
+            entries.push({ element, remove: true });
+            return;
+        }
+
+        const values = new Map();
+        const attributes = [];
+        for (const [name, inherited, initial] of ExportProperties) {
+            const value = localUrl(style.getPropertyValue(name));
+            values.set(name, value);
+            const base = inherited ? (parent?.get(name) ?? initial) : initial;
+            if (value !== base) {
+                attributes.push([name, value]);
+            }
+        }
+
+        for (const name of ExportGeometry[element.localName] ?? []) {
+            const value = style.getPropertyValue(name);
+            if (value && (value !== 'auto')) {
+                attributes.push([name, value.endsWith('px') ? value.slice(0, -2) : value]);
+            }
+        }
+
+        if (element.localName === 'text') {
+            for (const family of style.fontFamily.split(',')) {
+                families.add(normalizeFamily(family));
+            }
+        }
+
+        entries.push({ element, attributes });
+        for (const child of element.children) {
+            walk(child, values);
+        }
+    };
+    walk(root, null);
+    for (const entry of entries) {
+        const element = entry.element;
+        if (entry.remove) {
+            element.remove();
+            continue;
+        }
+
+        for (const attribute of [...element.attributes]) {
+            const name = attribute.name;
+            if ((name === 'class') || (name === 'style') || name.startsWith('data-') || name.startsWith('aria-')) {
+                element.removeAttribute(name);
+            }
+        }
+
+        for (const [name, value] of entry.attributes) {
+            element.setAttribute(name, value);
+        }
+    }
+
+    return families;
+}
+
+async function fontFaceRules() {
+    const result = [];
+    const visit = (rules, base) => {
+        for (const rule of rules) {
+            if (rule instanceof CSSFontFaceRule) {
+                result.push({ rule, base });
+            } else if (rule instanceof CSSImportRule) {
+                try {
+                    if (rule.styleSheet) {
+                        visit(rule.styleSheet.cssRules, rule.styleSheet.href ?? base);
+                    }
+                } catch {
+                }
+            } else if (rule.cssRules) {
+                visit(rule.cssRules, base);
+            }
+        }
+    };
+    for (const sheet of document.styleSheets) {
+        const base = sheet.href ?? document.baseURI;
+        let rules = null;
+        try {
+            rules = sheet.cssRules;
+        } catch {
+            rules = null;
+        }
+
+        if (rules) {
+            visit(rules, base);
+            continue;
+        }
+
+        if (!sheet.href) {
+            continue;
+        }
+
+        try {
+            const response = await fetch(sheet.href, { mode: 'cors' });
+            if (response.ok) {
+                const parsed = new CSSStyleSheet();
+                parsed.replaceSync((await response.text()).replace(/@import[^;]*;/g, ''));
+                visit(parsed.cssRules, sheet.href);
+            }
+        } catch {
+        }
+    }
+
+    return result;
+}
+
+async function embedFonts(families, cache) {
+    if (families.size === 0) {
+        return '';
+    }
+
+    const ranges = value => (value || 'U+0-10FFFF').replace(/\s+/g, '').toLowerCase();
+    const loaded = new Set();
+    for (const face of document.fonts ?? []) {
+        if (face.status === 'loaded') {
+            loaded.add(`${normalizeFamily(face.family)}|${ranges(face.unicodeRange)}`);
+        }
+    }
+
+    const faces = [];
+    for (const { rule, base } of await fontFaceRules()) {
+        const family = rule.style.getPropertyValue('font-family');
+        const range = rule.style.getPropertyValue('unicode-range');
+        if (!families.has(normalizeFamily(family)) || !loaded.has(`${normalizeFamily(family)}|${ranges(range)}`)) {
+            continue;
+        }
+
+        const sources = [...rule.style.getPropertyValue('src').matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)\s*(?:format\(\s*(['"]?)(.*?)\3\s*\))?/g)]
+            .map(match => ({ url: match[2], format: match[4] ?? '' }));
+        const source = sources.find(x => x.format === 'woff2') ?? sources[0];
+        const data = source ? await readDataUrl(source.url, base, cache) : null;
+        if (!data) {
+            continue;
+        }
+
+        const descriptors = ['font-weight', 'font-style', 'font-stretch', 'unicode-range']
+            .map(name => [name, rule.style.getPropertyValue(name)])
+            .filter(([, value]) => value)
+            .map(([name, value]) => `${name}:${value};`)
+            .join('');
+        faces.push(`@font-face{font-family:${family};src:url(${data})${source.format ? ` format("${source.format}")` : ''};${descriptors}}`);
+    }
+
+    return faces.join('');
+}
+
+export function canDrawAt(context, x, y) {
+    try {
+        context.fillStyle = '#010203';
+        context.fillRect(x, y, 1, 1);
+        const probe = context.getImageData(x, y, 1, 1).data;
+        context.clearRect(x, y, 1, 1);
+        return (probe[0] === 1) && (probe[1] === 2) && (probe[2] === 3);
+    } catch {
+        return false;
+    }
+}
+
+async function rasterize(text, width, height, options) {
+    const scale = options.scale > 0 ? options.scale : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d');
+    if (!context || (canvas.width !== Math.max(1, Math.round(width * scale))) || (canvas.height !== Math.max(1, Math.round(height * scale)))) {
+        return { tooLarge: true };
+    }
+
+    if (!canDrawAt(context, canvas.width - 1, canvas.height - 1)) {
+        return { tooLarge: true };
+    }
+
+    const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+    try {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, `image/${options.format}`, options.quality));
+    return blob ? { blob } : { tooLarge: true };
+}
+
 export function attach(root, dotnet, options) {
     const view = new GanttView(root, dotnet, options);
     return {
@@ -593,7 +846,10 @@ export function attach(root, dotnet, options) {
         writeClipboard: text => view.writeClipboard(text),
         openDependency: info => view.openDependency(info),
         zoomCommand: name => view.zoomCommand(name),
-        reveal: (day, row, end) => view.reveal(day, row, end)
+        reveal: (day, row, end) => view.reveal(day, row, end),
+        visibleDays: () => view.visibleDays(),
+        exportGantt: exportOptions => view.exportGantt(exportOptions),
+        takeExport: id => view.takeExport(id)
     };
 }
 
@@ -697,6 +953,8 @@ class GanttView {
         this.calendarInfo = null;
         this.popup = null;
         this.drop = null;
+        this.exports = new Map();
+        this.exportCount = 0;
         this.mac = /Mac|iPhone|iPad/.test(navigator.platform ?? '');
         this.observer = new MutationObserver(() => this.rendered());
         this.observer.observe(root, { attributes: true, attributeFilter: ['data-render'] });
@@ -725,6 +983,10 @@ class GanttView {
         });
         this.listen(window, 'resize', () => this.placeSink());
         this.sink = this.createSink();
+        this.notice = html('div', 'mussel-gantt-notice');
+        this.notice.setAttribute('role', 'status');
+        this.notice.setAttribute('aria-live', 'polite');
+        this.float().append(this.notice);
         this.ensureLayers();
         this.layout();
         this.scroller.scrollLeft = options.scrollX;
@@ -761,6 +1023,7 @@ class GanttView {
         this.closeDialog();
         this.closePopup();
         this.sink?.remove();
+        this.notice?.remove();
         this.drop?.remove();
         this.live?.cleanup?.();
     }
@@ -827,6 +1090,13 @@ class GanttView {
 
     setTexts(texts) {
         this.texts = texts;
+        this.sink?.setAttribute('aria-label', texts.cellInputLabel ?? '');
+    }
+
+    announce(text) {
+        if (text) {
+            this.notice.textContent = this.notice.textContent === text ? text + NoBreakSpace : text;
+        }
     }
 
     setCommands(commands) {
@@ -2675,6 +2945,7 @@ class GanttView {
             entry.version = result.version;
             entry.accepted?.(result);
             this.settlePending();
+            this.announce(result.reason ?? result.notice);
             if (result.reason) {
                 this.showReason(result.reason, entry.point, entry.sticky);
             }
@@ -2684,6 +2955,7 @@ class GanttView {
 
         this.revertFrom(entry);
         if (result?.reason) {
+            this.announce(result.reason);
             this.showReason(result.reason, entry.point, entry.sticky);
         }
     }
@@ -2739,7 +3011,6 @@ class GanttView {
         }
 
         const reason = html('div', 'mussel-gantt-reason', text);
-        reason.setAttribute('role', 'status');
         const at = point ?? this.reasonPoint();
         reason.style.left = `${Math.round(at.x)}px`;
         reason.style.top = `${Math.round(at.y)}px`;
@@ -3666,6 +3937,7 @@ class GanttView {
             this.cellAccepted(cell, result);
             this.finishEdit();
             then?.();
+            this.announce(result.reason ?? result.notice);
             if (result.reason) {
                 this.showReason(result.reason, this.cellPoint(cell), true);
             }
@@ -3674,6 +3946,7 @@ class GanttView {
             return;
         }
 
+        this.announce(result?.reason);
         if (this.state.revert || !result) {
             this.finishEdit();
             then?.();
@@ -4539,6 +4812,78 @@ class GanttView {
                 return true;
             default:
                 return false;
+        }
+    }
+
+    visibleDays() {
+        const v = this.visible();
+        return [v.dayFirst, v.dayLast];
+    }
+
+    async exportGantt(options) {
+        this.exportCount++;
+        const id = this.exportCount;
+        const result = await this.buildExport(options);
+        if (result.blob) {
+            this.exports.set(id, result.blob);
+        }
+
+        return JSON.stringify({ id, empty: !result.blob && !result.tooLarge, tooLarge: Boolean(result.tooLarge) });
+    }
+
+    takeExport(id) {
+        const blob = this.exports.get(id) ?? new Blob([]);
+        this.exports.delete(id);
+        return blob;
+    }
+
+    async buildExport(options) {
+        const source = this.root.querySelector(`.mussel-gantt-export[data-export="${options.frame}"] > svg`);
+        if (!source) {
+            return {};
+        }
+
+        const host = html('div');
+        host.style.cssText = 'position:absolute;left:-200000px;top:0;width:10px;height:10px;overflow:hidden;opacity:0;pointer-events:none';
+        const clone = source.cloneNode(true);
+        host.append(clone);
+        this.root.append(host);
+        try {
+            for (const element of clone.querySelectorAll('title')) {
+                element.remove();
+            }
+
+            for (const element of clone.querySelectorAll(`.${Selected}, .mussel-gantt-dragging`)) {
+                element.classList.remove(Selected, 'mussel-gantt-dragging');
+            }
+
+            const families = inlineStyles(clone);
+            const fonts = options.fonts ? await embedFonts(families, new Map()) : '';
+            const width = Number(clone.getAttribute('width'));
+            const height = Number(clone.getAttribute('height'));
+            const defs = clone.querySelector(':scope > defs');
+            if (fonts) {
+                const style = svg('style');
+                style.textContent = fonts;
+                defs.prepend(style);
+            }
+
+            if (options.background) {
+                const ground = svg('rect');
+                ground.setAttribute('width', String(width));
+                ground.setAttribute('height', String(height));
+                ground.setAttribute('fill', getComputedStyle(this.root).backgroundColor);
+                defs.after(ground);
+            }
+
+            const text = new XMLSerializer().serializeToString(clone);
+            if (options.format === 'svg') {
+                return { blob: new Blob([text], { type: 'image/svg+xml' }) };
+            }
+
+            return await rasterize(text, width, height, options);
+        } finally {
+            host.remove();
         }
     }
 
