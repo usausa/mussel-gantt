@@ -51,7 +51,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `CollapsedIdsChanged` | `IReadOnlyCollection<string>` | A group was expanded or collapsed |
 | `DayWidthChanged` | `double` | The zoom changed |
 | `ScrollPositionChanged` | `GanttScrollPosition` | The date at the left or the top changed |
-| `ElementClicked`, `ElementDoubleClicked` | `GanttElementPointerEventArgs` | `Kind` (`Bar`, `Dependency`, `Row` or `Background`), `TaskId`, `Dependency`, `Date`, `ShiftKey`, `CtrlKey`, `AltKey` and `MetaKey` |
+| `ElementClicked`, `ElementDoubleClicked` | `GanttElementPointerEventArgs` | `Kind` (`GanttElementKind`: `Bar`, `Dependency`, `Row` or `Background`), `TaskId`, `Dependency`, `Date`, `ShiftKey`, `CtrlKey`, `AltKey` and `MetaKey` |
 | `MenuItemClicked` | `GanttMenuItemClickedEventArgs` | `Name` and `Selection`, for the items of `GanttMenuOptions.Items` |
 | `TaskChanging`, `TaskChanged` | `GanttTaskChangingEventArgs`, `GanttTaskChangedEventArgs` | `Operation` and `TaskIds`, for dragging bars and the keys that move them |
 | `CellCommitting`, `CellCommitted` | `GanttCellCommittingEventArgs`, `GanttCellCommittedEventArgs` | `Cells` (`GanttCellInput`: `TaskId`, `ColumnId` and `Text`), for cells, pastes, Ctrl+D and Ctrl+Enter |
@@ -194,7 +194,7 @@ An immutable state of the gantt, readable from any thread.
 | `FindDependency(predecessorId, successorId)`, `GetPredecessors(id)`, `GetSuccessors(id)` | Dependencies |
 | `Violations`, `GetTaskViolations(taskId)` | `GanttViolation` values |
 | `FindResource(id)`, `GetAssignedResources(taskId)`, `GetAssignedTasks(resourceId)` | Resources |
-| `GetColors(mode, autoLevel, paletteSize)`, `GetResourceColors(paletteSize)` | `GanttTaskColor` (`Kind`: `Color`, `Palette`, `TaskDefault` or `GroupDefault`; `Color`; `Index`) for each task or resource |
+| `GetColors(mode, autoLevel, paletteSize)`, `GetResourceColors(paletteSize)` | `GanttTaskColor` (`Kind` (`GanttColorKind`: `Color`, `Palette`, `TaskDefault` or `GroupDefault`), `Color` and `Index`) for each task or resource |
 | `IsWorkingDay(date)`, `GetDay(date)`, `AddWorkingDays(date, days)`, `CountWorkingDays(from, to)`, `GetNextWorkingDay(date)`, `GetPreviousWorkingDay(date)` | The calendar |
 
 ## 🧩 Elements

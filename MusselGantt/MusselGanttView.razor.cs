@@ -357,7 +357,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
     }
 
-    private string LayoutStamp => field is { } stamp && ReferenceEquals(layoutStampColumns, viewColumns) && layoutStampWidth.Equals(tableWidth) && (layoutStampLayout == Layout)
+    private string LayoutStamp => (field is { } stamp) && ReferenceEquals(layoutStampColumns, viewColumns) && layoutStampWidth.Equals(tableWidth) && (layoutStampLayout == Layout)
         ? stamp
         : field = NewLayoutStamp();
 

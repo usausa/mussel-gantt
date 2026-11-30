@@ -5,7 +5,8 @@ import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll,
-    dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, nextIndex, filterItems, currentItem
+    dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, nextIndex, filterItems, currentItem,
+    canDrawAt
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
@@ -298,4 +299,22 @@ test('the current item matches the whole text in any case and width', () => {
     assert.equal(currentItem(['Auto', 'Manual'], ' manual '), 1);
     assert.equal(currentItem(['Auto', 'Manual'], 'ＡＵＴＯ'), 0);
     assert.equal(currentItem(['Auto', 'Manual'], 'Man'), -1);
+});
+
+test('a canvas that draws the probe pixel can hold the image', () => {
+    const pixels = new Map();
+    const context = {
+        fillStyle: '',
+        fillRect(x, y) { pixels.set(`${x},${y}`, this.fillStyle); },
+        clearRect(x, y) { pixels.delete(`${x},${y}`); },
+        getImageData(x, y) { return { data: pixels.get(`${x},${y}`) === '#010203' ? [1, 2, 3, 255] : [0, 0, 0, 0] }; },
+    };
+    assert.equal(canDrawAt(context, 99, 49), true);
+    assert.equal(pixels.size, 0);
+});
+
+test('a canvas beyond the limits of the browser is too large, whether the probe pixel stays empty or reading it throws', () => {
+    const context = (getImageData) => ({ fillStyle: '', fillRect() { }, clearRect() { }, getImageData });
+    assert.equal(canDrawAt(context(() => ({ data: [0, 0, 0, 0] })), 70000, 0), false);
+    assert.equal(canDrawAt(context(() => { throw new Error('NS_ERROR_FAILURE'); }), 70000, 0), false);
 });

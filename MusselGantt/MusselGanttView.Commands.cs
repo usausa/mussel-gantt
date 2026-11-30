@@ -483,7 +483,7 @@ public sealed partial class MusselGanttView
     private async Task InsertAsync(GanttCommandContext context)
     {
         var current = Gantt.Snapshot;
-        var before = context.Selection.ActiveTaskId is { } active && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
+        var before = (context.Selection.ActiveTaskId is { } active) && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
         var anchor = before is null ? null : current.Find(before);
         var row = anchor is null ? current.Tasks.Length : current.RowOf(anchor.Id);
         var start = row > 0 ? current.Tasks[row - 1].Start : row < current.Tasks.Length ? current.Tasks[row].Start : today;
@@ -570,7 +570,7 @@ public sealed partial class MusselGanttView
 
         List<string>? added = null;
         var current = Gantt.Snapshot;
-        var before = context.Selection.ActiveTaskId is { } active && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
+        var before = (context.Selection.ActiveTaskId is { } active) && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
         var parentId = before is null ? (current.Tasks.Length > 0 ? current.Tasks[^1].ParentId : null) : current.Find(before)!.ParentId;
         var result = await CommitAsync(
             GanttOperation.Paste,
