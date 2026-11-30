@@ -131,6 +131,27 @@ public static class JapaneseTexts
         YearMonthFormat = "{0}年{1}月",
         MonthFormat = "{1}月",
         QuarterFormat = "第{3}四半期",
-        WeekFormat = "{4}週 {5}"
+        WeekFormat = "{4}週 {5}",
+        DateForms =
+        [
+            "ggge年M月d日",
+            "gge年M月d日",
+            "ggge/M/d",
+            "ge/M/d",
+            "yyyy年M月d日",
+            "yy年M月d日",
+            "M月d日"
+        ],
+        Eras =
+        [
+            new GanttEra("明治", "明", "M", new DateOnly(1868, 10, 23)),
+            new GanttEra("大正", "大", "T", new DateOnly(1912, 7, 30)),
+            new GanttEra("昭和", "昭", "S", new DateOnly(1926, 12, 25)),
+            new GanttEra("平成", "平", "H", new DateOnly(1989, 1, 8)),
+            new GanttEra("令和", "令", "R", new DateOnly(2019, 5, 1))
+        ],
+        EraFirstYear = "元",
+        Readings = new GanttCharacterMap("ー‐―", "-"),
+        DateReadings = new GanttCharacterMap("・", "/")
     };
 }

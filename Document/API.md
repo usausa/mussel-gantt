@@ -276,10 +276,12 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `TotalRowName` | The name of the total row |
 | `WorkingDayUnit`, `CalendarDayUnit` | The units of durations and lags, written and read |
 | `ListSeparator`, `ListSeparators` | The separator written between predecessors and resources, and the ones read |
+| `DateForms`, `Eras`, `EraFirstYear`, `Readings`, `DateReadings` | How the table reads dates, in the same shape as the language data of MusselSheet: the forms of a date (`yyyy年M月d日`, `ggge年M月d日` and so on), the eras, the text of an era's first year, and the characters read as others in every value and in dates |
 | `DateWithDayFormat`, `YearFormat`, `YearMonthFormat`, `MonthFormat`, `QuarterFormat`, `WeekFormat` | Dates in the table and the time scale |
 | `DependencyTitle`, `PredecessorLabel`, `SuccessorLabel`, `TypeLabel`, `LagLabel`, `DeleteText`, `OkText`, `CancelText` | The dependency dialog |
 | `ShowColumnFormat`, `TodayText`, `UnreadCellsFormat`, `PushedTasksFormat`, `CellInputLabel` | The column menu, the calendar popup, the count of cells a paste could not read, the count of pushed tasks read aloud, and the name of the cell editor |
 
+`GanttEra(Name, ShortName, Initial, Start)` is an era, and `FirstYear` its number for the start year (1 by default). In a form, `ggg`, `gg` and `g` are the name, short name and initial of an era, and `e` and `ee` the year of the era. `EraFirstYear` is the text read as the first year of an era (`元`). `GanttCharacterMap(from, to)` pairs characters by position and takes ranges such as `a-z`; a single character in `to` takes all of `from`.  
 `JapaneseTexts` is in `MusselGantt.Languages.Japanese` of `MusselGantt.Core`. A language of your own is written the same way.  
 
 ## 🎨 Theme

@@ -100,6 +100,10 @@ test('dates are written like the table cells', () => {
         for (const [value, expected] of item.samples) {
             assert.equal(formatDate(value, item.texts), expected, `${item.culture} ${value}`);
         }
+
+        for (const [value, expected] of item.edits) {
+            assert.equal(formatEditDate(value, item.texts), expected, `${item.culture} ${value}`);
+        }
     }
 });
 
@@ -245,10 +249,10 @@ test('the year and month title fills the year, the month and the month name', ()
     assert.equal(formatYearMonth(null, 2027, 1, null), '2027/1');
 });
 
-test('edit dates follow the short date pattern without the day name', () => {
-    assert.equal(formatEditDate(day(2026, 11, 5), { datePattern: 'yyyy/MM/dd', dateSeparator: '/' }), '2026/11/05');
-    assert.equal(formatEditDate(day(2026, 11, 5), { datePattern: 'M/d/yyyy', dateSeparator: '/' }), '11/5/2026');
-    assert.equal(formatEditDate(day(2026, 11, 5), { datePattern: 'dd.MM.yyyy', dateSeparator: '.' }), '05.11.2026');
+test('edit dates follow the edit pattern and keep its separators', () => {
+    assert.equal(formatEditDate(day(2026, 11, 5), { editDatePattern: "yyyy'/'MM'/'dd", datePattern: 'yyyy-MM-dd', dateSeparator: '-' }), '2026/11/05');
+    assert.equal(formatEditDate(day(2026, 11, 5), { editDatePattern: "M'/'d'/'yyyy", dateSeparator: '/' }), '11/5/2026');
+    assert.equal(formatEditDate(day(2026, 11, 5), { editDatePattern: 'dd.MM.yyyy', dateSeparator: '.' }), '05.11.2026');
 });
 
 test('clipboard text splits on tabs and line breaks and reads quoted cells', () => {

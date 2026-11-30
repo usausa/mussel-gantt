@@ -137,6 +137,8 @@ public sealed class FormatTests
         Assert.Equal([Link("a", "s", GanttDependencyType.FinishToFinish, -1)], Read(snapshot, "s", "1.1FF-1d", GanttNumbering.Wbs, English));
         Assert.Equal([Link("a", "s", GanttDependencyType.StartToStart, 2), Link("c", "s")], Read(snapshot, "s", "2SS+2日、4", GanttNumbering.Row, Japanese));
         Assert.Equal([Link("g", "s", lag: 3, unit: GanttLagUnit.CalendarDays)], Read(snapshot, "s", "1+3暦日", GanttNumbering.Row, Japanese));
+        Assert.Equal([Link("a", "s", GanttDependencyType.StartToStart, 2), Link("c", "s")], Read(snapshot, "s", "２ＳＳ＋２日、４", GanttNumbering.Row, Japanese));
+        Assert.Equal([Link("g", "s", lag: -1, unit: GanttLagUnit.CalendarDays)], Read(snapshot, "s", "１ＦＳー１暦日", GanttNumbering.Row, Japanese));
         Assert.Empty(Read(snapshot, "s", " ", GanttNumbering.Row, English));
     }
 
@@ -181,14 +183,14 @@ public sealed class FormatTests
     [InlineData(2027, 12, 1, 2, 29, "2028-02-29")]
     public void YearsLeftOutAreTheNearest(int year, int month, int day, int readMonth, int readDay, string expected)
     {
-        Assert.Equal(DateOnly.Parse(expected, CultureInfo.InvariantCulture), TextFormats.NearestYear(readMonth, readDay, new DateOnly(year, month, day)));
+        Assert.Equal(DateOnly.Parse(expected, CultureInfo.InvariantCulture), TextReading.NearestYear(readMonth, readDay, new DateOnly(year, month, day)));
     }
 
     [Fact]
     public void DaysThatNoNearYearHasAreNotRead()
     {
-        Assert.Null(TextFormats.NearestYear(2, 29, new DateOnly(2026, 3, 1)));
-        Assert.Null(TextFormats.NearestYear(13, 1, new DateOnly(2026, 3, 1)));
+        Assert.Null(TextReading.NearestYear(2, 29, new DateOnly(2026, 3, 1)));
+        Assert.Null(TextReading.NearestYear(13, 1, new DateOnly(2026, 3, 1)));
     }
 
     private static Gantt Sample() =>

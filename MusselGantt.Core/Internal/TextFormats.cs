@@ -23,7 +23,7 @@ internal static class TextFormats
     public static GanttReason? ReadDuration(string text, GanttLanguage language, out int days)
     {
         days = 0;
-        var value = text.Trim();
+        var value = TextReading.Normalize(text, language);
         var digits = CountDigits(value, 0);
         var unit = value[digits..];
         if ((digits == 0) || ((unit.Length > 0) && !String.Equals(unit, WorkingDay, StringComparison.OrdinalIgnoreCase) && !String.Equals(unit, language.WorkingDayUnit, StringComparison.OrdinalIgnoreCase)))
@@ -157,7 +157,7 @@ internal static class TextFormats
     {
         var builder = ImmutableArray.CreateBuilder<GanttDependency>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in Split(text, language.ListSeparators))
+        foreach (var item in Split(TextReading.Normalize(text, language), language.ListSeparators))
         {
             if (!TryReadItem(item, numbering, language, out var number, out var type, out var lag))
             {
@@ -211,32 +211,10 @@ internal static class TextFormats
 
     public static IEnumerable<string> SplitList(string text, GanttLanguage language) => Split(text, language.ListSeparators);
 
-    public static string FoldWidth(string text)
-    {
-        if (!text.AsSpan().ContainsAnyInRange('\u3000', '\uFF5E'))
-        {
-            return text;
-        }
-
-        return String.Create(text.Length, text, static (span, source) =>
-        {
-            for (var i = 0; i < source.Length; i++)
-            {
-                var c = source[i];
-                span[i] = c switch
-                {
-                    '\u3000' => ' ',
-                    >= '\uFF01' and <= '\uFF5E' => (char)(c - 0xFEE0),
-                    _ => c
-                };
-            }
-        });
-    }
-
-    public static GanttReason? ReadProgress(string text, out int progress)
+    public static GanttReason? ReadProgress(string text, GanttLanguage language, out int progress)
     {
         progress = 0;
-        var value = FoldWidth(text).Trim();
+        var value = TextReading.Normalize(text, language);
         var number = (value.Length > 0) && (value[^1] == '%') ? value[..^1].TrimEnd() : value;
         if ((number.Length == 0) || !Int32.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out progress))
         {
@@ -248,24 +226,18 @@ internal static class TextFormats
 
     public static GanttReason? ReadDate(string text, GanttLanguage language, DateOnly reference, out DateOnly date)
     {
-        var value = StripDayName(FoldWidth(text).Trim(), language.Culture);
-        if (!DateOnly.TryParse(value, language.Culture, DateTimeStyles.AllowWhiteSpaces, out date))
-        {
-            return Reason(GanttReasonKind.Unreadable, text.Trim());
-        }
-
-        if ((CountNumbers(value) == 2) && (NearestYear(date.Month, date.Day, reference) is { } nearest))
-        {
-            date = nearest;
-        }
-
-        return null;
+        var value = TextReading.NormalizeDate(text, language);
+        return TextReading.TryReadDate(value, language, reference, out date) || TextReading.TryReadDate(StripDayName(value, language.Culture), language, reference, out date)
+            ? null
+            : Reason(GanttReasonKind.Unreadable, text.Trim());
     }
+
+    public static string EditDate(DateOnly date, GanttLanguage language) => date.ToString(language.EditDateFormat, language.Culture);
 
     public static GanttReason? ReadLag(string text, GanttLanguage language, out GanttLag lag)
     {
         lag = default;
-        var value = text.Trim();
+        var value = TextReading.Normalize(text, language);
         if (value.Length == 0)
         {
             return null;
@@ -293,26 +265,6 @@ internal static class TextFormats
 
         lag = new GanttLag(value[0] == '-' ? -amount : amount, known);
         return null;
-    }
-
-    public static DateOnly? NearestYear(int month, int day, DateOnly reference)
-    {
-        DateOnly? best = null;
-        for (var year = reference.Year - 1; year <= reference.Year + 1; year++)
-        {
-            if ((year < 1) || (year > 9999) || (month < 1) || (month > 12) || (day < 1) || (day > DateTime.DaysInMonth(year, month)))
-            {
-                continue;
-            }
-
-            var candidate = new DateOnly(year, month, day);
-            if ((best is not { } chosen) || (Math.Abs(candidate.DayNumber - reference.DayNumber) < Math.Abs(chosen.DayNumber - reference.DayNumber)))
-            {
-                best = candidate;
-            }
-        }
-
-        return best;
     }
 
     public static string Number(GanttSnapshot snapshot, string id, GanttNumbering numbering) =>
@@ -387,20 +339,6 @@ internal static class TextFormats
         }
 
         return value;
-    }
-
-    private static int CountNumbers(string text)
-    {
-        var count = 0;
-        for (var i = 0; i < text.Length; i++)
-        {
-            if (Char.IsAsciiDigit(text[i]) && ((i == 0) || !Char.IsAsciiDigit(text[i - 1])))
-            {
-                count++;
-            }
-        }
-
-        return count;
     }
 
     private static int CountDigits(string text, int start)

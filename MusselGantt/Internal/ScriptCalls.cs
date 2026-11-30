@@ -112,6 +112,8 @@ internal sealed record ScriptTexts
 {
     public required string DatePattern { get; init; }
 
+    public required string EditDatePattern { get; init; }
+
     public required string DateSeparator { get; init; }
 
     public required string EraName { get; init; }

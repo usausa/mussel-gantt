@@ -197,4 +197,14 @@ public sealed record GanttTexts
     public string? ListSeparator { get; init; }
 
     public IReadOnlyList<string>? ListSeparators { get; init; }
+
+    public IReadOnlyList<string>? DateForms { get; init; }
+
+    public IReadOnlyList<GanttEra>? Eras { get; init; }
+
+    public string? EraFirstYear { get; init; }
+
+    public GanttCharacterMap? Readings { get; init; }
+
+    public GanttCharacterMap? DateReadings { get; init; }
 }

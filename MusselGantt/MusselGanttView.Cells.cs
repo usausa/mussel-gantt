@@ -372,7 +372,7 @@ public sealed partial class MusselGanttView
                     return null;
                 }
 
-                var reason = TextFormats.ReadProgress(text, out var progress);
+                var reason = TextFormats.ReadProgress(text, language, out var progress);
                 if (reason is null)
                 {
                     editor.SetProgress(task.Id, progress);
@@ -388,7 +388,7 @@ public sealed partial class MusselGanttView
                     return null;
                 }
 
-                var reason = TextFormats.ReadDuration(TextFormats.FoldWidth(text), language, out var days);
+                var reason = TextFormats.ReadDuration(text, language, out var days);
                 if (reason is null)
                 {
                     editor.SetDuration(task.Id, days);
@@ -434,7 +434,7 @@ public sealed partial class MusselGanttView
 
             case GanttColumnKind.Predecessors:
             {
-                var (dependencies, reason) = TextFormats.ReadPredecessors(current, task.Id, TextFormats.FoldWidth(text), Numbering, language);
+                var (dependencies, reason) = TextFormats.ReadPredecessors(current, task.Id, text, Numbering, language);
                 if (reason is null)
                 {
                     editor.SetPredecessors(task.Id, dependencies);
@@ -450,7 +450,7 @@ public sealed partial class MusselGanttView
 
     private GanttTaskMode? ReadMode(string text)
     {
-        var value = TextFormats.FoldWidth(text).Trim();
+        var value = TextReading.ToHalfwidth(text).Trim();
         var options = Gantt.EffectiveOptions;
         foreach (var mode in Enum.GetValues<GanttTaskMode>())
         {
@@ -470,10 +470,10 @@ public sealed partial class MusselGanttView
         var ids = new List<string>();
         foreach (var name in TextFormats.SplitList(text, language))
         {
-            var key = TextFormats.FoldWidth(name).ToUpperInvariant();
+            var key = TextReading.ToHalfwidth(name).ToUpperInvariant();
             if (!names.TryGetValue(key, out var id))
             {
-                id = current.Resources.FirstOrDefault(x => String.Equals(TextFormats.FoldWidth(x.Name).ToUpperInvariant(), key, StringComparison.Ordinal))?.Id;
+                id = current.Resources.FirstOrDefault(x => String.Equals(TextReading.ToHalfwidth(x.Name).ToUpperInvariant(), key, StringComparison.Ordinal))?.Id;
                 if (id is null)
                 {
                     id = GanttIds.Create();

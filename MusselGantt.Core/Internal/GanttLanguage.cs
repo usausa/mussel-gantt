@@ -19,4 +19,14 @@ internal sealed record GanttLanguage(string WorkingDayUnit, string CalendarDayUn
     public string QuarterFormat { get; init; } = "{3}";
 
     public string WeekFormat { get; init; } = "{4}";
+
+    public DateRules Dates { get; init; } = DateRules.None;
+
+    public DateOrder DateOrder { get; init; }
+
+    public string EditDateFormat { get; init; } = "yyyy'/'MM'/'dd";
+
+    public GanttCharacterMap? Readings { get; init; }
+
+    public GanttCharacterMap? DateReadings { get; init; }
 }

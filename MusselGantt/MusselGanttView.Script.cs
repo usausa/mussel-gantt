@@ -239,6 +239,7 @@ public sealed partial class MusselGanttView
         return new ScriptTexts
         {
             DatePattern = format.ShortDatePattern,
+            EditDatePattern = language.EditDateFormat,
             DateSeparator = format.DateSeparator,
             EraName = format.GetEraName(1),
             DayNames = format.AbbreviatedDayNames,

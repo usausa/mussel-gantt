@@ -154,7 +154,7 @@ public sealed partial class MusselGanttView
         };
     }
 
-    internal string EditDate(DateOnly date) => date.ToString("d", language.Culture);
+    internal string EditDate(DateOnly date) => TextFormats.EditDate(date, language);
 
     private TableRowData CreateTotalRow()
     {

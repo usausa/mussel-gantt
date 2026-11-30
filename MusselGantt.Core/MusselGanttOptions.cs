@@ -46,7 +46,15 @@ public sealed class MusselGanttOptions
             YearMonthFormat = Find(culture, static x => x.YearMonthFormat) ?? "{0}",
             MonthFormat = Find(culture, static x => x.MonthFormat) ?? "{1}",
             QuarterFormat = Find(culture, static x => x.QuarterFormat) ?? "{3}",
-            WeekFormat = Find(culture, static x => x.WeekFormat) ?? "{4}"
+            WeekFormat = Find(culture, static x => x.WeekFormat) ?? "{4}",
+            Dates = new DateRules(
+                Find(culture, static x => x.Eras is { Count: > 0 } eras ? eras : null) ?? [],
+                Find(culture, static x => x.EraFirstYear),
+                Find(culture, static x => x.DateForms is { Count: > 0 } forms ? forms : null) ?? []),
+            DateOrder = DateTexts.OrderOf(gregorian),
+            EditDateFormat = DateTexts.EditFormat(gregorian),
+            Readings = Find(culture, static x => x.Readings),
+            DateReadings = Find(culture, static x => x.DateReadings)
         };
     }
 

@@ -14,8 +14,4 @@
     <PackageTags>gantt schedule project model calendar</PackageTags>
   </PropertyGroup>
 
-  <ItemGroup>
-    <PackageReference Include="MusselSheet.Core" Version="2.0.0" />
-  </ItemGroup>
-
 </Project>

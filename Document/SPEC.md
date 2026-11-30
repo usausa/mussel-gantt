@@ -48,7 +48,7 @@ Esc or a lost pointer capture during a drag returns to idle without changing the
 
 | Package | Contents | References |
 |---|---|---|
-| `MusselGantt.Core` | The Gantt model, scheduling (pushes, parent roll-ups, working days, cycle detection), the duration and predecessor formats, undo, JSON reading and writing, languages. No UI | .NET standard libraries and `MusselSheet.Core` (the rules for reading dates and numbers) |
+| `MusselGantt.Core` | The Gantt model, scheduling (pushes, parent roll-ups, working days, cycle detection), the duration and predecessor formats, undo, JSON reading and writing, languages. No UI | .NET standard libraries only (dates and numbers are read by the same rules as MusselSheet, kept in the core) |
 | `MusselGantt` | The view component, the command registry, JS and CSS | `MusselGantt.Core` (the same version), `Microsoft.AspNetCore.Components.Web` |
 
 With `MusselGantt.Core` alone, a server, a worker or a command-line tool can create, compute and save schedules. Both packages use the namespace `MusselGantt`.
@@ -374,14 +374,14 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 - The number column, and the duration, start, finish and progress of groups, are input-disabled (they can still be selected and copied)
 - The text of durations, dates, predecessors and progress is read after full-width ASCII becomes half-width, as in MusselSheet
 - Input into a cell of the empty last row adds a new task, then writes the value (Table)
-- The edit text (the text when editing starts, and the copied text) is the short form without the day of the week for dates, the number without `%` for progress, and the name for automatic or manual (the cell of the table shows only the manual mark). The others are the same as shown
+- The edit text (the text when editing starts, and the copied text) is the short form without the day of the week for dates (with a four-digit year; when the short date of the culture has more than digits, `/`, `.` and `-`, the fields in the order of the culture with `/`, as in MusselSheet), the number without `%` for progress, and the name for automatic or manual (the cell of the table shows only the manual mark). The others are the same as shown
 - The calendar shows the non-working days and the names and colors of dates
 - Starting edit with F2 or a double-click shows no calendar that follows the typed date. The calendar opens with ▼ and Alt+Down (instead of the calendar in edit of MusselSheet)
 - Delete with cells selected clears the values of the columns that can be empty (name, predecessors, resources, notes), and does nothing in the other columns. Delete with rows selected deletes the tasks (Selection, commands and keys)
 
 ### Date format
 
-- Dates are read as in MusselSheet (`2026/11/5`, `11/5`, `1105`, `2026年11月5日` and so on)
+- Dates are read by the same rules as MusselSheet (`2026/11/5`, `11/5`, `1105`, `2026年11月5日`, `令和8年11月5日`, `R8.11.5` and so on). Forms without a day, such as `11月`, are not read
 - A day of the week before or after the date (in the shown form, such as `(木)` or `Thu`) is removed before reading
 - A date without a year takes the year that puts it nearest the current date of the cell (nearest today in the empty row)
 - Ctrl+; enters today. The view gets today from its `TimeProvider`
@@ -1077,7 +1077,7 @@ The code of the core, the component and JS knows no language. A language is data
 | List separators | Showing and reading the lists of predecessors and resources | `,` for showing; `,`, `、` and `;` for reading |
 | Date format with the day of the week | The start and finish in the table | The form `2026/11/28(土)` (the short date of the culture followed by the day of the week) |
 | Header formats | Year, month, week, day, quarter | The forms `2026年`, `11月`, `48週 11/23`, `28` and `第1四半期` |
-| Reading dates | The date cells of the table | The language data of MusselSheet (the date forms it reads, eras, reading corrections) |
+| Reading dates | The date cells of the table | The date forms, eras, the text of an era's first year and the character readings (`DateForms`, `Eras`, `EraFirstYear`, `Readings`, `DateReadings`, in the same shape as the language data of MusselSheet). The same as Japanese of MusselSheet (7 forms, Meiji to Reiwa, `元`, `ー` read as `-` and `・` as `/`) |
 
 - In English, a date with the day of the week puts the abbreviated day first (the form `Sat 11/28/2026`, with the short date of the culture)
 - The month and day format (in the header and labels) is made from the short date format of the culture without the year

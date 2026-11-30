@@ -282,12 +282,15 @@ function pad(value, length) {
 }
 
 export function formatDate(day, texts) {
-    return fill(texts.dateWithDay ?? '{0}', formatEditDate(day, texts), texts.dayNames?.[weekday(day)] ?? '');
+    return fill(texts.dateWithDay ?? '{0}', formatPattern(day, texts.datePattern ?? 'yyyy/MM/dd', texts), texts.dayNames?.[weekday(day)] ?? '');
 }
 
 export function formatEditDate(day, texts) {
+    return formatPattern(day, texts.editDatePattern ?? 'yyyy/MM/dd', texts);
+}
+
+function formatPattern(day, pattern, texts) {
     const parts = dateParts(day);
-    const pattern = texts.datePattern ?? 'yyyy/MM/dd';
     return pattern.replace(/'[^']*'|"[^"]*"|\\.|\/|y+|M+|d+|g+/g, token => {
         switch (token[0]) {
             case "'":

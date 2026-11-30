@@ -2,8 +2,16 @@ namespace MusselGantt.Internal;
 
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
-internal static class DateTexts
+internal enum DateOrder
+{
+    YearMonthDay,
+    MonthDayYear,
+    DayMonthYear
+}
+
+internal static partial class DateTexts
 {
     public static CultureInfo Gregorian(CultureInfo culture)
     {
@@ -72,6 +80,34 @@ internal static class DateTexts
         return name.Length == 0 ? string.Empty : StringInfo.GetNextTextElement(name);
     }
 
+    public static DateOrder OrderOf(CultureInfo culture)
+    {
+        var pattern = culture.DateTimeFormat.ShortDatePattern;
+        var (y, m, d) = (pattern.IndexOf('y', StringComparison.Ordinal), pattern.IndexOf('M', StringComparison.Ordinal), pattern.IndexOf('d', StringComparison.Ordinal));
+        if ((y >= 0) && ((m < 0) || (y < m)) && ((d < 0) || (y < d)))
+        {
+            return DateOrder.YearMonthDay;
+        }
+
+        return (d >= 0) && (m >= 0) && (d < m) ? DateOrder.DayMonthYear : DateOrder.MonthDayYear;
+    }
+
+    public static string EditFormat(CultureInfo culture)
+    {
+        var pattern = culture.DateTimeFormat.ShortDatePattern;
+        if (NumericDatePattern().IsMatch(pattern))
+        {
+            return YearDigits().Replace(pattern, "yyyy").Replace("/", "'/'", StringComparison.Ordinal);
+        }
+
+        return OrderOf(culture) switch
+        {
+            DateOrder.DayMonthYear => "dd'/'MM'/'yyyy",
+            DateOrder.MonthDayYear => "MM'/'dd'/'yyyy",
+            _ => "yyyy'/'MM'/'dd"
+        };
+    }
+
     private static List<Token> Tokenize(string pattern)
     {
         var tokens = new List<Token>();
@@ -112,6 +148,12 @@ internal static class DateTexts
 
         return tokens;
     }
+
+    [GeneratedRegex("^(?=[^y]*y)(?=[^M]*M)(?=[^d]*d)[yMd/.-]+$")]
+    private static partial Regex NumericDatePattern();
+
+    [GeneratedRegex("y+")]
+    private static partial Regex YearDigits();
 
     private enum TokenKind
     {

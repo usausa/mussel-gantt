@@ -144,6 +144,7 @@ public sealed class ScheduleParityTests
                 writer.WriteString("culture", name);
                 writer.WriteStartObject("texts");
                 writer.WriteString("datePattern", format.ShortDatePattern);
+                writer.WriteString("editDatePattern", language.EditDateFormat);
                 writer.WriteString("dateSeparator", format.DateSeparator);
                 WriteList(writer, "dayNames", format.AbbreviatedDayNames);
                 WriteList(writer, "monthNames", format.MonthNames.Take(12));
@@ -157,6 +158,16 @@ public sealed class ScheduleParityTests
                     writer.WriteStartArray();
                     writer.WriteNumberValue(date.DayNumber);
                     writer.WriteStringValue(TextFormats.DateWithDay(date, language));
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("edits");
+                foreach (var date in Samples)
+                {
+                    writer.WriteStartArray();
+                    writer.WriteNumberValue(date.DayNumber);
+                    writer.WriteStringValue(TextFormats.EditDate(date, language));
                     writer.WriteEndArray();
                 }
 
