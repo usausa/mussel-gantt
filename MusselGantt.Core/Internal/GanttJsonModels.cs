@@ -32,6 +32,8 @@ internal sealed record GanttJsonTask
 
     public string? Finish { get; init; }
 
+    public string? Deadline { get; init; }
+
     public double? Progress { get; init; }
 
     public string? Mode { get; init; }

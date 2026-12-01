@@ -37,7 +37,8 @@ public sealed record GanttTexts
             [GanttIssueKind.InvalidAssignment] = "The resource '{1}' of the task '{0}' does not exist or is assigned twice.",
             [GanttIssueKind.InvalidCalendar] = "The calendar had no working day of the week or repeated a date.",
             [GanttIssueKind.InvalidColor] = "The color '{0}' cannot be used, so it was left out.",
-            [GanttIssueKind.UnreadableData] = "The data of the task '{0}' cannot be read as the data type."
+            [GanttIssueKind.UnreadableData] = "The data of the task '{0}' cannot be read as the data type.",
+            [GanttIssueKind.InvalidDeadline] = "The deadline of the task '{0}' cannot be read, so it was left out."
         },
         Columns = new Dictionary<GanttColumnKind, string>
         {
@@ -51,7 +52,12 @@ public sealed record GanttTexts
             [GanttColumnKind.Progress] = "% Complete",
             [GanttColumnKind.Mode] = "Task Mode",
             [GanttColumnKind.Notes] = "Notes",
-            [GanttColumnKind.Slack] = "Total Slack"
+            [GanttColumnKind.Slack] = "Total Slack",
+            [GanttColumnKind.BaselineStart] = "Baseline Start",
+            [GanttColumnKind.BaselineFinish] = "Baseline Finish",
+            [GanttColumnKind.StartVariance] = "Start Variance",
+            [GanttColumnKind.FinishVariance] = "Finish Variance",
+            [GanttColumnKind.Deadline] = "Deadline"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
@@ -105,7 +111,9 @@ public sealed record GanttTexts
             ["HideColumn"] = "Hide Column",
             ["ShowColumn"] = "Show Column",
             ["TaskPath"] = "Task Path",
-            ["CriticalPath"] = "Critical Path"
+            ["CriticalPath"] = "Critical Path",
+            ["Baseline"] = "Baseline",
+            ["SaveBaseline"] = "Save Baseline"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
@@ -123,6 +131,8 @@ public sealed record GanttTexts
         TodayText = "Today",
         PushedTasksFormat = "{0} task(s) moved.",
         LateFormat = "{0} ({1})",
+        BaselineFormat = "Baseline: {0} – {1} (finish {2})",
+        MissedDeadlineFormat = "{0} (missed by {1})",
         CellInputLabel = "Cell input",
         UnreadCellsFormat = "{0} cell(s) could not be read.",
         DependencyTitle = "Task Dependency",
@@ -169,6 +179,10 @@ public sealed record GanttTexts
     public string? PushedTasksFormat { get; init; }
 
     public string? LateFormat { get; init; }
+
+    public string? BaselineFormat { get; init; }
+
+    public string? MissedDeadlineFormat { get; init; }
 
     public string? CellInputLabel { get; init; }
 

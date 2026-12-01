@@ -129,6 +129,9 @@ public sealed partial class MusselGanttView
     {
         var group = snapshot.SizeAt(row) > 1;
         var violations = group ? [] : snapshot.GetTaskViolations(task.Id);
+        var compared = viewColumns.HasBaseline ? ComparisonOf() : null;
+        var baseline = compared?.GetBaseline(task.Id);
+        var variance = compared?.GetVariance(task.Id);
         return new TableRowData(RowKind.Task, task, TextFormats.Number(snapshot, task.Id, Numbering), snapshot.LevelAt(row), group, task.Name)
         {
             Duration = DurationText(snapshot.DurationAt(row)),
@@ -141,6 +144,14 @@ public sealed partial class MusselGanttView
             Notes = FirstLine(task.Notes),
             NotesText = task.Notes ?? string.Empty,
             Slack = SlackText(task.Id),
+            BaselineStart = baseline is null ? string.Empty : DateText(baseline.Start),
+            BaselineFinish = baseline is null ? string.Empty : DateText(baseline.Finish),
+            StartVariance = variance is { } start ? TextFormats.Variance(start.Start, language) : string.Empty,
+            FinishVariance = variance is { } finish ? TextFormats.Variance(finish.Finish, language) : string.Empty,
+            Deadline = task.Deadline is { } deadline ? DateText(deadline) : string.Empty,
+            DeadlineEdit = task.Deadline is { } edit ? EditDate(edit) : string.Empty,
+            DeadlineDay = (task.Deadline ?? task.Finish).DayNumber,
+            DeadlineIssue = MissedText(task),
             ModeText = Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
             StartEdit = EditDate(task.Start),
             FinishEdit = EditDate(task.Finish),

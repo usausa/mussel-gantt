@@ -14,7 +14,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ReadOnly` | `bool` | `false` | Takes no editing operations and shows no empty row. Selection, copy, scrolling, zooming and export still work |
 | `CommitMode` | `GanttCommitMode` | `Optimistic` | `Optimistic` shows the result without waiting for C#; `Wait` shows it as pending until the answer |
 | `ValidationMode` | `GanttValidationMode` | `Stay` | A refused cell with `Wait`: `Stay` keeps the editor open with the reason, `Revert` goes back to the old value and moves. With `Optimistic` both go back to the old value |
-| `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates`, `Progress`, `Dependencies` and `Other` (name, resources, mode and notes), or `All` and `None`. `null` allows everything |
+| `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates`, `Progress`, `Dependencies` and `Other` (name, resources, mode, notes and deadline), or `All` and `None`. `null` allows everything |
 | `Layout` | `GanttLayout` | `Both` | `Both`, `Table` or `Timeline` |
 | `Columns` | `IReadOnlyList<GanttColumn>?` | `null` | The table columns in order; `null` uses `GanttColumn.Defaults` |
 | `FrozenColumns` | `int` | `1` | How many columns from the start stay while the table scrolls sideways, hidden ones included |
@@ -42,6 +42,8 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ShowCriticalPath` | `bool` | `false` | The critical path: a line under critical bars, critical dependency lines, slack lines behind bars, and the slack in tooltips |
 | `CriticalSlackLimit` | `int` | `0` | Tasks with a total slack up to this many working days are critical |
 | `MultipleCriticalPaths` | `bool` | `false` | Late dates count from the end of each chain instead of the project finish |
+| `Baseline` | `GanttSnapshot?` | `null` | A kept snapshot to compare with: thin bars of its dates over the bars, a line in tooltips, and the baseline and variance columns |
+| `ShowBaseline` | `bool` | `true` | Shows the baseline that is passed |
 | `TooltipText` | `Func<GanttTask, string?>?` | `null` | Replaces the tooltip of a bar; `null` from the function keeps the built-in text |
 | `TaskClass` | `Func<GanttTask, string?>?` | `null` | CSS class names, separated by spaces, for the bar and the table row of a task. The view adds state classes too (Theme) |
 | `ColorMode` | `GanttColorMode` | `Group` | `Group`, `Task` or `Resource` |
@@ -62,6 +64,8 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ScrollPositionChanged` | `GanttScrollPosition` | The date at the left or the top changed |
 | `ShowTaskPathChanged` | `bool` | The `TaskPath` command turned the task path on or off |
 | `ShowCriticalPathChanged` | `bool` | The `CriticalPath` command turned the critical path on or off |
+| `ShowBaselineChanged` | `bool` | The `Baseline` command showed or hid the baseline |
+| `BaselineSaved` | `GanttSnapshot` | The `SaveBaseline` command handed over the current snapshot to keep as a baseline |
 | `ElementClicked`, `ElementDoubleClicked` | `GanttElementPointerEventArgs` | `Kind` (`GanttElementKind`: `Bar`, `Dependency`, `Row` or `Background`), `TaskId`, `Dependency`, `Date`, `ShiftKey`, `CtrlKey`, `AltKey` and `MetaKey` |
 | `MenuItemClicked` | `GanttMenuItemClickedEventArgs` | `Name` and `Selection`, for the items of `GanttMenuOptions.Items` |
 | `TaskChanging`, `TaskChanged` | `GanttTaskChangingEventArgs`, `GanttTaskChangedEventArgs` | `Operation` and `TaskIds`, for dragging bars and the keys that move them |
@@ -105,10 +109,13 @@ The arguments of the before events (`…ing`) have `Changes`, the change about t
 | `Mode` | 56 | No |
 | `Notes` | 160 | No |
 | `Slack` | 64 | No |
+| `BaselineStart`, `BaselineFinish` | 120 | No |
+| `StartVariance`, `FinishVariance` | 80 | No |
+| `Deadline` | 120 | No |
 
 ### Menus
 
-`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
+`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
 
 ## ⌨️ Commands
 
@@ -148,6 +155,8 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `Reschedule` | none | Pushes every task that can move |
 | `TaskPath` | none | Turns the task path on and off. Checked while it is on, and in the task menu |
 | `CriticalPath` | none | Turns the critical path on and off. Checked while it is on, and in the task menu |
+| `Baseline` | none | Shows and hides the baseline. Enabled while a baseline is passed, checked while it is shown, and in the task menu while a baseline is passed |
+| `SaveBaseline` | none | Raises `BaselineSaved` with the current snapshot. Disabled in a read-only view |
 | `EditDependency`, `HideColumn`, `ShowColumn` | none | Menu only. `EditDependency` opens the dependency dialog; the column commands take a column ID |
 
 ## 🧱 Gantt
@@ -171,6 +180,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `Changed` | `GanttChangedEventArgs` after each change |
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `UndoLimit`, `ClearHistory()` | Undo; `UndoLimit` is 100 by default |
 | `Save(stream)`, `SaveAsync(stream)`, `ToJson()` | Writes the current snapshot as JSON |
+| `ToJson(snapshot)` | Writes a kept snapshot as JSON, with the `DataType` of this gantt |
 | `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. Throws `GanttException` when the text is not a gantt, or its version is missing, less than 1 or newer |
 | `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved` |
 
@@ -187,7 +197,7 @@ A write that breaks the model (a duplicate ID, a missing parent or end, a cycle,
 | `AddedTasks`, `DeletedTasks`, `UpdatedTasks` | Task IDs; empty with `IsReset` |
 | `AddedDependencies`, `DeletedDependencies`, `UpdatedDependencies` | `GanttDependencyKey` values |
 | `AddedResources`, `DeletedResources`, `UpdatedResources` | Resource IDs |
-| `GetTaskChanges(id)`, `GetDependencyChanges(key)`, `GetResourceChanges(id)` | `GanttChangeParts` flags of an updated item: `Name`, `Dates`, `Progress`, `Mode`, `Kind`, `Parent`, `Order`, `Notes`, `Color`, `Assignments`, `Data`, `Type` and `Lag` |
+| `GetTaskChanges(id)`, `GetDependencyChanges(key)`, `GetResourceChanges(id)` | `GanttChangeParts` flags of an updated item: `Name`, `Dates`, `Progress`, `Mode`, `Kind`, `Parent`, `Order`, `Notes`, `Color`, `Assignments`, `Data`, `Deadline`, `Type` and `Lag` |
 | `CalendarChanged`, `StatusDateChanged` | Whether they changed |
 | `IsReset` | Everything changed (loading) |
 
@@ -210,6 +220,8 @@ An immutable state of the gantt, readable from any thread.
 | `GetScheduleStatus(taskId, asOf)`, `GetScheduleStatus(asOf)`, `GetLateTasks(asOf)` | Progress at the end of the date `asOf` as `GanttScheduleStatus`, for a task or a group and for the whole schedule, and the late tasks in table order |
 | `GetTaskPath(taskId)` | `GanttTaskPath`: `Predecessors`, `DrivingPredecessors`, `Successors` and `DrivenSuccessors` in table order, `Dependencies` of the path and `DrivingDependencies`, the ones without slack. Empty for an unknown ID |
 | `GetCriticalPath(slackLimit, multipleCriticalPaths)` | `GanttCriticalPath`: `Tasks`, the critical tasks and groups in table order, `Dependencies`, the critical ones, `GetSlack(taskId)`, the total slack in working days (`null` for completed tasks and unknown IDs, the smallest slack of the descendants for groups), and `GetLateFinish(taskId)` (`null` for groups) |
+| `GetMissedDeadlines()` | The tasks whose finish is after their deadline, in table order |
+| `CompareWith(baseline)` | `GanttBaselineComparison`: `GetBaseline(taskId)`, the task as it is in `baseline` (a group with the dates from its children there), and `GetVariance(taskId)`, a `GanttVariance` (`Start`, `Finish` and `Duration`) in working days, later being positive. The start and the finish count by the current calendar, and the duration is the difference of the durations in the two snapshots. `null` for a task missing from either |
 | `FindResource(id)`, `GetAssignedResources(taskId)`, `GetAssignedTasks(resourceId)` | Resources |
 | `GetColors(mode, autoLevel, paletteSize)`, `GetResourceColors(paletteSize)` | `GanttTaskColor` (`Kind` (`GanttColorKind`: `Color`, `Palette`, `TaskDefault` or `GroupDefault`), `Color` and `Index`) for each task or resource |
 | `IsWorkingDay(date)`, `GetDay(date)`, `AddWorkingDays(date, days)`, `CountWorkingDays(from, to)`, `GetNextWorkingDay(date)`, `GetPreviousWorkingDay(date)` | The calendar |
@@ -224,6 +236,7 @@ All are records, changed with `with`.
 | `Name` | `string` | Empty by default |
 | `Kind` | `GanttTaskKind` | `Task` or `Milestone` |
 | `Start`, `Finish` | `DateOnly` | Required; a group takes them from its descendants |
+| `Deadline` | `DateOnly?` | The date to finish by. It moves nothing, and a group has its own |
 | `Progress` | `int` | 0 to 100 |
 | `Mode` | `GanttTaskMode` | `Auto` (pushed) or `Manual` |
 | `ParentId` | `string?` | `null` for the top level |
@@ -242,7 +255,7 @@ All are records, changed with `with`.
 
 ## 🔎 Issues, reasons and violations
 
-`GanttIssue` comes from loading: `Severity` (`GanttIssueSeverity`: `Error` or `Warning`), `Kind` (`GanttIssueKind`: `DuplicateId`, `InvalidParent`, `MilestoneWithChildren`, `MissingDates`, `InvalidFinish`, `InvalidProgress`, `InvalidDependency`, `DuplicateDependency`, `GroupSuccessor`, `Cycle`, `LagOutOfRange`, `InvalidAssignment`, `InvalidCalendar`, `InvalidColor` or `UnreadableData`), `Message`, `TaskId`, `Dependency`, `ResourceId` and `Arguments`.  
+`GanttIssue` comes from loading: `Severity` (`GanttIssueSeverity`: `Error` or `Warning`), `Kind` (`GanttIssueKind`: `DuplicateId`, `InvalidParent`, `MilestoneWithChildren`, `MissingDates`, `InvalidFinish`, `InvalidProgress`, `InvalidDependency`, `DuplicateDependency`, `GroupSuccessor`, `Cycle`, `LagOutOfRange`, `InvalidAssignment`, `InvalidCalendar`, `InvalidColor`, `UnreadableData` or `InvalidDeadline`), `Message`, `TaskId`, `Dependency`, `ResourceId` and `Arguments`.  
 `GanttReason` comes with a refused commit and an export that is too large: `Kind` (`GanttReasonKind`: `Unreadable`, `OutOfRange`, `MissingTask`, `SelfOrFamily`, `Duplicate`, `Cycle`, `GroupSuccessor`, `FinishBeforeStart`, `Changed`, `Canceled`, `NotAllowed`, `TooLarge` or `App`), `Message` and `Arguments`. `App` carries the reason the app gave.  
 `GanttViolation` is a dependency that a task does not keep: `Dependency`, `TaskId`, `End` (`GanttTaskEnd`: `Start` or `Finish`) and `Required`, the date the dependency asks for.  
 `GanttScheduleStatus` is progress at the end of a date: `State` (`GanttScheduleState`: `OnSchedule`, `Late` or `Ahead`), `ExpectedProgress` (the working days from the start to the date over the duration, rounded down to a whole percent), `Days` (the working days between the progress point and the end of the date, which keep growing after the finish) and `Reason` (`GanttLateReason`: `Start`, `Progress` or `Finish`, only when late).
@@ -254,8 +267,8 @@ All are records, changed with `with`.
 | Item | Contents |
 |---|---|
 | `format` | `"mussel-gantt"` |
-| `version` | `1` |
-| `tasks` | `id`, `name`, `kind` (`"milestone"`), `start`, `finish`, `progress`, `mode` (`"manual"`), `parent`, `notes`, `color`, `resources` (IDs) and `data`, in table order. Groups have no dates or progress |
+| `version` | `2`. Version 1, written before 1.2.0, is read too |
+| `tasks` | `id`, `name`, `kind` (`"milestone"`), `start`, `finish`, `deadline`, `progress`, `mode` (`"manual"`), `parent`, `notes`, `color`, `resources` (IDs) and `data`, in table order. Groups have no dates or progress |
 | `dependencies` | `predecessor`, `successor`, `type` (`"SS"`, `"FF"` or `"SF"`; FS is not written), `lag` and `unit` (`"ed"` for calendar days) |
 | `resources` | `id`, `name` and `color` |
 | `calendar` | `nonWorkingDays` (English day names) and `days` (`date`, `kind` (`"nonWorking"` or `"working"`), `name` and `color`) |
@@ -270,7 +283,7 @@ Every row that the expansion shows is exported, without the empty row. Tooltips,
 | `GanttSvgExportOptions` | Default | Description |
 |---|---|---|
 | `IncludeTable` | `true` | The table beside the timeline, with the shown columns. Template columns are blank |
-| `Range` | `Tasks` | `GanttExportRange`: `Tasks` (from the day before the first task to the end of the bar labels) or `Visible` (the days on the screen) |
+| `Range` | `Tasks` | `GanttExportRange`: `Tasks` (from the day before the first task, baseline or deadline to the end of the bar labels, baselines and deadlines) or `Visible` (the days on the screen) |
 | `Background` | `Theme` | `GanttExportBackground`: `Theme` (the background color) or `Transparent` |
 | `EmbedFonts` | `false` | Embeds the fonts the page loaded with `@font-face` and the gantt uses |
 
@@ -291,6 +304,7 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `Reasons` | The text for each `GanttReasonKind`, filled with its arguments |
 | `Issues`, `Violations` | Format strings for each `GanttIssueKind`, and for each end of a violation |
 | `LateReasons`, `LateFormat` | The name of each `GanttLateReason`, and the format that adds the working days late to it (`{0} ({1})`) |
+| `BaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish {2})`: the dates and the finish variance), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
 | `Commands`, `Columns`, `DependencyTypes`, `Modes` | Display names by command name, by column kind, by dependency type and by mode |
 | `TotalRowName` | The name of the total row |
 | `WorkingDayUnit`, `CalendarDayUnit` | The units of durations and lags, written and read |
@@ -336,10 +350,11 @@ These are for the gantt only. Set them on `.mussel-gantt` or on a `class` given 
 | `--mussel-gantt-link`, `--mussel-gantt-link-width`, `--mussel-gantt-violation` | Dependency lines, and violations |
 | `--mussel-gantt-path-predecessor`, `--mussel-gantt-path-successor`, `--mussel-gantt-path-dim` | The lines of the task path toward and away from the task, and the opacity of what is off the path (0.3) |
 | `--mussel-gantt-critical-path` | The line under critical bars and the critical dependency lines. Slack lines mix it with the background |
+| `--mussel-gantt-baseline`, `--mussel-gantt-deadline` | Baseline bars (gray), and deadlines (green; the triangle of a missed one uses `--mussel-gantt-violation`) |
 | `--mussel-gantt-selection`, `--mussel-gantt-selection-mix` | The selection |
 | `--mussel-gantt-float-background`, `--mussel-gantt-float-shadow` | Popups, menus, the dialog and reasons |
 
-Classes from `TaskClass` and the state classes are on the bars and the table rows. Set on such a class, `--mussel-gantt-fill`, `--mussel-gantt-rest-mix`, `--mussel-gantt-frame-width`, `--mussel-gantt-frame-dash`, `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius` change one bar (milestones and one-day circles keep the height of the view), and `--mussel-gantt-text` and `--mussel-gantt-row-background` change one row with its bar label and its cells in exports.
+Classes from `TaskClass` and the state classes are on the bars, their baselines and the table rows. Set on such a class, `--mussel-gantt-baseline` changes the baseline of one task, and `--mussel-gantt-fill`, `--mussel-gantt-rest-mix`, `--mussel-gantt-frame-width`, `--mussel-gantt-frame-dash`, `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius` change one bar (milestones and one-day circles keep the height of the view), and `--mussel-gantt-text` and `--mussel-gantt-row-background` change one row with its bar label and its cells in exports.
 
 In forced colors (the high contrast of Windows), the view uses the system colors `Canvas`, `CanvasText`, `GrayText`, `Highlight` and `HighlightText` instead of these variables, colors set through classes included.
 
@@ -349,12 +364,13 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | `data-attached` | Set on the root when JS is attached. The content is hidden until then |
 | `mussel-gantt-colors` | Set by the app on a container, such as a legend, to get the color variables of the gantt outside the view |
 | `mussel-gantt-row`, with `mussel-gantt-group`, `mussel-gantt-total`, `mussel-gantt-new` and `mussel-gantt-selected` | Table rows: groups, the total row, the empty row and selected rows |
-| `mussel-gantt-cell`, with `mussel-gantt-active`, `mussel-gantt-range`, `mussel-gantt-issue` and `mussel-gantt-late` | Table cells: the active cell, the selected range, dates with violations and the progress of late tasks |
+| `mussel-gantt-cell`, with `mussel-gantt-active`, `mussel-gantt-range`, `mussel-gantt-issue` and `mussel-gantt-late` | Table cells: the active cell, the selected range, dates with violations and missed deadlines, and the progress of late tasks |
 | `mussel-gantt-task`, with `mussel-gantt-manual`, `mussel-gantt-bad` and `mussel-gantt-selected` | Bars: manual tasks, violations and selected bars |
 | `mussel-gantt-is-complete`, `mussel-gantt-is-in-progress`, `mussel-gantt-is-not-started`, `mussel-gantt-is-late`, `mussel-gantt-is-ahead`, `mussel-gantt-is-critical` | States on bars and table rows: the progress, late or ahead at the date of progress, and critical while the critical path is shown |
 | `mussel-gantt-link`, `mussel-gantt-link-bad` | Dependency lines, and lines with violations |
 | `mussel-gantt-path-predecessor`, `mussel-gantt-path-successor`, `mussel-gantt-path-slack`, `mussel-gantt-off-path` | Lines of the task path, its lines with slack, and the bars and lines off the path |
 | `mussel-gantt-critical-mark`, `mussel-gantt-link-critical`, `mussel-gantt-slack`, `mussel-gantt-slack-end` | The line under critical bars, critical dependency lines, and the slack line and its end |
+| `mussel-gantt-baseline` (with `data-id`), `mussel-gantt-deadline` with `mussel-gantt-missed` | The baseline of a task, and the deadline mark in a bar, missed or not |
 | `mussel-gantt-today`, `mussel-gantt-status` | The lines of today and the status date |
 | `mussel-gantt-marker-line`, `mussel-gantt-marker-flag`, `mussel-gantt-period`, `mussel-gantt-period-flag` | Date markers and their labels, and periods and their labels |
 | `mussel-gantt-late`, `mussel-gantt-diamond-late`, `mussel-gantt-late-mark`, `mussel-gantt-progress-line` | The stripes of late bars, circles and milestones, the "!" in progress cells, and the progress line |
@@ -373,4 +389,4 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 
 ## 🚧 Not supported yet
 
-Constraints, baselines, deadlines, scheduling from the finish, filtering and search, sorting and grouping rows, dragging rows to reorder them, the fill handle, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.
+Constraints, scheduling from the finish, filtering and search, sorting and grouping rows, dragging rows to reorder them, the fill handle, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.

@@ -58,7 +58,7 @@ public sealed class JsonTests
         var json = gantt.ToJson();
 
         Assert.Equal(
-            """{"format":"mussel-gantt","version":1,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02","finish":"2026-11-03","parent":"g"},{"id":"b","name":"b","start":"2026-11-04","finish":"2026-11-04"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
+            """{"format":"mussel-gantt","version":2,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02","finish":"2026-11-03","parent":"g"},{"id":"b","name":"b","start":"2026-11-04","finish":"2026-11-04"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
             json);
     }
 
@@ -81,7 +81,7 @@ public sealed class JsonTests
     [InlineData("""{"format":"other","version":1}""")]
     [InlineData("""{"format":"mussel-gantt"}""")]
     [InlineData("""{"format":"mussel-gantt","version":0}""")]
-    [InlineData("""{"format":"mussel-gantt","version":2}""")]
+    [InlineData("""{"format":"mussel-gantt","version":3}""")]
     public void DocumentsThatAreNotChartsThrowWithoutChange(string json)
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)));
@@ -292,10 +292,35 @@ public sealed class JsonTests
     }
 
     [Fact]
+    public void VersionOneIsReadAndSavedAsVersionTwo()
+    {
+        var gantt = new Gantt();
+
+        var issues = gantt.LoadJson("""{"format":"mussel-gantt","version":1,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02"}]}""");
+
+        Assert.Empty(issues);
+        Assert.StartsWith("""{"format":"mussel-gantt","version":2,""", gantt.ToJson(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnreadableDeadlinesAreLeftOut()
+    {
+        var issues = Load(
+            """{"format":"mussel-gantt","version":2,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02","deadline":"2026-11-06"},{"id":"b","start":"2026-11-02","finish":"2026-11-02","deadline":"11/6"}]}""",
+            out var gantt);
+
+        var issue = Assert.Single(issues);
+        Assert.Equal((GanttIssueSeverity.Warning, GanttIssueKind.InvalidDeadline, "b"), (issue.Severity, issue.Kind, issue.TaskId));
+        Assert.Equal(Nov(6), gantt.Find("a")!.Deadline);
+        Assert.Null(gantt.Find("b")!.Deadline);
+        Assert.Contains("\"finish\":\"2026-11-02\",\"deadline\":\"2026-11-06\"", gantt.ToJson(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void DataWithoutATypeStaysAsJson()
     {
         var gantt = new Gantt();
-        const string json = """{"format":"mussel-gantt","version":1,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
+        const string json = """{"format":"mussel-gantt","version":2,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
 
         gantt.LoadJson(json);
 
@@ -331,9 +356,9 @@ public sealed class JsonTests
         });
         gantt.Add(new GanttResource { Id = "r1", Name = "Ann", Color = "tomato" });
         gantt.Add(new GanttResource { Id = "r2", Name = "Ben" });
-        gantt.Add(Task("g", Nov(2), Nov(2)) with { Color = "#1a73e8", Notes = "Phase\nOne" });
+        gantt.Add(Task("g", Nov(2), Nov(2)) with { Color = "#1a73e8", Notes = "Phase\nOne", Deadline = Nov(12) });
         gantt.Add(Task("a", Nov(2), Nov(4), "g") with { Progress = 40, ResourceIds = ["r2", "r1"], Data = new TestPayload("X1", 3) });
-        gantt.Add(Task("b", Nov(5), Nov(9), "g") with { Mode = GanttTaskMode.Manual });
+        gantt.Add(Task("b", Nov(5), Nov(9), "g") with { Mode = GanttTaskMode.Manual, Deadline = Nov(6) });
         gantt.Add(Milestone("m", Nov(10)));
         gantt.Connect(Link("a", "b", GanttDependencyType.StartToStart, 2, GanttLagUnit.CalendarDays));
         gantt.Connect(Link("g", "m", lag: -1));

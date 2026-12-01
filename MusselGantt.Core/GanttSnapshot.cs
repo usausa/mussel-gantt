@@ -133,6 +133,10 @@ public sealed class GanttSnapshot
         return builder.ToImmutable();
     }
 
+    public ImmutableArray<GanttTask> GetMissedDeadlines() => [.. Tasks.Where(static x => (x.Deadline is { } deadline) && (x.Finish > deadline))];
+
+    public GanttBaselineComparison CompareWith(GanttSnapshot baseline) => new(this, baseline);
+
     public GanttResource? FindResource(string id) => Index.Resources.GetValueOrDefault(id);
 
     public ImmutableArray<GanttResource> GetAssignedResources(string taskId) =>

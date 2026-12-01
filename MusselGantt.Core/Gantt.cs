@@ -147,6 +147,8 @@ public sealed class Gantt
 
     public string ToJson() => GanttJsonFormat.ToJson(Snapshot, DataType);
 
+    public string ToJson(GanttSnapshot snapshot) => GanttJsonFormat.ToJson(snapshot, DataType);
+
     public ImmutableArray<GanttIssue> Load(Stream stream, GanttWriteOptions? options = null) => Reset(GanttJsonFormat.Parse(stream), options);
 
     public async Task<ImmutableArray<GanttIssue>> LoadAsync(Stream stream, GanttWriteOptions? options = null, CancellationToken cancellationToken = default) =>

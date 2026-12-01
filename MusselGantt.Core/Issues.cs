@@ -24,7 +24,8 @@ public enum GanttIssueKind
     InvalidAssignment,
     InvalidCalendar,
     InvalidColor,
-    UnreadableData
+    UnreadableData,
+    InvalidDeadline
 }
 
 public sealed record GanttIssue(GanttIssueSeverity Severity, GanttIssueKind Kind, string? Message)

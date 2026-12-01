@@ -17,7 +17,7 @@ internal static class CriticalPaths
         foreach (var row in Leaves(snapshot))
         {
             var task = snapshot.Tasks[row];
-            int? value = multiple ? null : Between(work, task.Finish, finish);
+            int? value = multiple ? null : work.Between(task.Finish, finish);
             for (var node = row; node >= 0; node = snapshot.ParentAt(node))
             {
                 var owner = snapshot.Tasks[node];
@@ -31,7 +31,7 @@ internal static class CriticalPaths
 
                     if (Latest(snapshot, work, dependency, slack, latest) is { } anchor)
                     {
-                        var limit = Between(work, starts ? task.Start : task.Finish, anchor);
+                        var limit = work.Between(starts ? task.Start : task.Finish, anchor);
                         value = value is { } current ? Math.Min(current, limit) : limit;
                     }
                 }
@@ -258,7 +258,4 @@ internal static class CriticalPaths
     }
 
     private static DateOnly Shift(WorkCalendar work, DateOnly date, int days) => days == 0 ? date : work.Add(date, days);
-
-    private static int Between(WorkCalendar work, DateOnly from, DateOnly to) =>
-        to >= from ? work.Count(from, to) - (work.IsWorking(from) ? 1 : 0) : -(work.Count(to, from) - (work.IsWorking(to) ? 1 : 0));
 }

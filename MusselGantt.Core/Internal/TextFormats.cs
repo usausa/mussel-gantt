@@ -43,6 +43,9 @@ internal static class TextFormats
         return null;
     }
 
+    public static string Variance(int days, GanttLanguage language) =>
+        (days > 0 ? "+" : string.Empty) + days.ToString(CultureInfo.InvariantCulture) + language.WorkingDayUnit;
+
     public static string Lag(GanttLag lag, GanttLanguage language) =>
         (lag.Value < 0 ? "-" : "+") +
         Math.Abs((long)lag.Value).ToString(CultureInfo.InvariantCulture) +

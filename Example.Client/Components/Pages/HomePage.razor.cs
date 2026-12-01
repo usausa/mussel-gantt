@@ -9,7 +9,16 @@ public sealed partial class HomePage
 
     private const string FailedText = "書き出せませんでした";
 
-    private readonly Gantt gantt = SampleSchedules.Basic(DateOnly.FromDateTime(DateTime.Today));
+    private readonly GanttSnapshot baseline;
+
+    private readonly Gantt gantt;
+
+    public HomePage()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        baseline = SampleSchedules.PlannedBaseline(today);
+        gantt = SampleSchedules.Planned(today, baseline);
+    }
 
     private MusselGanttView? view;
 

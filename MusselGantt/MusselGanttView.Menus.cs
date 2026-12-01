@@ -14,7 +14,7 @@ public sealed partial class MusselGanttView
         [GanttCommands.InsertTask, GanttCommands.Delete],
         [GanttCommands.Indent, GanttCommands.Outdent],
         [GanttCommands.Link, GanttCommands.Unlink],
-        [GanttCommands.TaskPath, GanttCommands.CriticalPath],
+        [GanttCommands.TaskPath, GanttCommands.CriticalPath, GanttCommands.Baseline],
         [GanttCommands.TaskInformation]
     ];
 
@@ -51,7 +51,7 @@ public sealed partial class MusselGanttView
         };
         foreach (var group in groups)
         {
-            AddGroup(entries, group.Where(x => !hidden.Contains(x)).Select(x => Entry(x, null, null)));
+            AddGroup(entries, group.Where(x => !hidden.Contains(x) && ((Baseline is not null) || !String.Equals(x, GanttCommands.Baseline, StringComparison.Ordinal))).Select(x => Entry(x, null, null)));
         }
 
         if (ShowsTable && (kind is "column" or "cell"))

@@ -1,11 +1,16 @@
 namespace MusselGantt.Internal;
 
+using System.Globalization;
+using System.Text;
+
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
 internal readonly record struct TableBlockRow(TableRowData Data, int Index, bool Expanded, object Key);
 
 internal readonly record struct BarBlockItem(BarRowData Data, int Index, object Key);
+
+internal readonly record struct BaselineItem(string Id, int Index, double Left, double Right, bool Mark, bool OverMark, bool Dimmed, string Classes);
 
 internal readonly record struct LinkItem(GanttDependency Dependency, LinkData Data);
 
@@ -117,6 +122,69 @@ internal sealed class GanttBarBlock : ComponentBase
             builder.AddComponentParameter(4, nameof(GanttBarRow.Hatch), Hatch);
             builder.AddComponentParameter(5, nameof(GanttBarRow.Dimmed), (Path is not null) && (bar.Data.Id.Length > 0) && !Path.Keeps(bar.Data.Id));
             builder.CloseComponent();
+        }
+    }
+}
+
+internal sealed class GanttBaselineBlock : ComponentBase
+{
+    private IReadOnlyList<BaselineItem>? renderedItems;
+
+    private int renderedHeight;
+
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<BaselineItem> Items { get; set; } = default!;
+
+    [Parameter]
+    public int RowHeight { get; set; }
+
+    protected override bool ShouldRender() => (RowHeight != renderedHeight) || !BlockItems.Same(renderedItems, Items);
+
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        renderedItems = Items;
+        renderedHeight = RowHeight;
+        foreach (var item in Items)
+        {
+            var classes = new StringBuilder("mussel-gantt-baseline");
+            if (item.OverMark)
+            {
+                classes.Append(" mussel-gantt-over-mark");
+            }
+
+            if (item.Dimmed)
+            {
+                classes.Append(" mussel-gantt-off-path");
+            }
+
+            if (item.Classes.Length > 0)
+            {
+                classes.Append(' ').Append(item.Classes);
+            }
+
+            builder.OpenElement(0, "g");
+            builder.SetKey(item.Id);
+            builder.AddAttribute(1, "class", classes.ToString());
+            builder.AddAttribute(2, "data-id", item.Id);
+            builder.AddAttribute(3, "transform", $"translate(0,{(item.Index * RowHeight).ToString(CultureInfo.InvariantCulture)})");
+            if (item.Mark)
+            {
+                builder.OpenElement(4, "rect");
+                builder.AddAttribute(5, "class", "mussel-gantt-baseline-diamond");
+                builder.AddAttribute(6, "transform", $"translate({Svg.Number((item.Left + item.Right) / 2)},0) rotate(45)");
+                builder.CloseElement();
+            }
+            else
+            {
+                builder.OpenElement(7, "rect");
+                builder.AddAttribute(8, "class", "mussel-gantt-baseline-bar");
+                builder.AddAttribute(9, "x", Svg.Number(item.Left));
+                builder.AddAttribute(10, "width", Svg.Number(item.Right - item.Left));
+                builder.CloseElement();
+            }
+
+            builder.CloseElement();
         }
     }
 }

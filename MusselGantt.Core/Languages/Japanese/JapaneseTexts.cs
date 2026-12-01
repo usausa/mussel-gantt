@@ -35,7 +35,8 @@ public static class JapaneseTexts
             [GanttIssueKind.InvalidAssignment] = "タスク「{0}」のリソース「{1}」がないか、2 回割り当てられています",
             [GanttIssueKind.InvalidCalendar] = "暦に稼働の曜日がないか、同じ日付が 2 回ありました",
             [GanttIssueKind.InvalidColor] = "色「{0}」を使えないので、外しました",
-            [GanttIssueKind.UnreadableData] = "タスク「{0}」のデータを、データの型として読めません"
+            [GanttIssueKind.UnreadableData] = "タスク「{0}」のデータを、データの型として読めません",
+            [GanttIssueKind.InvalidDeadline] = "タスク「{0}」の期限を読めないので、外しました"
         },
         Columns = new Dictionary<GanttColumnKind, string>
         {
@@ -49,7 +50,12 @@ public static class JapaneseTexts
             [GanttColumnKind.Progress] = "達成率",
             [GanttColumnKind.Mode] = "タスク モード",
             [GanttColumnKind.Notes] = "メモ",
-            [GanttColumnKind.Slack] = "余裕"
+            [GanttColumnKind.Slack] = "余裕",
+            [GanttColumnKind.BaselineStart] = "ベースライン開始日",
+            [GanttColumnKind.BaselineFinish] = "ベースライン終了日",
+            [GanttColumnKind.StartVariance] = "開始のずれ",
+            [GanttColumnKind.FinishVariance] = "終了のずれ",
+            [GanttColumnKind.Deadline] = "期限"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
@@ -103,7 +109,9 @@ public static class JapaneseTexts
             ["HideColumn"] = "列を隠す",
             ["ShowColumn"] = "列を出す",
             ["TaskPath"] = "経路の強調",
-            ["CriticalPath"] = "クリティカルパス"
+            ["CriticalPath"] = "クリティカルパス",
+            ["Baseline"] = "ベースライン",
+            ["SaveBaseline"] = "ベースラインを保存"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
@@ -121,6 +129,8 @@ public static class JapaneseTexts
         TodayText = "今日",
         PushedTasksFormat = "{0} 件のタスクを押し出しました",
         LateFormat = "{0}({1})",
+        BaselineFormat = "ベースライン: {0} – {1}(終了 {2})",
+        MissedDeadlineFormat = "{0}({1}過ぎる)",
         CellInputLabel = "セルの入力",
         UnreadCellsFormat = "{0} 個のセルを読めませんでした",
         DependencyTitle = "タスクの依存",

@@ -13,6 +13,8 @@ public sealed partial class MusselGanttView
 {
     private const double LabelGap = 6;
 
+    private const double BaseMarkHalf = 3;
+
     private BarRowData? totalBar;
 
     private BarRowData? previousTotalBar;
@@ -128,6 +130,14 @@ public sealed partial class MusselGanttView
         AddBands(builder, frame, left, right);
         AddGridLines(builder, frame, first, last, left, right, top, bottom);
         AddMarkers(builder, first, last, top, bottom);
+        if (rows && (ShownBaseline() is not null))
+        {
+            builder.OpenElement(800, "g");
+            builder.AddAttribute(801, "class", "mussel-gantt-baselines");
+            AddBaselines(builder, frame, left, right);
+            builder.CloseElement();
+        }
+
         builder.OpenElement(10, "g");
         builder.AddAttribute(11, "class", "mussel-gantt-links");
         if (ShowDependencies && rows)
@@ -426,7 +436,7 @@ public sealed partial class MusselGanttView
                     RowLayout.EmptyRow => null,
                     _ => BarRow(row)
                 };
-                if ((data is not null) && (Math.Max(data.Right, data.SlackEnd ?? data.Right) >= left) && (data.Left <= right))
+                if ((data is not null) && (Math.Max(Math.Max(data.Right, data.SlackEnd ?? data.Right), data.DeadlineX ?? data.Right) >= left) && (Math.Min(data.Left, data.DeadlineX ?? data.Left) <= right))
                 {
                     items.Add(new BarBlockItem(data, index, row == RowLayout.TotalRow ? TotalKey : data.Id));
                 }
@@ -438,6 +448,33 @@ public sealed partial class MusselGanttView
             builder.AddComponentParameter(702, nameof(GanttBarBlock.RowHeight), RowHeight);
             builder.AddComponentParameter(703, nameof(GanttBarBlock.Hatch), frame.Hatch);
             builder.AddComponentParameter(704, nameof(GanttBarBlock.Path), frame.Path);
+            builder.CloseComponent();
+        }
+    }
+
+    private void AddBaselines(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
+    {
+        for (var block = frame.FirstRow / BlockSize; block <= frame.LastRow / BlockSize; block++)
+        {
+            var first = block * BlockSize;
+            var last = Math.Min(frame.LastRow, first + BlockSize - 1);
+            var items = new List<BaselineItem>();
+            for (var index = first; index <= last; index++)
+            {
+                var row = layout[index];
+                if ((row < 0) || (BarRow(row) is not { BaseLeft: { } baseLeft } data) || (data.BaseRight < left) || (baseLeft > right))
+                {
+                    continue;
+                }
+
+                var dimmed = (frame.Path is not null) && !frame.Path.Keeps(data.Id);
+                items.Add(new BaselineItem(data.Id, index, baseLeft, data.BaseRight, data.BaseMark, data.Shape != BarShape.Bar, dimmed, data.Classes));
+            }
+
+            builder.OpenComponent<GanttBaselineBlock>(810);
+            builder.SetKey(block);
+            builder.AddComponentParameter(811, nameof(GanttBaselineBlock.Items), items);
+            builder.AddComponentParameter(812, nameof(GanttBaselineBlock.RowHeight), RowHeight);
             builder.CloseComponent();
         }
     }
@@ -514,6 +551,25 @@ public sealed partial class MusselGanttView
 
         var critical = ShownCriticalPath();
         var slack = critical?.Path.GetSlack(task.Id);
+        var compared = ShownBaseline();
+        if (compared?.GetBaseline(task.Id) is { } baseline)
+        {
+            if (baseline.Kind == GanttTaskKind.Milestone)
+            {
+                var center = Axis.X(baseline.Start) + (Axis.DayWidth / 2);
+                data = data with { BaseLeft = center - BaseMarkHalf, BaseRight = center + BaseMarkHalf, BaseMark = true };
+            }
+            else
+            {
+                data = data with { BaseLeft = Axis.X(baseline.Start), BaseRight = Axis.XEnd(baseline.Finish) };
+            }
+        }
+
+        if (task.Deadline is { } deadline)
+        {
+            data = data with { DeadlineX = Axis.XEnd(deadline), DeadlineMissed = task.Finish > deadline };
+        }
+
         data = data with
         {
             Group = group,
@@ -522,7 +578,7 @@ public sealed partial class MusselGanttView
             Progress = task.Progress,
             Color = color,
             Label = label,
-            Tooltip = TooltipText?.Invoke(task) ?? Tooltip(task, duration, resources, violations, status, slack),
+            Tooltip = TooltipText?.Invoke(task) ?? Tooltip(task, duration, resources, violations, status, slack, compared),
             StartDay = task.Start.DayNumber,
             FinishDay = task.Finish.DayNumber,
             Permissions = PermissionsOf(task),
@@ -594,7 +650,7 @@ public sealed partial class MusselGanttView
         static StringBuilder Separate(StringBuilder text) => text.Length > 0 ? text.Append(' ') : text;
     }
 
-    private string Tooltip(GanttTask task, int duration, string resources, ImmutableArray<GanttViolation> violations, GanttScheduleStatus? status, int? slack)
+    private string Tooltip(GanttTask task, int duration, string resources, ImmutableArray<GanttViolation> violations, GanttScheduleStatus? status, int? slack, GanttBaselineComparison? compared)
     {
         var builder = new StringBuilder(task.Name);
         builder.Append('\n').Append(DateText(task.Start)).Append(" – ").Append(DateText(task.Finish));
@@ -618,6 +674,16 @@ public sealed partial class MusselGanttView
         if (slack is { } days)
         {
             builder.Append('\n').Append(slackLabel).Append(": ").Append(DurationText(days));
+        }
+
+        if ((compared?.GetBaseline(task.Id) is { } baseline) && (compared.GetVariance(task.Id) is { } variance))
+        {
+            builder.Append('\n').Append(TextFormats.Fill(baselineFormat, DateText(baseline.Start), DateText(baseline.Finish), TextFormats.Variance(variance.Finish, language)));
+        }
+
+        if (task.Deadline is { } deadline)
+        {
+            builder.Append('\n').Append(deadlineLabel).Append(": ").Append(MissedText(task) ?? DateText(deadline));
         }
 
         return builder.ToString();

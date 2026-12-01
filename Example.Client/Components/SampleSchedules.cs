@@ -11,7 +11,60 @@ public static class SampleSchedules
 
     private static readonly (int Month, int Day)[] Holidays = [(1, 1), (1, 2), (1, 3), (2, 11), (4, 29), (5, 3), (5, 4), (5, 5), (8, 11), (9, 23), (11, 3), (11, 23), (12, 29), (12, 30), (12, 31)];
 
-    public static Gantt Basic(DateOnly today)
+    public static Gantt Basic(DateOnly today) => Basic(today, 10);
+
+    public static Gantt Planned(DateOnly today, GanttSnapshot baseline)
+    {
+        var gantt = Basic(today);
+        using (gantt.BeginUpdate())
+        {
+            gantt.Replace(gantt.Find("join")! with { Deadline = baseline.Find("join")!.Finish });
+            gantt.Replace(gantt.Find("launch")! with { Deadline = gantt.Find("launch")!.Finish.AddDays(3) });
+        }
+
+        gantt.ClearHistory();
+        gantt.MarkSaved();
+        return gantt;
+    }
+
+    public static GanttSnapshot PlannedBaseline(DateOnly today) => Basic(today, 7).Snapshot;
+
+    public static IReadOnlyList<GanttMarker> BasicMarkers(Gantt gantt, DateOnly today)
+    {
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        return
+        [
+            new GanttMarker { Start = monday.AddDays(-14), Finish = monday.AddDays(-3), Text = "スプリント 2" },
+            new GanttMarker { Start = gantt.Find("test")!.Finish, Text = "リリース判定" }
+        ];
+    }
+
+    public static Gantt Colored(DateOnly today)
+    {
+        var gantt = Basic(today);
+        using (gantt.BeginUpdate())
+        {
+            gantt.Replace(gantt.Find("test")! with { Color = "#8250df" });
+            gantt.Replace(gantt.Find("accept")! with { Color = "#cf222e" });
+            gantt.Replace(gantt.Snapshot.Resources.First(static x => x.Id == "tanaka") with { Color = "#bf8700" });
+        }
+
+        gantt.ClearHistory();
+        gantt.MarkSaved();
+        return gantt;
+    }
+
+    public static Gantt Large(int tasks, DateOnly start)
+    {
+        var gantt = new Gantt();
+        gantt.LoadJson(LargeJson(PhasesFor(tasks), start));
+        gantt.Reschedule();
+        gantt.ClearHistory();
+        gantt.MarkSaved();
+        return gantt;
+    }
+
+    private static Gantt Basic(DateOnly today, int pagesDays)
     {
         var start = today.AddDays(-21 - (((int)today.DayOfWeek + 6) % 7));
         var gantt = new Gantt();
@@ -30,7 +83,7 @@ public static class SampleSchedules
             Task(gantt, "data", "データの設計", "design", start, 4, "tanaka");
             Milestone(gantt, "review", "設計の確認", "design", start);
             Group(gantt, "build", "開発", start);
-            Task(gantt, "pages", "画面の作成", "build", start, 10, "suzuki", "sato");
+            Task(gantt, "pages", "画面の作成", "build", start, pagesDays, "suzuki", "sato");
             Task(gantt, "api", "API の作成", "build", start, 8, "tanaka");
             Task(gantt, "join", "結合", "build", start, 4, "aoki");
             Group(gantt, "test", "テスト", start);
@@ -64,41 +117,6 @@ public static class SampleSchedules
             gantt.SetStatusDate(today);
         }
 
-        gantt.ClearHistory();
-        gantt.MarkSaved();
-        return gantt;
-    }
-
-    public static IReadOnlyList<GanttMarker> BasicMarkers(Gantt gantt, DateOnly today)
-    {
-        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
-        return
-        [
-            new GanttMarker { Start = monday.AddDays(-14), Finish = monday.AddDays(-3), Text = "スプリント 2" },
-            new GanttMarker { Start = gantt.Find("test")!.Finish, Text = "リリース判定" }
-        ];
-    }
-
-    public static Gantt Colored(DateOnly today)
-    {
-        var gantt = Basic(today);
-        using (gantt.BeginUpdate())
-        {
-            gantt.Replace(gantt.Find("test")! with { Color = "#8250df" });
-            gantt.Replace(gantt.Find("accept")! with { Color = "#cf222e" });
-            gantt.Replace(gantt.Snapshot.Resources.First(static x => x.Id == "tanaka") with { Color = "#bf8700" });
-        }
-
-        gantt.ClearHistory();
-        gantt.MarkSaved();
-        return gantt;
-    }
-
-    public static Gantt Large(int tasks, DateOnly start)
-    {
-        var gantt = new Gantt();
-        gantt.LoadJson(LargeJson(PhasesFor(tasks), start));
-        gantt.Reschedule();
         gantt.ClearHistory();
         gantt.MarkSaved();
         return gantt;

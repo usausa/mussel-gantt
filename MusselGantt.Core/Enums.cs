@@ -85,7 +85,8 @@ public enum GanttChangeParts
     Assignments = 512,
     Data = 1024,
     Type = 2048,
-    Lag = 4096
+    Lag = 4096,
+    Deadline = 8192
 }
 
 public enum GanttHistoryMode
@@ -129,5 +130,10 @@ public enum GanttColumnKind
     Mode,
     Notes,
     Custom,
-    Slack
+    Slack,
+    BaselineStart,
+    BaselineFinish,
+    StartVariance,
+    FinishVariance,
+    Deadline
 }

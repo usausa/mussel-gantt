@@ -84,7 +84,7 @@ public sealed partial class MusselGanttView
     internal Task<ScriptCommitResult> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rejectionsSeen, GanttSelection? selection)
     {
         var writes = new List<CellWrite>();
-        foreach (var column in ColumnRange(fromColumn, toColumn).Where(static x => x.Kind is GanttColumnKind.Name or GanttColumnKind.Predecessors or GanttColumnKind.Resources or GanttColumnKind.Notes))
+        foreach (var column in ColumnRange(fromColumn, toColumn).Where(static x => x.Kind is GanttColumnKind.Name or GanttColumnKind.Predecessors or GanttColumnKind.Resources or GanttColumnKind.Notes or GanttColumnKind.Deadline))
         {
             foreach (var (id, _) in TaskRows(fromRow, toRow))
             {
@@ -131,7 +131,7 @@ public sealed partial class MusselGanttView
 
     private static bool CanWrite(bool group, GanttColumnKind kind, GanttTaskPermissions permissions) => kind switch
     {
-        GanttColumnKind.Name or GanttColumnKind.Resources or GanttColumnKind.Mode or GanttColumnKind.Notes => (permissions & GanttTaskPermissions.Other) != 0,
+        GanttColumnKind.Name or GanttColumnKind.Resources or GanttColumnKind.Mode or GanttColumnKind.Notes or GanttColumnKind.Deadline => (permissions & GanttTaskPermissions.Other) != 0,
         GanttColumnKind.Duration or GanttColumnKind.Start or GanttColumnKind.Finish => !group && ((permissions & GanttTaskPermissions.Dates) != 0),
         GanttColumnKind.Progress => !group && ((permissions & GanttTaskPermissions.Progress) != 0),
         GanttColumnKind.Predecessors => (permissions & GanttTaskPermissions.Dependencies) != 0,
@@ -196,6 +196,11 @@ public sealed partial class MusselGanttView
             GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
             GanttColumnKind.Notes => task.Notes ?? string.Empty,
             GanttColumnKind.Slack => CriticalPathOf().Path.GetSlack(task.Id) is { } days ? DurationText(days) : string.Empty,
+            GanttColumnKind.BaselineStart => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDate(baseline.Start) : string.Empty,
+            GanttColumnKind.BaselineFinish => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDate(baseline.Finish) : string.Empty,
+            GanttColumnKind.StartVariance => ComparisonOf()?.GetVariance(task.Id) is { } variance ? TextFormats.Variance(variance.Start, language) : string.Empty,
+            GanttColumnKind.FinishVariance => ComparisonOf()?.GetVariance(task.Id) is { } variance ? TextFormats.Variance(variance.Finish, language) : string.Empty,
+            GanttColumnKind.Deadline => task.Deadline is { } deadline ? EditDate(deadline) : string.Empty,
             _ => string.Empty
         };
     }
@@ -431,6 +436,23 @@ public sealed partial class MusselGanttView
                 }
 
                 return null;
+            }
+
+            case GanttColumnKind.Deadline:
+            {
+                if (text.Trim().Length == 0)
+                {
+                    editor.ReplaceTask(task with { Deadline = null });
+                    return null;
+                }
+
+                var reason = TextFormats.ReadDate(text, language, fresh ? today : task.Deadline ?? task.Finish, out var date);
+                if (reason is null)
+                {
+                    editor.ReplaceTask(task with { Deadline = date });
+                }
+
+                return reason;
             }
 
             case GanttColumnKind.Predecessors:

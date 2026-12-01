@@ -34,6 +34,8 @@
     --mussel-gantt-path-successor: #1b7c83;
     --mussel-gantt-path-dim: 0.3;
     --mussel-gantt-critical-path: #bc4c00;
+    --mussel-gantt-baseline: #8c959f;
+    --mussel-gantt-deadline: #1f883d;
     --mussel-gantt-selection: #1a73e8;
     --mussel-gantt-selection-mix: 14%;
     --mussel-gantt-float-background: #ffffff;
@@ -82,6 +84,8 @@
     --mussel-gantt-path-predecessor: #a371f7;
     --mussel-gantt-path-successor: #39c5cf;
     --mussel-gantt-critical-path: #db6d28;
+    --mussel-gantt-baseline: #8e8c86;
+    --mussel-gantt-deadline: #56d364;
     --mussel-gantt-link: #a8a69f;
     --mussel-gantt-selection: #6ea8fe;
     --mussel-gantt-float-background: #2b2b29;
@@ -595,6 +599,50 @@ rect.mussel-gantt-slack-end {
 .mussel-gantt-slack-dash,
 rect.mussel-gantt-slack-end {
     fill: color-mix(in oklch, var(--mussel-gantt-critical-path) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-baselines,
+.mussel-gantt-deadline {
+    pointer-events: none;
+}
+
+:where(.mussel-gantt-baseline) {
+    --mussel-gantt-shape-height: var(--mussel-gantt-bar-height);
+}
+
+:where(.mussel-gantt-baseline.mussel-gantt-over-mark) {
+    --mussel-gantt-shape-height: var(--mussel-gantt-mark-height);
+}
+
+rect.mussel-gantt-baseline-bar {
+    y: calc(var(--mussel-gantt-row) * (1 - var(--mussel-gantt-shape-height)) / 2 - 4.5px);
+    height: 3px;
+    fill: var(--mussel-gantt-baseline);
+}
+
+.mussel-gantt-baseline-diamond {
+    --mussel-gantt-corner: calc((var(--mussel-gantt-row) * (1 - var(--mussel-gantt-shape-height)) / 2 - 3px) * 0.7071 - 1.75px);
+    x: var(--mussel-gantt-corner);
+    y: var(--mussel-gantt-corner);
+    width: 3.5px;
+    height: 3.5px;
+    fill: var(--mussel-gantt-background);
+    stroke: var(--mussel-gantt-baseline);
+    stroke-width: 1.2;
+}
+
+.mussel-gantt-deadline-line {
+    stroke: var(--mussel-gantt-deadline);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+}
+
+.mussel-gantt-deadline-mark {
+    fill: var(--mussel-gantt-deadline);
+}
+
+.mussel-gantt-missed .mussel-gantt-deadline-mark {
+    fill: var(--mussel-gantt-violation);
 }
 
 .mussel-gantt-label {
@@ -1353,6 +1401,8 @@ rect.mussel-gantt-slack-end {
         --mussel-gantt-path-predecessor: CanvasText;
         --mussel-gantt-path-successor: CanvasText;
         --mussel-gantt-critical-path: CanvasText;
+        --mussel-gantt-baseline: GrayText;
+        --mussel-gantt-deadline: CanvasText;
         --mussel-gantt-selection: Highlight;
         --mussel-gantt-saturday: GrayText;
         --mussel-gantt-sunday: GrayText;
@@ -1430,6 +1480,16 @@ rect.mussel-gantt-slack-end {
     .mussel-gantt-arrow-successor.mussel-gantt-arrow-slack path,
     .mussel-gantt-slack-dash,
     rect.mussel-gantt-slack-end {
+        fill: CanvasText;
+    }
+
+    .mussel-gantt-deadline-mark {
+        fill: Canvas;
+        stroke: CanvasText;
+        stroke-width: 1;
+    }
+
+    .mussel-gantt-missed .mussel-gantt-deadline-mark {
         fill: CanvasText;
     }
 

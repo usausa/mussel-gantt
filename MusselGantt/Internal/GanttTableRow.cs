@@ -139,13 +139,14 @@ internal sealed class GanttTableRow : ComponentBase
             GanttColumnKind.Number => "mussel-gantt-cell mussel-gantt-number",
             GanttColumnKind.Name => "mussel-gantt-cell mussel-gantt-name",
             GanttColumnKind.Progress => "mussel-gantt-cell mussel-gantt-end mussel-gantt-progress-cell",
-            GanttColumnKind.Duration or GanttColumnKind.Slack => "mussel-gantt-cell mussel-gantt-end",
+            GanttColumnKind.Duration or GanttColumnKind.Slack or GanttColumnKind.StartVariance or GanttColumnKind.FinishVariance => "mussel-gantt-cell mussel-gantt-end",
             _ => "mussel-gantt-cell"
         };
         var issue = kind switch
         {
             GanttColumnKind.Start => data.StartIssue,
             GanttColumnKind.Finish => data.FinishIssue,
+            GanttColumnKind.Deadline => data.DeadlineIssue,
             _ => null
         };
         if (issue is not null)
@@ -188,9 +189,14 @@ internal sealed class GanttTableRow : ComponentBase
         if ((data.Kind == RowKind.Task) && (EditText(kind) is { } edit))
         {
             builder.AddAttribute(26, "data-edit", edit);
-            if (kind is GanttColumnKind.Start or GanttColumnKind.Finish)
+            if (kind is GanttColumnKind.Start or GanttColumnKind.Finish or GanttColumnKind.Deadline)
             {
-                builder.AddAttribute(27, "data-day", kind == GanttColumnKind.Start ? data.StartDay : data.FinishDay);
+                builder.AddAttribute(27, "data-day", kind switch
+                {
+                    GanttColumnKind.Start => data.StartDay,
+                    GanttColumnKind.Finish => data.FinishDay,
+                    _ => data.DeadlineDay
+                });
             }
         }
         if (data.Kind != RowKind.Empty)
@@ -232,6 +238,22 @@ internal sealed class GanttTableRow : ComponentBase
                 case GanttColumnKind.Slack:
                     AddText(builder, data.Slack);
                     break;
+                case GanttColumnKind.BaselineStart:
+                    AddText(builder, data.BaselineStart);
+                    break;
+                case GanttColumnKind.BaselineFinish:
+                    AddText(builder, data.BaselineFinish);
+                    break;
+                case GanttColumnKind.StartVariance:
+                    AddText(builder, data.StartVariance);
+                    break;
+                case GanttColumnKind.FinishVariance:
+                    AddText(builder, data.FinishVariance);
+                    break;
+                case GanttColumnKind.Deadline:
+                    AddIssue(builder, issue);
+                    builder.AddContent(34, data.Deadline);
+                    break;
                 default:
                     if ((column.Template is { } template) && (data.Task is { } task))
                     {
@@ -256,7 +278,7 @@ internal sealed class GanttTableRow : ComponentBase
         var permissions = data.Permissions;
         return kind switch
         {
-            GanttColumnKind.Name or GanttColumnKind.Resources or GanttColumnKind.Mode or GanttColumnKind.Notes => (permissions & GanttTaskPermissions.Other) != 0,
+            GanttColumnKind.Name or GanttColumnKind.Resources or GanttColumnKind.Mode or GanttColumnKind.Notes or GanttColumnKind.Deadline => (permissions & GanttTaskPermissions.Other) != 0,
             GanttColumnKind.Duration or GanttColumnKind.Start or GanttColumnKind.Finish => !data.Group && ((permissions & GanttTaskPermissions.Dates) != 0),
             GanttColumnKind.Progress => !data.Group && ((permissions & GanttTaskPermissions.Progress) != 0),
             GanttColumnKind.Predecessors => (permissions & GanttTaskPermissions.Dependencies) != 0,
@@ -270,6 +292,7 @@ internal sealed class GanttTableRow : ComponentBase
         GanttColumnKind.Finish => Data.FinishEdit,
         GanttColumnKind.Mode => Data.ModeText,
         GanttColumnKind.Notes => Data.NotesText,
+        GanttColumnKind.Deadline => Data.DeadlineEdit,
         GanttColumnKind.Progress => Data.Progress.ToString(CultureInfo.InvariantCulture),
         _ => null
     };

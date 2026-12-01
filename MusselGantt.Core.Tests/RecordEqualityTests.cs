@@ -14,6 +14,7 @@ public sealed class RecordEqualityTests
         Assert.Equal(task.GetHashCode(), copy.GetHashCode());
         Assert.NotEqual(task, task with { ResourceIds = ["b", "a"] });
         Assert.NotEqual(task, task with { Name = "other" });
+        Assert.NotEqual(task, task with { Deadline = Nov(4) });
         Assert.NotEqual(task, task with { Data = new object() });
     }
 

@@ -93,7 +93,7 @@ public sealed class LanguageTests
             Assert.Equal(GanttTexts.English.Commands.Keys.Order(StringComparer.Ordinal), texts.Commands.Keys.Order(StringComparer.Ordinal));
             Assert.All(new[] { texts.ShowColumnFormat, texts.DependencyTitle, texts.PredecessorLabel, texts.SuccessorLabel, texts.TypeLabel, texts.LagLabel, texts.DeleteText, texts.OkText, texts.CancelText }, static x => Assert.False(String.IsNullOrEmpty(x)));
             Assert.All(Enum.GetValues<GanttTaskMode>(), x => Assert.True(texts.Modes.ContainsKey(x), x.ToString()));
-            Assert.All(new[] { texts.UnreadCellsFormat, texts.TodayText, texts.PushedTasksFormat, texts.LateFormat, texts.CellInputLabel }, static x => Assert.False(String.IsNullOrEmpty(x)));
+            Assert.All(new[] { texts.UnreadCellsFormat, texts.TodayText, texts.PushedTasksFormat, texts.LateFormat, texts.CellInputLabel, texts.BaselineFormat, texts.MissedDeadlineFormat }, static x => Assert.False(String.IsNullOrEmpty(x)));
         }
     }
 

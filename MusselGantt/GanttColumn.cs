@@ -32,7 +32,12 @@ public sealed record GanttColumn
         new() { Kind = GanttColumnKind.Progress, Width = 96 },
         new() { Kind = GanttColumnKind.Mode, Width = 56, Visible = false },
         new() { Kind = GanttColumnKind.Notes, Width = 160, Visible = false },
-        new() { Kind = GanttColumnKind.Slack, Width = 64, Visible = false }
+        new() { Kind = GanttColumnKind.Slack, Width = 64, Visible = false },
+        new() { Kind = GanttColumnKind.BaselineStart, Width = 120, Visible = false },
+        new() { Kind = GanttColumnKind.BaselineFinish, Width = 120, Visible = false },
+        new() { Kind = GanttColumnKind.StartVariance, Width = 80, Visible = false },
+        new() { Kind = GanttColumnKind.FinishVariance, Width = 80, Visible = false },
+        new() { Kind = GanttColumnKind.Deadline, Width = 120, Visible = false }
     ];
 
     public string Id => Key ?? Kind.ToString();

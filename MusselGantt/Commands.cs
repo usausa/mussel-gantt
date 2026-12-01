@@ -83,6 +83,10 @@ public static class GanttCommands
     public const string TaskPath = nameof(TaskPath);
 
     public const string CriticalPath = nameof(CriticalPath);
+
+    public const string Baseline = nameof(Baseline);
+
+    public const string SaveBaseline = nameof(SaveBaseline);
 }
 
 public sealed class GanttCommandContext

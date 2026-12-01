@@ -60,16 +60,16 @@ The `Example` project shows the main features on Server and WebAssembly: a basic
 |---|---|
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-gantt-*` for the gantt, and the dark `mussel-dark` |
 | Colors | By group, by task or by resource, with automatic colors from a palette, a legend made by the app, and styles chosen by classes from a function and task states |
-| Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks, stripes on late tasks and labels beside them |
+| Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks, stripes on late tasks, labels beside them, a baseline over each bar and deadlines |
 | Timeline | Two levels of scale from years to days, non-working days, today, the status date, the progress line, date markers and periods, the task path, and the critical path with slack |
-| Table | Columns that can be resized, hidden and frozen, row or WBS numbers, indentation and a total row |
+| Table | Columns that can be resized, hidden and frozen, row or WBS numbers, indentation, a total row, and columns of slack, baseline dates, variances and deadlines |
 
 ## ✅ Supported features
 
 | Category | Detail |
 |---|---|
-| **Model** | Tasks, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, and JSON with versions |
-| **Scheduling** | Pushing successors, group totals, automatic and manual tasks, violations, cycle checks, and delays against the status date or today |
+| **Model** | Tasks with deadlines, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, JSON with versions, and comparison with a kept snapshot as a baseline |
+| **Scheduling** | Pushing successors, group totals, automatic and manual tasks, violations, cycle checks, delays against the status date or today, the critical path with slack, variances from a baseline, and missed deadlines |
 | **Table input** | Typing as in MusselSheet, with dates, durations, predecessors, resources and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, and IME |
 | **Timeline** | Dragging bars to move them, to change the start, the finish and the progress, drawing new tasks, and drawing and reconnecting dependencies |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, and a context menu |

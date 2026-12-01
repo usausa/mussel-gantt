@@ -172,18 +172,36 @@ public sealed partial class MusselGanttView
             return (0, -1);
         }
 
+        var left = Axis.X(start);
         var right = Axis.XEnd(finish);
         for (var index = 0; index < ExportRows; index++)
         {
             var row = layout[index];
             var data = row == RowLayout.TotalRow ? TotalBar() : row >= 0 ? BarRow(row) : null;
-            if ((data is not null) && (data.Label.Length > 0))
+            if (data is null)
+            {
+                continue;
+            }
+
+            if (data.Label.Length > 0)
             {
                 right = Math.Max(right, data.LabelX + TimeScale.TextWidth(data.Label, textSize));
             }
+
+            if (data.BaseLeft is { } baseLeft)
+            {
+                left = Math.Min(left, baseLeft);
+                right = Math.Max(right, data.BaseRight);
+            }
+
+            if (data.DeadlineX is { } deadline)
+            {
+                left = Math.Min(left, deadline - Geometry.DeadlineHalf);
+                right = Math.Max(right, deadline + Geometry.DeadlineHalf);
+            }
         }
 
-        return (Math.Max(0, Axis.DayOf(start) - 1), Math.Min(Axis.DayCount - 1, (int)Math.Ceiling(right / Axis.DayWidth)));
+        return (Math.Max(0, (int)Math.Floor(left / Axis.DayWidth) - 1), Math.Min(Axis.DayCount - 1, (int)Math.Ceiling(right / Axis.DayWidth)));
     }
 
     private void CompleteExportRender()
@@ -426,6 +444,21 @@ public sealed partial class MusselGanttView
                 break;
             case GanttColumnKind.Slack:
                 AddExportText(builder, 225, "mussel-gantt-export-text mussel-gantt-export-end", right - ExportPadding, middle, data.Slack);
+                break;
+            case GanttColumnKind.BaselineStart:
+                AddExportDate(builder, data.BaselineStart, false, left, middle);
+                break;
+            case GanttColumnKind.BaselineFinish:
+                AddExportDate(builder, data.BaselineFinish, false, left, middle);
+                break;
+            case GanttColumnKind.StartVariance:
+                AddExportText(builder, 260, "mussel-gantt-export-text mussel-gantt-export-end", right - ExportPadding, middle, data.StartVariance);
+                break;
+            case GanttColumnKind.FinishVariance:
+                AddExportText(builder, 265, "mussel-gantt-export-text mussel-gantt-export-end", right - ExportPadding, middle, data.FinishVariance);
+                break;
+            case GanttColumnKind.Deadline:
+                AddExportDate(builder, data.Deadline, data.DeadlineIssue is not null, left, middle);
                 break;
         }
     }

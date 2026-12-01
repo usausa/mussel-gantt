@@ -90,6 +90,8 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.ShowColumn, [], x => ColumnFor(x) is { Visible: false }, x => SetColumnVisibleAsync(ColumnFor(x), true));
         Add(registry, GanttCommands.TaskPath, [], _ => ShowsTimeline, _ => ToggleTaskPathAsync(), _ => showTaskPath);
         Add(registry, GanttCommands.CriticalPath, [], _ => ShowsTimeline, _ => ToggleCriticalPathAsync(), _ => showCriticalPath);
+        Add(registry, GanttCommands.Baseline, [], _ => ShowsTimeline && (Baseline is not null), _ => ToggleBaselineAsync(), _ => showBaseline);
+        Add(registry, GanttCommands.SaveBaseline, [], _ => !ReadOnly, _ => BaselineSaved.InvokeAsync(Gantt.Snapshot));
         registry.Refresh();
         registry.Changed += (_, _) => _ = PushCommandsAsync();
         return registry;
@@ -640,6 +642,11 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Resources => row.Resources,
         GanttColumnKind.Progress => row.Progress.ToString(CultureInfo.InvariantCulture) + "%",
         GanttColumnKind.Notes => row.Notes,
+        GanttColumnKind.BaselineStart => row.BaselineStart,
+        GanttColumnKind.BaselineFinish => row.BaselineFinish,
+        GanttColumnKind.StartVariance => row.StartVariance,
+        GanttColumnKind.FinishVariance => row.FinishVariance,
+        GanttColumnKind.Deadline => row.Deadline,
         _ => string.Empty
     };
 
@@ -697,6 +704,14 @@ public sealed partial class MusselGanttView
         showCriticalPath = !showCriticalPath;
         StateHasChanged();
         await NotifyAsync(ShowCriticalPathChanged, showCriticalPath).ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task ToggleBaselineAsync()
+    {
+        showBaseline = !showBaseline;
+        StateHasChanged();
+        await NotifyAsync(ShowBaselineChanged, showBaseline).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
     }
 

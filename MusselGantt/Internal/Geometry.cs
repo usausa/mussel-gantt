@@ -21,6 +21,8 @@ internal static class Geometry
 
     public const double BarHeight = 0.6;
 
+    public const double DeadlineHalf = 4;
+
     public static double MarkHalf(double rowHeight, double barHeight) => rowHeight * barHeight / 2;
 
     public static bool MarkerShown(GanttMarker marker, DateOnly first, DateOnly last)

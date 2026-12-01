@@ -68,6 +68,9 @@ internal sealed class WorkCalendar
 
     public int Count(DateOnly from, DateOnly to) => to < from ? 0 : Count(from.DayNumber, to.DayNumber);
 
+    public int Between(DateOnly from, DateOnly to) =>
+        to >= from ? Count(from, to) - (IsWorking(from) ? 1 : 0) : -(Count(to, from) - (IsWorking(to) ? 1 : 0));
+
     public DateOnly Add(DateOnly date, long count)
     {
         var day = date.DayNumber;

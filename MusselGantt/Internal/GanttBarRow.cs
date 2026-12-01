@@ -145,6 +145,28 @@ internal sealed class GanttBarRow : ComponentBase
             AddSlack(builder, end);
         }
 
+        if (data.DeadlineX is { } deadline)
+        {
+            AddDeadline(builder, deadline, data.DeadlineMissed);
+        }
+
+        builder.CloseElement();
+    }
+
+    private void AddDeadline(RenderTreeBuilder builder, double x, bool missed)
+    {
+        builder.OpenElement(140, "g");
+        builder.AddAttribute(141, "class", missed ? "mussel-gantt-deadline mussel-gantt-missed" : "mussel-gantt-deadline");
+        builder.OpenElement(142, "line");
+        builder.AddAttribute(143, "class", "mussel-gantt-deadline-line");
+        builder.AddAttribute(144, "x1", Svg.Number(x));
+        builder.AddAttribute(145, "x2", Svg.Number(x));
+        builder.AddAttribute(146, "y2", RowHeight);
+        builder.CloseElement();
+        builder.OpenElement(147, "path");
+        builder.AddAttribute(148, "class", "mussel-gantt-deadline-mark");
+        builder.AddAttribute(149, "d", $"M{Svg.Number(x - Geometry.DeadlineHalf)} 0.5H{Svg.Number(x + Geometry.DeadlineHalf)}L{Svg.Number(x)} 5.5z");
+        builder.CloseElement();
         builder.CloseElement();
     }
 

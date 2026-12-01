@@ -2469,7 +2469,7 @@ class GanttView {
         const ghost = original.cloneNode(true);
         ghost.querySelector('title')?.remove();
         ghost.querySelector('.mussel-gantt-label')?.remove();
-        for (const late of ghost.querySelectorAll('.mussel-gantt-hatch, .mussel-gantt-late, .mussel-gantt-diamond-late, .mussel-gantt-critical-mark, .mussel-gantt-slack-dashes, .mussel-gantt-slack, .mussel-gantt-slack-end')) {
+        for (const late of ghost.querySelectorAll('.mussel-gantt-hatch, .mussel-gantt-late, .mussel-gantt-diamond-late, .mussel-gantt-critical-mark, .mussel-gantt-slack-dashes, .mussel-gantt-slack, .mussel-gantt-slack-end, .mussel-gantt-deadline')) {
             late.remove();
         }
         ghost.classList.add('mussel-gantt-ghost');
@@ -4544,6 +4544,7 @@ class GanttView {
         switch (this.columnKind(this.selection.active?.col)) {
             case 'Start':
             case 'Finish':
+            case 'Deadline':
                 return 'calendar';
             case 'Mode':
                 return 'list';

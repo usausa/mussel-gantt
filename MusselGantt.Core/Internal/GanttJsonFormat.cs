@@ -9,7 +9,7 @@ internal static class GanttJsonFormat
 {
     public const string FormatName = "mussel-gantt";
 
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     private const string DateFormat = "yyyy-MM-dd";
 
@@ -119,6 +119,7 @@ internal static class GanttJsonFormat
         Kind = task.Kind == GanttTaskKind.Milestone ? "milestone" : null,
         Start = group ? null : FormatDate(task.Start),
         Finish = group ? null : FormatDate(task.Finish),
+        Deadline = task.Deadline is { } deadline ? FormatDate(deadline) : null,
         Progress = group || (task.Progress == 0) ? null : task.Progress,
         Mode = task.Mode == GanttTaskMode.Manual ? "manual" : null,
         Parent = task.ParentId,
@@ -478,6 +479,12 @@ internal static class GanttJsonFormat
                 finish = start;
             }
 
+            var deadline = ReadDate(json.Deadline);
+            if ((json.Deadline is not null) && (deadline is null))
+            {
+                ReportTask(GanttIssueSeverity.Warning, GanttIssueKind.InvalidDeadline, id);
+            }
+
             var progress = 0;
             if (!group && (json.Progress is { } value))
             {
@@ -512,6 +519,7 @@ internal static class GanttJsonFormat
                 Kind = kind,
                 Start = start,
                 Finish = finish,
+                Deadline = deadline,
                 Progress = progress,
                 Mode = String.Equals(json.Mode, "manual", StringComparison.OrdinalIgnoreCase) ? GanttTaskMode.Manual : GanttTaskMode.Auto,
                 ParentId = parent,

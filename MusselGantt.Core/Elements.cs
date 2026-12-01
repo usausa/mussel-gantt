@@ -16,6 +16,8 @@ public sealed record GanttTask
 
     public required DateOnly Finish { get; init; }
 
+    public DateOnly? Deadline { get; init; }
+
     public int Progress { get; init; }
 
     public GanttTaskMode Mode { get; init; }
@@ -38,6 +40,7 @@ public sealed record GanttTask
          (Kind == other.Kind) &&
          (Start == other.Start) &&
          (Finish == other.Finish) &&
+         (Deadline == other.Deadline) &&
          (Progress == other.Progress) &&
          (Mode == other.Mode) &&
          String.Equals(ParentId, other.ParentId, StringComparison.Ordinal) &&
@@ -54,6 +57,7 @@ public sealed record GanttTask
         hash.Add(Kind);
         hash.Add(Start);
         hash.Add(Finish);
+        hash.Add(Deadline);
         hash.Add(Progress);
         hash.Add(Mode);
         hash.Add(ParentId, StringComparer.Ordinal);

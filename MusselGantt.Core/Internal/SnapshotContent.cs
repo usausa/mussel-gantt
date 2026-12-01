@@ -54,6 +54,11 @@ internal static class SnapshotContent
             parts |= GanttChangeParts.Dates;
         }
 
+        if (x.Deadline != y.Deadline)
+        {
+            parts |= GanttChangeParts.Deadline;
+        }
+
         if (x.Progress != y.Progress)
         {
             parts |= GanttChangeParts.Progress;

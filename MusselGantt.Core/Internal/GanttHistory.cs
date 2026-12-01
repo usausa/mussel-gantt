@@ -95,6 +95,7 @@ internal sealed class GanttHistory
                 Kind = Pick(from.Kind, to.Kind, current.Kind),
                 Start = group ? current.Start : Pick(from.Start, to.Start, current.Start),
                 Finish = group ? current.Finish : Pick(from.Finish, to.Finish, current.Finish),
+                Deadline = Pick(from.Deadline, to.Deadline, current.Deadline),
                 Progress = group ? current.Progress : Pick(from.Progress, to.Progress, current.Progress),
                 Mode = Pick(from.Mode, to.Mode, current.Mode),
                 Notes = Pick(from.Notes, to.Notes, current.Notes),

@@ -26,6 +26,7 @@ internal sealed class ViewColumns
         FrozenCount = frozenCount;
         HasProgress = shown.Exists(static x => x.Kind == GanttColumnKind.Progress);
         HasSlack = shown.Exists(static x => x.Kind == GanttColumnKind.Slack);
+        HasBaseline = shown.Exists(static x => x.Kind is GanttColumnKind.BaselineStart or GanttColumnKind.BaselineFinish or GanttColumnKind.StartVariance or GanttColumnKind.FinishVariance);
         Styles = [.. Enumerable.Range(0, shown.Count).Select(static i => $"width:var(--mussel-gantt-col-{i.ToString(System.Globalization.CultureInfo.InvariantCulture)})")];
     }
 
@@ -40,6 +41,8 @@ internal sealed class ViewColumns
     public bool HasProgress { get; }
 
     public bool HasSlack { get; }
+
+    public bool HasBaseline { get; }
 
     public double FrozenWidth
     {
@@ -82,6 +85,22 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public string Notes { get; init; } = string.Empty;
 
     public string Slack { get; init; } = string.Empty;
+
+    public string BaselineStart { get; init; } = string.Empty;
+
+    public string BaselineFinish { get; init; } = string.Empty;
+
+    public string StartVariance { get; init; } = string.Empty;
+
+    public string FinishVariance { get; init; } = string.Empty;
+
+    public string Deadline { get; init; } = string.Empty;
+
+    public string DeadlineEdit { get; init; } = string.Empty;
+
+    public int DeadlineDay { get; init; }
+
+    public string? DeadlineIssue { get; init; }
 
     public string? StartIssue { get; init; }
 
@@ -154,6 +173,16 @@ internal sealed record BarRowData(string Id, BarShape Shape, double Left, double
     public bool Critical { get; init; }
 
     public double? SlackEnd { get; init; }
+
+    public double? BaseLeft { get; init; }
+
+    public double BaseRight { get; init; }
+
+    public bool BaseMark { get; init; }
+
+    public double? DeadlineX { get; init; }
+
+    public bool DeadlineMissed { get; init; }
 
     public string Classes { get; init; } = string.Empty;
 }
