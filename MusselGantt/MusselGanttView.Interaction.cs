@@ -325,7 +325,13 @@ public sealed partial class MusselGanttView
             return;
         }
 
+        var moved = showTaskPath && !String.Equals(selection.ActiveTaskId, Selection.ActiveTaskId, StringComparison.Ordinal);
         Selection = selection;
+        if (moved)
+        {
+            StateHasChanged();
+        }
+
         var ticket = ++selectionTicket;
         _ = NotifySelectionAsync(ticket);
         await RefreshCommandsAsync().ConfigureAwait(true);

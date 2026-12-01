@@ -153,8 +153,8 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Cell("pages", "Progress").ClickAsync();
         await sample.Cell("join", "Progress").ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
         await sample.Keyboard.PressAsync("Control+d");
-        await Expect(sample.Cell("api", "Progress")).ToHaveTextAsync("10%");
-        await Expect(sample.Cell("join", "Progress")).ToHaveTextAsync("10%");
+        await Expect(sample.Cell("api", "Progress").Locator(".mussel-gantt-percent")).ToHaveTextAsync("10%");
+        await Expect(sample.Cell("join", "Progress").Locator(".mussel-gantt-percent")).ToHaveTextAsync("10%");
         await sample.ShowColumnsAsync(false);
         await sample.Cell("api", "Name").ClickAsync();
         await sample.Cell("join", "Name").ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });

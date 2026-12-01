@@ -26,6 +26,7 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Assignment | A pairing of a task and a resource. A task can have several resources assigned |
 | Progress | % complete (0 to 100). The state (not started, in progress, complete) comes from the % |
 | Status date | The date at which progress is checked. The timeline draws a line on it (the status date of MS Project) |
+| Progress line | A line from the end of the date of progress through the progress points of late and ahead tasks (the progress line of MS Project) |
 | Table | The table of tasks on the left. Values are typed into its cells |
 | Timeline | The time axis on the right. It draws the bars, the dependency lines and the shading of non-working days |
 | Number column | The leftmost column of the table. It shows row numbers or WBS numbers, and the predecessor column is written with the same numbers |
@@ -187,10 +188,10 @@ Through the methods of a snapshot.
 | Numbers | Row numbers (from 1 in table order) and WBS numbers (`1`, `1.2`, `1.2.3`) |
 | Dates | Durations, the start, finish and progress of groups, states, and the start, finish and progress of the whole schedule |
 | Dependencies | The predecessors and successors of a task, the dependency between two tasks, violations (Scheduling) |
+| Progress by a date | Whether a task, a group or the whole schedule is on schedule, late or ahead at the end of a date, the expected progress, the working days off, the reason of a delay (start, progress or finish), and the late tasks in table order (Timeline) |
 | Assignments | The resources assigned to a task, the tasks a resource is assigned to |
 | Calendar | Whether a date is a working day, the name and color of a date, the previous and next working days, counting working days (the working days between two dates, a date plus working days) |
-
-There is no critical path or slack in the first version (Scheduling).
+| Critical path | The critical tasks and groups, the critical dependencies, and the slack and late finish of each task (Dependency lines. Added after 1.0.0) |
 
 ### Use without a view
 
@@ -277,7 +278,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF.
 - Lag values are from −9,999 to 9,999
 - A search for a working day throws when it finds none within 3,660 days (a calendar with a long run of non-working date entries)
 
-Constraints, the critical path, slack and baselines are planned for the next version. Deadlines, scheduling from the finish date, a preview of pushes and showing what decides a date are added later, when needed.
+Constraints and baselines are planned for the next version (the critical path and slack were added after 1.0.0, in Dependency lines). Deadlines, scheduling from the finish date, a preview of pushes and showing what decides a date are added later, when needed.
 
 ## 📋 Table
 
@@ -293,14 +294,15 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 | Start, finish | The date with the day of the week |
 | Predecessors | The list of predecessors (in the form `2FS+3d`) |
 | Resources | The names of the assigned resources |
-| Progress | A small bar and the % |
+| Progress | A small bar at the left, and the % at the right (the ! of delays before the %) |
 | Automatic or manual | A mark on manual tasks |
 | Notes | The first line of the notes |
+| Slack | The total slack in working days with the unit text (Critical path and slack in Dependency lines). Empty for completed tasks |
 | App columns | Drawn by the app with a component (`RenderFragment`). Not edited in the table |
 
-- The columns and their order, header texts, widths, whether each is shown, and whether the user can hide it (yes by default) are set by the column list, a parameter of the view. The default list shows number, name, duration, start, finish, predecessors, resources and progress, and hides automatic or manual and notes
+- The columns and their order, header texts, widths, whether each is shown, and whether the user can hide it (yes by default) are set by the column list, a parameter of the view. The default list shows number, name, duration, start, finish, predecessors, resources and progress, and hides automatic or manual, notes and slack
 - The number column is at the left edge. The user cannot hide it, because it is the key to the numbers in the predecessor column
-- Texts and formats (unit texts, days of the week, separators) are in Languages. Cell editing is in Table input. The number column, and the duration, start, finish and progress of groups, are read-only
+- Texts and formats (unit texts, days of the week, separators) are in Languages. Cell editing is in Table input. The number and slack columns, and the duration, start, finish and progress of groups, are read-only
 - Text is clipped at the cell edge, and clipped text shows in full as the tooltip
 - A column is resized by dragging the right edge of its header. When the columns together are wider than the table, they scroll sideways inside the table. A horizontal scroll bar of the table shows below it, and the columns also move with a horizontal wheel over the table (Shift+wheel), a sideways swipe and moving between cells
 - A number of columns, set by a parameter of the view, is frozen from the start of the column list, and those columns stay when the table scrolls sideways. Hidden columns count too (with number and name frozen and name hidden, only number stays). The default is 1, the number column only (as Lock first column in MS Project). A count above the number of columns freezes all of them, and frozen columns stay frozen even when they are wider than the table (as `FrozenColumns` in MusselSheet)
@@ -335,6 +337,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 ### Rows and the header
 
 - All rows have the same height, set by a parameter of the view (28 pixels by default). The rows of the timeline have the same height
+- A CSS variable (`--mussel-gantt-font`) sets the typeface and the size of the text (12 pixels by default). The row height does not change with the text size
 - The header is one row, as high as the header of the timeline (Timeline)
 - The table and the timeline are in one container and scroll vertically together. The table stays at the left, and its columns move sideways only inside the table
 - The background color of group rows is in Colors
@@ -371,7 +374,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 | Automatic or manual | ▼ and Alt+Down open a list | As a list in MusselSheet |
 | Notes | Text with line breaks. Alt+Enter adds a line break | As typed |
 
-- The number column, and the duration, start, finish and progress of groups, are input-disabled (they can still be selected and copied)
+- The number and slack columns, and the duration, start, finish and progress of groups, are input-disabled (they can still be selected and copied)
 - The text of durations, dates, predecessors and progress is read after full-width ASCII becomes half-width, as in MusselSheet
 - Input into a cell of the empty last row adds a new task, then writes the value (Table)
 - The edit text (the text when editing starts, and the copied text) is the short form without the day of the week for dates (with a four-digit year; when the short date of the culture has more than digits, `/`, `.` and `-`, the fields in the order of the culture with `/`, as in MusselSheet), the number without `%` for progress, and the name for automatic or manual (the cell of the table shows only the manual mark). The others are the same as shown
@@ -448,6 +451,11 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 
 - The start or finish cell of a task with a violation (the one that breaks the rule) gets a red underline, with the reason as the tooltip (Violations in Scheduling)
 
+### Delay marks
+
+- The progress cell of a late task gets a "!" before the %, with the reason and the working days late as the tooltip, for example "Behind schedule (4.2d)" (Today and the status date in Timeline)
+- When the progress column is hidden, the name cell carries the same text as its description
+
 ### Task information
 
 - There is no dialog to edit all the fields of a task. Shift+F2 runs the "Task information" command, and the app opens its own dialog (Selection, commands and keys)
@@ -470,10 +478,11 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 | 1.5 to under 6 | Year | Month |
 | Under 1.5 | Year | Quarter |
 
+- The widths in the table are for text of 12 pixels. The view measures its text size and scales the widths where the tiers change by the same ratio (26.7 or more for the day tier at 16 pixels). Whether the text of the week tier fits, and the widths of texts in exports, also use the measured size
 - A parameter of the view sets the first day of the week (Monday by default). Week numbers follow ISO 8601 when weeks start on Monday, and otherwise the week that contains January 1 is week 1
 - The formats of the header texts are in Languages. The app can pass a format per unit to change them. Fiscal years are added later, when needed
 - Both tiers are as high as a row
-- The day tier shows the day of the week in one letter under the date. The week tier shows only the first day of the week when the text does not fit the width of the week
+- The day tier shows the day of the week in one letter under the date, at 10/12 of the text size. The week tier shows only the first day of the week when the text does not fit the width of the week
 - A parameter of the view chooses the vertical grid lines: none, at the borders of the lower tier units, at the borders of the upper tier units, or both (the lower tier by default). The lines of the upper tier are drawn with a CSS variable of a darker color. Horizontal lines are drawn at the borders of rows
 
 ### Zooming
@@ -506,9 +515,21 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 
 - The today line is drawn vertically through the middle of the column of today. The view gets today from its `TimeProvider`, and draws the line again when the date changes. A parameter of the view turns it off (on by default)
 - The status date line is drawn at the right edge of the column of the status date (the end of that day), with a label in the header (the status date). Without a status date, neither shows
+- Progress is judged at the end of the date of progress: the status date by default, or the day before today when the `ProgressDate` parameter of the view is `Today` (today has not ended). Without that date, no delay shows
+- A task is late when its progress is below the expected progress: the working days from its start to that date over its duration, rounded down to a whole percent. A milestone, or a task of no working days, expects 100 once its finish is on or before the date. A delay has one reason: the finish (its finish has passed), the start (0% after its start), or the progress. Groups and the total row are judged by their rolled-up dates and progress
+- Late tasks get diagonal stripes in their own color from their progress point to that date (to their finish when it comes first). Milestones are striped whole, and circles over their late part. The `ShowLateTasks` parameter turns the stripes and the delay marks of the table off (on by default)
+- The progress line runs down from the end of that date, bends to the progress point of every late or ahead row (left for delays, right for tasks ahead, as in MS Project), and goes straight past the rows on schedule, over the rows drawn. The `ShowProgressLine` parameter shows it (off by default)
 - The colors of the lines are in Colors
 
-Markers and range bands (sprints, vacations and so on), custom time units, and marks pointing to bars outside the view are added later, when needed.
+### Markers and periods
+
+- The `Markers` parameter of the view takes a list of `GanttMarker`. One without `Finish` is a date marker, and one with `Finish` is a period from `Start` to `Finish`. They are not data of the Gantt (not saved, not undone), so the app passes its own sprints, freezes, release decisions and events as they are
+- A date marker is a dashed vertical line through the middle of the column of its date. A period is a light fill from the start of its first day to the end of its last day. Both are drawn behind the dependency lines and the bars, over the shading of non-working days
+- The text shows in the upper tier of the header, where the status date label is. A date marker gets a label in its color with white text at the right of its line (up to 160 pixels wide for text of 12 pixels, scaled with the text size), and a period a light label across its width with text in its color. Text that does not fit is cut, and the whole text shows as a tooltip. Later markers lie over earlier ones, and the status date label over all of them. A marker without text has no label
+- `Color` is the color of one marker (CSS color syntax, as for tasks; other values are ignored). The default colors are CSS variables (Colors)
+- A period whose finish is before its start is not drawn. Markers take no clicks
+
+Custom time units and marks pointing to bars outside the view are added later, when needed.
 
 ## 🟦 Drawing bars
 
@@ -524,7 +545,7 @@ Tasks are drawn in the rows of the timeline. Every shape lies from the left edge
 | Group | A bar of the same shape as an ordinary one, with a frame |
 | Total row (Table) | The same as a group |
 
-- CSS variables set the bar height (a ratio of the row height) and the corner radius (0.6 and 0 by default). Circles and diamonds follow the bar height
+- CSS variables set the bar height (a ratio of the row height) and the corner radius (0.6 and 0 by default). Circles and diamonds follow the bar height of the whole view
 - Manual tasks get a dashed frame
 - Tasks with a violation get a red frame (Violations in Scheduling)
 - The colors are in Colors
@@ -549,11 +570,11 @@ Tasks are drawn in the rows of the timeline. Every shape lies from the left edge
 
 ### Tooltips
 
-- The tooltip of a bar is an SVG `<title>` (as in MusselDiagram). It holds the name, the start to the finish, the duration, the progress, the resources, and the reason of a violation when there is one
+- The tooltip of a bar is an SVG `<title>` (as in MusselDiagram). It holds the name, the start to the finish, the duration, the progress, the resources, the reason of a violation when there is one, and the delay when the task is late
 - The app can replace the content with a function that returns text from a task. The text is never parsed as HTML
 - Tooltips do not show on touch
 
-Baseline bars (two tiers for one task) are planned for the next version. Bars drawn by components, split tasks, deadline and delay marks, tasks shown over their group bars, and fading the non-working parts of bars are added later, when needed.
+Baseline bars (two tiers for one task) are planned for the next version. Bars drawn by components, split tasks, deadline marks, tasks shown over their group bars, and fading the non-working parts of bars are added later, when needed.
 
 ## ↔️ Dragging bars
 
@@ -628,7 +649,7 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - An end inside a collapsed group goes to the row of its nearest visible ancestor. A line whose two ends fall on the same row is not drawn
 - The lines of violating dependencies are red (Violations in Scheduling). The colors and widths are CSS variables (Colors)
 - A line is hit within 5 px on each side
-- The stacking order, from back to front: the shading of non-working days → the grid lines → the dependency lines → the bars → the bar labels → the today and status date lines → the selected lines → the handles
+- The stacking order, from back to front: the shading of non-working days → the grid lines → markers and periods → the dependency lines → the bars → the bar labels → the today and status date lines → the progress line → the selected lines → the handles
 - A parameter of the view hides the dependency lines (the dependencies stay)
 
 ### Creating
@@ -672,7 +693,24 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - The checks are the same as when creating, and the dependency being moved counts neither for "a task already linked to it" nor for cycles
 - Releasing on empty space puts the end back. No handle shows at an end on a task whose dependencies are turned off
 
-Highlighting the paths of the selected tasks, limiting the types that can be created, the strength of dependencies, labels on lines and marks for ends outside the view are added later, when needed.
+### Task path
+
+- With the task path on, the dependency lines of the path of the active task (the row of the active cell, or the selected bar) are colored, as in Task Path of MS Project. The lines toward the task are in the predecessor color, and the lines away from it in the successor color, followed all the way. The bars and lines off the path are dimmed, and the table does not change
+- A dependency without slack (the date it asks for is the date the task has) is a solid line, and one with slack a light dashed line. The driving predecessors are the tasks reached back through dependencies without slack, and the driven successors are the tasks that dependencies without slack push (automatic, 0%). A started or manual task has no driving predecessors. Dependencies of a group count for its descendants, as in scheduling
+- The path follows the active task. Of several selected tasks, only the active one counts. With a group active, the lines inside the group stay as they are
+- The `ShowTaskPath` parameter of the view and the `TaskPath` command turn it on and off (off by default), and an event reports the change. While it is on, its item in the context menu has a check mark
+- The core returns the path of a task: the predecessors, the driving predecessors, the successors and the driven successors in table order, the dependencies of the path, and those without slack. Export does not draw the path
+
+### Critical path and slack
+
+- With the critical path on, the tasks whose total slack is at most a limit have a line in the critical color (3 thick) in the gap under their bars, and the dependencies between two critical ends without slack are drawn thicker in the critical color. Milestones and groups get the line too, and a group is critical when a descendant is critical. Completed tasks are left out. The fill, frame and hatching of bars and the table do not change
+- The slack is the working days from the current finish to the late finish, found by one backward pass from the project finish (the latest finish), with the current dates as the earliest dates. It is negative when the late finish comes first. Dependencies count the same for automatic and manual tasks and any progress, and a gap before a successor counts as slack of the predecessor. The slack of a group is the smallest slack of its descendants
+- The limit is a parameter of the view (working days, 0 by default). Another parameter counts from the end of each chain instead of the project finish (multiple critical paths, as in MS Project. A task without successors has its own finish as its late finish)
+- While it is on, tasks and milestones with slack have a thin dashed line behind their bars from the current finish to the late finish, with a short vertical line at its end, and the tooltip has a line for the slack. The Slack column of the table (hidden by default, read-only, empty for completed tasks) shows the slack even when the critical path is off, and is in copies and exports
+- The `ShowCriticalPath` parameter of the view and the `CriticalPath` command turn it on and off (off by default), and an event reports the change. It is next to the task path in the context menu, with a check mark while it is on. Export draws it while it is on. With the task path on too, lines take the colors of the task path, and the lines under bars and the slack lines stay. Lines with violations stay red
+- The core returns the critical tasks and groups, the critical dependencies, and the slack and late finish of each task
+
+Limiting the types that can be created, the strength of dependencies, labels on lines and marks for ends outside the view are added later, when needed.
 
 ## 🎨 Colors
 
@@ -714,13 +752,13 @@ A parameter of the view chooses how colors are decided. The default is Group.
 
 - Light colors are made with CSS `color-mix` (oklch), and the mixing ratios are CSS variables. In browsers without it, `@supports` uses the same ratio as the opacity
 - In dark mode, the background color mixed in is dark too
-- Dependency lines, violations, the selection, the today and status date lines and the shading of non-working days do not use task colors. Each has its own CSS variable
+- Dependency lines, the task path, the critical path, violations, the selection, the today and status date lines, the progress line, markers and periods, the delay marks of the table and the shading of non-working days do not use task colors. Each has its own CSS variable
 - No text is written inside bars, so the text color is always the text CSS variable (the shared `--mussel-primary-text` by default)
 
 ### CSS variables and dark mode
 
 - Colors are CSS variables, which the app changes from any selector. The Gantt variables (`--mussel-gantt-…`) default to the shared `--mussel-primary-text`, `--mussel-muted-text`, `--mussel-grid-line` and `--mussel-font-family`
-- The variables are the default colors of tasks and groups, the 8 colors of the palette, the 2 ratios of the light colors, non-working days, today, the status date, dependency lines, violations, the selection, the background, the grid lines (lower and upper tiers), the line at the border of the frozen columns, and the Saturday and Sunday text of the header. Their names and defaults are in [API.md](API.md)
+- The variables are the default colors of tasks and groups, the 8 colors of the palette, the 2 ratios of the light colors, the frame of bars (width and dashes), the background of rows, non-working days, today, the status date, markers, periods (the fill and the label text), delays, the progress line, dependency lines, the task path (predecessors, successors and the dimming), the critical path (lines and slack), violations, the selection, the background, the grid lines (lower and upper tiers), the line at the border of the frozen columns, and the Saturday and Sunday text of the header. Their names and defaults are in [API.md](API.md)
 - `mussel-dark` on a container or on the view switches to the dark values
 - How the colors of tasks and resources are checked is in Model (only CSS color syntax is accepted)
 
@@ -730,7 +768,16 @@ A parameter of the view chooses how colors are decided. The default is Group.
 - The colors are CSS color strings, and automatic colors are CSS variables (`var(--mussel-gantt-palette-N)`). For a legend outside the view, the class `mussel-gantt-colors` on its container gives it the same color variables as the view (dark mode switches with `mussel-dark`)
 - Readable colors passed in the `Palette` parameter of the view come back as color strings, not as variables (outside the view, the variables set on the elements of the view do not apply)
 
-Colors by state or kind, conditional styles, and functions that return colors are added later, when needed.
+### Styles by condition
+
+- The `TaskClass` parameter of the view takes a function from a task to CSS class names separated by spaces. The classes go on the bar and on the table row of the task, and on its rows in exports. Names that are not CSS class names (letters, digits, `-` and `_`, starting with a letter, `_`, or `-` and a letter) and names starting with `mussel-gantt-` are left out. The function is called again when the tasks or the function change
+- The view also adds state classes to bars and rows: `mussel-gantt-is-complete`, `mussel-gantt-is-in-progress` and `mussel-gantt-is-not-started` from the progress, `mussel-gantt-is-late` and `mussel-gantt-is-ahead` when there is a date of progress (even with the stripes turned off), and `mussel-gantt-is-critical` while the critical path is shown. Groups and the total row use their rolled-up values, and the total row gets only the state classes
+- The app's CSS changes the look through CSS variables on those classes. For bars: `--mussel-gantt-fill` (the color), `--mussel-gantt-rest-mix` (the lightness of the rest), `--mussel-gantt-frame-width` and `--mussel-gantt-frame-dash` (a frame and its dashes), `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius`. Milestones and one-day circles keep the height of the whole view. For rows: `--mussel-gantt-text` (the text of the row, the bar label and the exported cells) and `--mussel-gantt-row-background` (the background of the row, over the group color, with the selection, the active cell and cell ranges on top). The rows of the timeline are not filled
+- A selector of the class alone (`.late { … }`) reaches the bar, the row and the export. The parts inside bars are not part of the contract
+- The frame of a violation stays red and solid. In forced colors, colors set through classes give way to the system colors, and frames, dashes, heights and radii stay
+- The legend returns only the color sources of the color mode, without the colors of classes
+
+Classes for dependency lines are added later, when needed.
 
 ## 🖱️ Selection, commands and keys
 
@@ -778,12 +825,16 @@ Colors by state or kind, conditional styles, and functions that return colors ar
 | Go to today, to the selected task, to the start, to the end | `ScrollToToday`, `ScrollToTask`, `ScrollToStart`, `ScrollToEnd` | — |
 | Select all | `SelectAll` | Ctrl+A |
 | Reschedule | `Reschedule` | — |
+| Task path | `TaskPath` | — |
+| Critical path | `CriticalPath` | — |
 
 - Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected
 - Delete deletes the selected tasks (with their descendants) and dependencies (Model). Delete with cells selected clears values (Table input)
 - Expand and collapse act on the selected groups. Expand to level takes the level (1 to 9) as its argument
 - Task information is enabled only when the app has replaced what it does (there is no built-in dialog)
 - Reschedule pushes all the moving tasks again (Scheduling)
+- Task path turns the task path on and off, and is checked while it is on (Task path in Dependency lines)
+- Critical path turns the critical path and slack on and off, and is checked while it is on (Critical path and slack in Dependency lines)
 - The keys of cell input in the table (F2, Enter, Tab, arrows, Ctrl+D, Ctrl+Enter, Ctrl+; and so on) are in Table input, and are not commands
 
 ### Keys
@@ -796,7 +847,7 @@ Colors by state or kind, conditional styles, and functions that return colors ar
 ### Context menu
 
 - It opens by right-click on a cell, a row, a column header, a bar, a line or the background, by Shift+F10, or by the menu key. A right-click outside the selection first selects there. A right-click on a column header does not change the selection. It does not open on touch
-- The task items are cut, copy, paste, insert task, delete, indent, outdent, link, unlink and task information. The line items are open the dialog and delete
+- The task items are cut, copy, paste, insert task, delete, indent, outdent, link, unlink, task path and critical path (with a check mark while each is on) and task information. The line items are open the dialog and delete
 - The column items are hide this column, and show that column for each hidden column (with its header text). Opened on a column header, the menu has only the column items, and opened on a cell, it has them after the task items (they work from the keyboard too, as the cell menu of MusselSheet has the column commands). For a column that cannot be hidden, the hide item is disabled
 - The app can hide items and add items at the end (in the same form as `Menu.Hidden` and `Menu.Items` of MusselSheet). Opening, keys and closing are as in MusselSheet
 - C# decides the items and whether each is enabled every time the menu opens, and JS draws them (one round trip per opening)
@@ -994,9 +1045,9 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - `ExportSvgAsync` of the view returns the table and the timeline as one SVG. The table is drawn as SVG text
 - The rows are all the rows shown with the current expanded and collapsed groups (without the virtualization that draws only what is visible). The empty row is left out. The table has only the shown columns. Whether to include the table, and the time range (the range of all the tasks, or the visible range), can be chosen (by default the table is included, with the range of all the tasks)
 - The range of all the tasks goes from the day before the first task to the day that holds the right end of the bar labels. The visible range is the days visible on the screen. Both are kept inside the time range (Timeline)
-- Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it
+- Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it, and the label of a period starts at that edge
 - Without tasks, nothing is returned (no content and no reason)
-- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines and the dependency lines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines and tooltips are left out
+- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, and the progress line are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines and tooltips are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs
@@ -1015,7 +1066,7 @@ Reading and writing the MS Project format (MSPDI), PDF and printing are added la
 ### Drawing only what is visible
 
 - The table and the timeline draw only the visible rows, extended by half the height of the view above and below. The drawn rows are aligned to blocks of 16 rows, and unchanged blocks are not drawn again. All rows have the same height, so their positions are computed
-- The timeline draws only the visible time range, extended by the width of the view to the left and to the right (header text, grid lines, the shading of non-working days, the today and status date lines). The shading of non-working days is drawn as one element
+- The timeline draws only the visible time range, extended by the width of the view to the left and to the right (header text, grid lines, the shading of non-working days, the today and status date lines, markers and periods). The shading of non-working days is drawn as one element
 - Bars are drawn only when they are in the drawn rows and reach into the drawn time range. Dependency lines are drawn only when they cross the drawn area (even with both ends outside it)
 - When scrolling goes beyond the drawn area, and when zooming stops, the area is computed again and the missing parts are drawn (as the culling of MusselDiagram)
 - Export draws everything, without virtualization (Saving and export)
@@ -1055,7 +1106,7 @@ The code of the core, the component and JS knows no language. A language is data
 | Follows | What |
 |---|---|
 | `Culture` of the view (`CurrentCulture` by default) | Date formats, reading dates, header formats, list separators, unit texts |
-| `CurrentUICulture` | Texts (the display names of commands, column headers, the name of the total row, reasons, issues, violation texts, and the items of dialogs and menus) |
+| `CurrentUICulture` | Texts (the display names of commands, column headers, the name of the total row, reasons, issues, violation texts, delay texts, and the items of dialogs and menus) |
 
 - Items are looked up from the culture to its parents (`ja-JP`, `ja`, the empty name). Items not set and empty items do not count, and items found nowhere are English
 - Reasons, issues and violations have a kind and arguments, and their texts are format strings filled with the arguments (as in MusselDiagram)
@@ -1072,7 +1123,7 @@ The code of the core, the component and JS knows no language. A language is data
 
 | Item | Use | Japanese |
 |---|---|---|
-| Texts | The display names of commands, column headers, the name of the total row, reasons, issues, violation texts, and the items of dialogs and menus | Japanese texts |
+| Texts | The display names of commands, column headers, the name of the total row, reasons, issues, violation texts, delay texts, and the items of dialogs and menus | Japanese texts |
 | Unit texts | Showing and reading durations and lags | `日` for working days, `暦日` for calendar days |
 | List separators | Showing and reading the lists of predecessors and resources | `,` for showing; `,`, `、` and `;` for reading |
 | Date format with the day of the week | The start and finish in the table | The form `2026/11/28(土)` (the short date of the culture followed by the day of the week) |
@@ -1103,7 +1154,7 @@ The keyboard and screen readers work through the table. The timeline shows the s
 | Table | `treegrid`. `aria-rowcount` and `aria-colcount` count the header and the rows that are not drawn, and do not count hidden columns |
 | Row | `row`, with `aria-rowindex` (from 1, counting the header), `aria-level`, `aria-setsize` and `aria-posinset`. Group rows have `aria-expanded` |
 | Header | `columnheader`, `aria-colindex` |
-| Cell | `gridcell`, `aria-colindex`. `aria-readonly` when input-disabled. `aria-invalid` on a date with a violation (the reason is the tooltip `title`, read as the description). The automatic or manual cell shows only the manual mark, so its `aria-label` holds the name |
+| Cell | `gridcell`, `aria-colindex`. `aria-readonly` when input-disabled. `aria-invalid` on a date with a violation (the reason is the tooltip `title`, read as the description). The progress cell of a late task has the delay as its `title`, and when the progress column is hidden, the name cell has it as `aria-description`. The automatic or manual cell shows only the manual mark, so its `aria-label` holds the name |
 | Input element, menu, list | As in MusselSheet (the input element is outside the grid, and its name is "Cell input"; `menu`, `menuitem`, `listbox`, `option`) |
 | Timeline | `aria-hidden` |
 | Live region | `status` (`aria-live="polite"`) |
@@ -1114,7 +1165,14 @@ The keyboard and screen readers work through the table. The timeline shows the s
 ### Not by color alone
 
 - Violations show not only as red lines but also as the underline in the table and the text of the tooltip. Manual tasks are told apart by their dashed frames, and groups by their frames
+- Delays show not only by color but by the diagonal stripes, the "!" of the table and the text of the tooltip
 - The completed part and the rest differ in the lightness of the same color
 - Groups and resources also show in the indentation of the names and in the resources column of the table
 
-Forced colors (high contrast) are planned for the next version. Putting the focus on bars and lines, and moving it to and from the table, is added later, when needed.
+### Forced colors
+
+- In forced colors, such as the high contrast of Windows, the fills, lines and texts of the chart use the four system colors Canvas, CanvasText, GrayText and Highlight. The colors of tasks and resources, and colors set through classes, are not shown, and shapes tell the meanings apart
+- The rest of a bar is a frame and the completed part is filled. Delays are stripes, groups have frames, manual tasks dashed frames, violations thick frames and dotted dependency lines, and critical tasks lines under the bars and thick dependency lines. Date markers are dashed lines, and periods have dashed lines at their start and end instead of a fill, with CanvasText labels in Canvas text like the status date label. Non-working days and grid lines are GrayText, and selected bars and lines Highlight
+- Selected rows and cell ranges of the table, the focus of menus and lists, and the selected day of the date popup have a Highlight background with HighlightText text
+
+Putting the focus on bars and lines, and moving it to and from the table, is added later, when needed.

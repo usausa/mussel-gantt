@@ -31,7 +31,8 @@ public sealed record GanttColumn
         new() { Kind = GanttColumnKind.Resources, Width = 120 },
         new() { Kind = GanttColumnKind.Progress, Width = 96 },
         new() { Kind = GanttColumnKind.Mode, Width = 56, Visible = false },
-        new() { Kind = GanttColumnKind.Notes, Width = 160, Visible = false }
+        new() { Kind = GanttColumnKind.Notes, Width = 160, Visible = false },
+        new() { Kind = GanttColumnKind.Slack, Width = 64, Visible = false }
     ];
 
     public string Id => Key ?? Kind.ToString();

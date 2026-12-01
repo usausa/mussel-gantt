@@ -109,6 +109,30 @@ public sealed class GanttSnapshot
 
     public ImmutableArray<GanttViolation> GetTaskViolations(string taskId) => Index.ViolationsOf(taskId);
 
+    public GanttScheduleStatus GetScheduleStatus(string taskId, DateOnly asOf) =>
+        Index.Rows.TryGetValue(taskId, out var row) ? ScheduleAt(row, asOf) : ScheduleRules.OnSchedule;
+
+    public GanttScheduleStatus GetScheduleStatus(DateOnly asOf) =>
+        (Start is { } start) && (Finish is { } finish) ? ScheduleRules.Schedule(Work, start, finish, Work.Count(start, finish), false, Progress, asOf) : ScheduleRules.OnSchedule;
+
+    public GanttTaskPath GetTaskPath(string taskId) => Index.Rows.TryGetValue(taskId, out var row) ? TaskPaths.Find(this, row) : GanttTaskPath.Empty;
+
+    public GanttCriticalPath GetCriticalPath(int slackLimit, bool multipleCriticalPaths) => CriticalPaths.Find(this, slackLimit, multipleCriticalPaths);
+
+    public ImmutableArray<GanttTask> GetLateTasks(DateOnly asOf)
+    {
+        var builder = ImmutableArray.CreateBuilder<GanttTask>();
+        for (var row = 0; row < Tasks.Length; row++)
+        {
+            if (ScheduleAt(row, asOf).State == GanttScheduleState.Late)
+            {
+                builder.Add(Tasks[row]);
+            }
+        }
+
+        return builder.ToImmutable();
+    }
+
     public GanttResource? FindResource(string id) => Index.Resources.GetValueOrDefault(id);
 
     public ImmutableArray<GanttResource> GetAssignedResources(string taskId) =>
@@ -139,6 +163,10 @@ public sealed class GanttSnapshot
 
     internal IReadOnlyList<GanttDependency> PredecessorsOf(string id) => Index.Predecessors.GetValueOrDefault(id) ?? NoDependencies;
 
+    internal IReadOnlyList<GanttDependency> SuccessorsOf(string id) => Index.Successors.GetValueOrDefault(id) ?? NoDependencies;
+
+    internal int ParentAt(int row) => Index.ParentOf(row);
+
     internal int SizeAt(int row) => Index.Sizes[row];
 
     internal int PositionAt(int row) => Index.Positions[row];
@@ -148,6 +176,12 @@ public sealed class GanttSnapshot
     internal int LevelAt(int row) => Index.Levels[row];
 
     internal int DurationAt(int row) => DurationOf(Tasks[row]);
+
+    internal GanttScheduleStatus ScheduleAt(int row, DateOnly asOf)
+    {
+        var task = Tasks[row];
+        return ScheduleRules.Schedule(Work, task.Start, task.Finish, DurationOf(task), task.Kind == GanttTaskKind.Milestone, task.Progress, asOf);
+    }
 
     internal GanttSnapshot WithVersion(long version) => new(version, Tasks, Dependencies, Resources, Calendar, StatusDate);
 
@@ -282,6 +316,8 @@ public sealed class GanttSnapshot
             dependencyViolations.GetOrAdd(key, static (dependencyKey, lookup) => lookup.BuildIsViolated(dependencyKey), this);
 
         public int SiblingCount(int row) => parents[row] >= 0 ? Children[snapshot.Tasks[parents[row]].Id].Count : TopLevel.Length;
+
+        public int ParentOf(int row) => parents[row];
 
         private bool IsLeaf(int row) => Sizes[row] == 1;
 

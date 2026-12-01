@@ -307,7 +307,7 @@ public sealed class CellTests : BunitContext
 
         Assert.Equal(("1", "3", "2"), (y.GetAttribute("aria-level"), y.GetAttribute("aria-setsize"), y.GetAttribute("aria-posinset")));
         Assert.Equal(("2", "2", "2", "true"), (rows["g2"].GetAttribute("aria-level"), rows["g2"].GetAttribute("aria-setsize"), rows["g2"].GetAttribute("aria-posinset"), rows["g"].GetAttribute("aria-expanded")));
-        Assert.Equal([.. Enumerable.Range(1, 10).Select(static x => x.ToString(CultureInfo.InvariantCulture))], y.QuerySelectorAll(".mussel-gantt-cell").Select(static x => x.GetAttribute("aria-colindex")));
+        Assert.Equal([.. Enumerable.Range(1, 11).Select(static x => x.ToString(CultureInfo.InvariantCulture))], y.QuerySelectorAll(".mussel-gantt-cell").Select(static x => x.GetAttribute("aria-colindex")));
         Assert.Equal("true", y.QuerySelector("[data-col='Start']")!.GetAttribute("aria-invalid"));
         Assert.False(y.QuerySelector("[data-col='Finish']")!.HasAttribute("aria-invalid"));
         Assert.Equal(GanttTexts.English.Modes[GanttTaskMode.Manual], y.QuerySelector("[data-col='Mode']")!.GetAttribute("aria-label"));

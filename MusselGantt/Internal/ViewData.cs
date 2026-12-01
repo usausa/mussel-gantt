@@ -24,6 +24,8 @@ internal sealed class ViewColumns
         All = all;
         Shown = shown;
         FrozenCount = frozenCount;
+        HasProgress = shown.Exists(static x => x.Kind == GanttColumnKind.Progress);
+        HasSlack = shown.Exists(static x => x.Kind == GanttColumnKind.Slack);
         Styles = [.. Enumerable.Range(0, shown.Count).Select(static i => $"width:var(--mussel-gantt-col-{i.ToString(System.Globalization.CultureInfo.InvariantCulture)})")];
     }
 
@@ -34,6 +36,10 @@ internal sealed class ViewColumns
     public IReadOnlyList<GanttColumn> Shown { get; }
 
     public int FrozenCount { get; }
+
+    public bool HasProgress { get; }
+
+    public bool HasSlack { get; }
 
     public double FrozenWidth
     {
@@ -75,9 +81,13 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
 
     public string Notes { get; init; } = string.Empty;
 
+    public string Slack { get; init; } = string.Empty;
+
     public string? StartIssue { get; init; }
 
     public string? FinishIssue { get; init; }
+
+    public string? Late { get; init; }
 
     public string? Color { get; init; }
 
@@ -98,6 +108,8 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public int Position { get; init; }
 
     public int SetSize { get; init; }
+
+    public string Classes { get; init; } = string.Empty;
 }
 
 internal enum BarShape
@@ -132,4 +144,16 @@ internal sealed record BarRowData(string Id, BarShape Shape, double Left, double
     public int FinishDay { get; init; }
 
     public GanttTaskPermissions Permissions { get; init; } = GanttTaskPermissions.All;
+
+    public GanttScheduleState Schedule { get; init; }
+
+    public double Point { get; init; }
+
+    public double? LateEnd { get; init; }
+
+    public bool Critical { get; init; }
+
+    public double? SlackEnd { get; init; }
+
+    public string Classes { get; init; } = string.Empty;
 }

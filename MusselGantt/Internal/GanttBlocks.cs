@@ -80,6 +80,10 @@ internal sealed class GanttBarBlock : ComponentBase
 
     private int renderedHeight;
 
+    private string? renderedHatch;
+
+    private TaskPathView? renderedPath;
+
     [Parameter]
     [EditorRequired]
     public IReadOnlyList<BarBlockItem> Bars { get; set; } = default!;
@@ -87,12 +91,22 @@ internal sealed class GanttBarBlock : ComponentBase
     [Parameter]
     public int RowHeight { get; set; }
 
-    protected override bool ShouldRender() => (RowHeight != renderedHeight) || !BlockItems.Same(renderedBars, Bars);
+    [Parameter]
+    [EditorRequired]
+    public string Hatch { get; set; } = default!;
+
+    [Parameter]
+    public TaskPathView? Path { get; set; }
+
+    protected override bool ShouldRender() =>
+        (RowHeight != renderedHeight) || !ReferenceEquals(Hatch, renderedHatch) || !ReferenceEquals(Path, renderedPath) || !BlockItems.Same(renderedBars, Bars);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedBars = Bars;
         renderedHeight = RowHeight;
+        renderedHatch = Hatch;
+        renderedPath = Path;
         foreach (var bar in Bars)
         {
             builder.OpenComponent<GanttBarRow>(0);
@@ -100,6 +114,8 @@ internal sealed class GanttBarBlock : ComponentBase
             builder.AddComponentParameter(1, nameof(GanttBarRow.Data), bar.Data);
             builder.AddComponentParameter(2, nameof(GanttBarRow.Index), bar.Index);
             builder.AddComponentParameter(3, nameof(GanttBarRow.RowHeight), RowHeight);
+            builder.AddComponentParameter(4, nameof(GanttBarRow.Hatch), Hatch);
+            builder.AddComponentParameter(5, nameof(GanttBarRow.Dimmed), (Path is not null) && (bar.Data.Id.Length > 0) && !Path.Keeps(bar.Data.Id));
             builder.CloseComponent();
         }
     }
@@ -107,9 +123,27 @@ internal sealed class GanttBarBlock : ComponentBase
 
 internal sealed class GanttLinkBlock : ComponentBase
 {
+    private static readonly string[] Classes =
+    [
+        "mussel-gantt-link",
+        "mussel-gantt-link mussel-gantt-link-bad",
+        "mussel-gantt-link mussel-gantt-path-predecessor",
+        "mussel-gantt-link mussel-gantt-path-predecessor mussel-gantt-path-slack",
+        "mussel-gantt-link mussel-gantt-path-successor",
+        "mussel-gantt-link mussel-gantt-path-successor mussel-gantt-path-slack",
+        "mussel-gantt-link mussel-gantt-off-path",
+        "mussel-gantt-link mussel-gantt-link-bad mussel-gantt-off-path",
+        "mussel-gantt-link mussel-gantt-link-critical",
+        "mussel-gantt-link mussel-gantt-link-critical mussel-gantt-off-path"
+    ];
+
     private IReadOnlyList<LinkItem>? renderedLinks;
 
-    private string? renderedArrow;
+    private LinkMarkers? renderedMarkers;
+
+    private TaskPathView? renderedPath;
+
+    private CriticalPathView? renderedCritical;
 
     [Parameter]
     [EditorRequired]
@@ -117,36 +151,43 @@ internal sealed class GanttLinkBlock : ComponentBase
 
     [Parameter]
     [EditorRequired]
-    public string Arrow { get; set; } = default!;
+    public LinkMarkers Markers { get; set; } = default!;
 
     [Parameter]
-    [EditorRequired]
-    public string BadArrow { get; set; } = default!;
+    public TaskPathView? Path { get; set; }
 
-    public static void Add(RenderTreeBuilder builder, LinkItem item, string arrow, string badArrow)
+    [Parameter]
+    public CriticalPathView? Critical { get; set; }
+
+    public static void Add(RenderTreeBuilder builder, LinkItem item, LinkMarkers markers, TaskPathView? path, CriticalPathView? critical)
     {
         var dependency = item.Dependency;
         var link = item.Data;
+        var onPath = (critical is not null) && critical.Contains(dependency.Key);
+        var look = path?.LookOf(dependency.Key, link.Bad, onPath) ?? TaskPathView.PlainLook(link.Bad, onPath);
         builder.OpenElement(0, "path");
         builder.SetKey(dependency.Key);
-        builder.AddAttribute(1, "class", link.Bad ? "mussel-gantt-link mussel-gantt-link-bad" : "mussel-gantt-link");
+        builder.AddAttribute(1, "class", Classes[(int)look]);
         builder.AddAttribute(2, "data-from", dependency.PredecessorId);
         builder.AddAttribute(3, "data-to", dependency.SuccessorId);
         builder.AddAttribute(4, "data-type", (int)dependency.Type);
         builder.AddAttribute(5, "d", link.Path);
-        builder.AddAttribute(6, "marker-end", link.Bad ? badArrow : arrow);
+        builder.AddAttribute(6, "marker-end", markers.UrlOf(look));
         builder.CloseElement();
     }
 
-    protected override bool ShouldRender() => !ReferenceEquals(Arrow, renderedArrow) || !BlockItems.Same(renderedLinks, Links);
+    protected override bool ShouldRender() =>
+        !ReferenceEquals(Markers, renderedMarkers) || !ReferenceEquals(Path, renderedPath) || !ReferenceEquals(Critical, renderedCritical) || !BlockItems.Same(renderedLinks, Links);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedLinks = Links;
-        renderedArrow = Arrow;
+        renderedMarkers = Markers;
+        renderedPath = Path;
+        renderedCritical = Critical;
         foreach (var item in Links)
         {
-            Add(builder, item, Arrow, BadArrow);
+            Add(builder, item, Markers, Path, Critical);
         }
     }
 }

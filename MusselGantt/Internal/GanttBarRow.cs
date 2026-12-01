@@ -14,6 +14,10 @@ internal sealed class GanttBarRow : ComponentBase
 
     private int renderedHeight;
 
+    private string? renderedHatch;
+
+    private bool renderedDimmed;
+
     [Parameter]
     [EditorRequired]
     public BarRowData Data { get; set; } = default!;
@@ -24,13 +28,22 @@ internal sealed class GanttBarRow : ComponentBase
     [Parameter]
     public int RowHeight { get; set; }
 
-    protected override bool ShouldRender() => !ReferenceEquals(Data, renderedData) || (Index != renderedIndex) || (RowHeight != renderedHeight);
+    [Parameter]
+    public string Hatch { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool Dimmed { get; set; }
+
+    protected override bool ShouldRender() =>
+        !ReferenceEquals(Data, renderedData) || (Index != renderedIndex) || (RowHeight != renderedHeight) || !ReferenceEquals(Hatch, renderedHatch) || (Dimmed != renderedDimmed);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedData = Data;
         renderedIndex = Index;
         renderedHeight = RowHeight;
+        renderedHatch = Hatch;
+        renderedDimmed = Dimmed;
         var data = Data;
         var classes = new StringBuilder("mussel-gantt-task");
         if (data.Group)
@@ -55,6 +68,16 @@ internal sealed class GanttBarRow : ComponentBase
         else if (data.Shape == BarShape.Dot)
         {
             classes.Append(" mussel-gantt-dot");
+        }
+
+        if (Dimmed)
+        {
+            classes.Append(" mussel-gantt-off-path");
+        }
+
+        if (data.Classes.Length > 0)
+        {
+            classes.Append(' ').Append(data.Classes);
         }
 
         builder.OpenElement(0, "g");
@@ -85,14 +108,13 @@ internal sealed class GanttBarRow : ComponentBase
             builder.CloseElement();
         }
 
-        var framed = data.Group || data.Manual || data.Violated;
         switch (data.Shape)
         {
             case BarShape.Bar:
-                AddBar(builder, framed);
+                AddBar(builder);
                 break;
             case BarShape.Dot:
-                AddDot(builder, framed);
+                AddDot(builder);
                 break;
             default:
                 AddDiamond(builder);
@@ -109,10 +131,52 @@ internal sealed class GanttBarRow : ComponentBase
             builder.CloseElement();
         }
 
+        if (data.Critical)
+        {
+            builder.OpenElement(110, "rect");
+            builder.AddAttribute(111, "class", "mussel-gantt-critical-mark");
+            builder.AddAttribute(112, "x", Svg.Number(data.Left));
+            builder.AddAttribute(113, "width", Svg.Number(data.Right - data.Left));
+            builder.CloseElement();
+        }
+
+        if (data.SlackEnd is { } end)
+        {
+            AddSlack(builder, end);
+        }
+
         builder.CloseElement();
     }
 
-    private void AddBar(RenderTreeBuilder builder, bool framed)
+    private void AddSlack(RenderTreeBuilder builder, double end)
+    {
+        var id = Hatch + "slack-" + Index.ToString(CultureInfo.InvariantCulture);
+        builder.OpenElement(120, "pattern");
+        builder.AddAttribute(121, "id", id);
+        builder.AddAttribute(122, "class", "mussel-gantt-slack-dashes");
+        builder.AddAttribute(123, "patternUnits", "userSpaceOnUse");
+        builder.AddAttribute(124, "width", "5");
+        builder.AddAttribute(125, "height", "8");
+        builder.OpenElement(126, "rect");
+        builder.AddAttribute(127, "class", "mussel-gantt-slack-dash");
+        builder.AddAttribute(128, "width", "3");
+        builder.AddAttribute(129, "height", "8");
+        builder.CloseElement();
+        builder.CloseElement();
+        builder.OpenElement(130, "rect");
+        builder.AddAttribute(131, "class", "mussel-gantt-slack");
+        builder.AddAttribute(132, "x", Svg.Number(Data.Right));
+        builder.AddAttribute(133, "width", Svg.Number(end - Data.Right));
+        builder.AddAttribute(134, "fill", $"url(#{id})");
+        builder.CloseElement();
+        builder.OpenElement(135, "rect");
+        builder.AddAttribute(136, "class", "mussel-gantt-slack-end");
+        builder.AddAttribute(137, "x", Svg.Number(end - 1.5));
+        builder.AddAttribute(138, "width", "1.5");
+        builder.CloseElement();
+    }
+
+    private void AddBar(RenderTreeBuilder builder)
     {
         var data = Data;
         var x = Svg.Number(data.Left);
@@ -130,17 +194,25 @@ internal sealed class GanttBarRow : ComponentBase
             builder.CloseElement();
         }
 
-        if (framed)
+        if ((data.LateEnd is { } end) && (end > data.Done))
         {
+            var hatch = AddHatch(builder, true);
             builder.OpenElement(20, "rect");
-            builder.AddAttribute(21, "class", "mussel-gantt-frame");
-            builder.AddAttribute(22, "x", x);
-            builder.AddAttribute(23, "width", Svg.Number(data.Right - data.Left));
+            builder.AddAttribute(21, "class", "mussel-gantt-late");
+            builder.AddAttribute(22, "x", Svg.Number(data.Done));
+            builder.AddAttribute(23, "width", Svg.Number(end - data.Done));
+            builder.AddAttribute(24, "fill", hatch);
             builder.CloseElement();
         }
+
+        builder.OpenElement(25, "rect");
+        builder.AddAttribute(26, "class", "mussel-gantt-frame");
+        builder.AddAttribute(27, "x", x);
+        builder.AddAttribute(28, "width", Svg.Number(data.Right - data.Left));
+        builder.CloseElement();
     }
 
-    private void AddDot(RenderTreeBuilder builder, bool framed)
+    private void AddDot(RenderTreeBuilder builder)
     {
         var data = Data;
         var center = Svg.Number((data.Left + data.Right) / 2);
@@ -161,21 +233,64 @@ internal sealed class GanttBarRow : ComponentBase
             builder.CloseElement();
         }
 
-        if (framed)
+        if (data.LateEnd is { } end)
         {
+            var width = data.Right - data.Left;
+            var cut = width > 0 ? 100 * (data.Right - end) / width : 0;
+            var hatch = AddHatch(builder, true);
             builder.OpenElement(37, "circle");
-            builder.AddAttribute(38, "class", "mussel-gantt-frame");
+            builder.AddAttribute(38, "class", "mussel-gantt-late");
             builder.AddAttribute(39, "cx", center);
+            builder.AddAttribute(40, "fill", hatch);
+            builder.AddAttribute(41, "style", $"clip-path:inset(0 {Svg.Number(cut)}% 0 {data.Progress.ToString(CultureInfo.InvariantCulture)}%)");
             builder.CloseElement();
         }
+
+        builder.OpenElement(42, "circle");
+        builder.AddAttribute(43, "class", "mussel-gantt-frame");
+        builder.AddAttribute(44, "cx", center);
+        builder.CloseElement();
     }
 
     private void AddDiamond(RenderTreeBuilder builder)
     {
         var data = Data;
-        builder.OpenElement(40, "rect");
-        builder.AddAttribute(41, "class", "mussel-gantt-diamond");
-        builder.AddAttribute(42, "transform", $"translate({Svg.Number((data.Left + data.Right) / 2)},{Svg.Number(RowHeight / 2.0)}) rotate(45)");
+        var transform = $"translate({Svg.Number((data.Left + data.Right) / 2)},{Svg.Number(RowHeight / 2.0)}) rotate(45)";
+        builder.OpenElement(50, "rect");
+        builder.AddAttribute(51, "class", "mussel-gantt-diamond");
+        builder.AddAttribute(52, "transform", transform);
         builder.CloseElement();
+        if (data.LateEnd is not null)
+        {
+            var hatch = AddHatch(builder, false);
+            builder.OpenElement(53, "rect");
+            builder.AddAttribute(54, "class", "mussel-gantt-diamond-late");
+            builder.AddAttribute(55, "transform", transform);
+            builder.AddAttribute(56, "fill", hatch);
+            builder.CloseElement();
+        }
+    }
+
+    private string AddHatch(RenderTreeBuilder builder, bool turned)
+    {
+        var id = Hatch + Index.ToString(CultureInfo.InvariantCulture);
+        builder.OpenElement(90, "pattern");
+        builder.AddAttribute(91, "id", id);
+        builder.AddAttribute(92, "class", "mussel-gantt-hatch");
+        builder.AddAttribute(93, "patternUnits", "userSpaceOnUse");
+        builder.AddAttribute(94, "width", "6");
+        builder.AddAttribute(95, "height", "6");
+        if (turned)
+        {
+            builder.AddAttribute(96, "patternTransform", "rotate(45)");
+        }
+
+        builder.OpenElement(97, "rect");
+        builder.AddAttribute(98, "class", "mussel-gantt-stripe");
+        builder.AddAttribute(99, "width", "3");
+        builder.AddAttribute(100, "height", "6");
+        builder.CloseElement();
+        builder.CloseElement();
+        return $"url(#{id})";
     }
 }

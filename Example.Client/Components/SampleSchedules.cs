@@ -69,6 +69,16 @@ public static class SampleSchedules
         return gantt;
     }
 
+    public static IReadOnlyList<GanttMarker> BasicMarkers(Gantt gantt, DateOnly today)
+    {
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        return
+        [
+            new GanttMarker { Start = monday.AddDays(-14), Finish = monday.AddDays(-3), Text = "スプリント 2" },
+            new GanttMarker { Start = gantt.Find("test")!.Finish, Text = "リリース判定" }
+        ];
+    }
+
     public static Gantt Colored(DateOnly today)
     {
         var gantt = Basic(today);

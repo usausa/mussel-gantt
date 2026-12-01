@@ -20,6 +20,9 @@ internal static class TextFormats
 
     public static string Duration(int days, GanttLanguage language) => days.ToString(CultureInfo.InvariantCulture) + language.WorkingDayUnit;
 
+    public static string LateDays(double days, GanttLanguage language) =>
+        (Math.Ceiling(Math.Round(days * 100) / 10) / 10).ToString("0.#", CultureInfo.InvariantCulture) + language.WorkingDayUnit;
+
     public static GanttReason? ReadDuration(string text, GanttLanguage language, out int days)
     {
         days = 0;

@@ -24,6 +24,12 @@ public enum GanttBarLabels
     Name = 4
 }
 
+public enum GanttProgressDate
+{
+    StatusDate,
+    Today
+}
+
 public readonly record struct GanttTimeRange(DateOnly Start, DateOnly End);
 
 public readonly record struct GanttScrollPosition(DateOnly Date, double Top);
@@ -90,4 +96,15 @@ public sealed record GanttSelection
     public string? ActiveColumnId { get; init; }
 
     public bool WholeRows { get; init; }
+}
+
+public sealed record GanttMarker
+{
+    public required DateOnly Start { get; init; }
+
+    public DateOnly? Finish { get; init; }
+
+    public string Text { get; init; } = string.Empty;
+
+    public string? Color { get; init; }
 }

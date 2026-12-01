@@ -15,6 +15,8 @@ public sealed partial class HomePage
 
     private string? message;
 
+    private IReadOnlyList<GanttMarker> Markers => field ??= SampleSchedules.BasicMarkers(gantt, DateOnly.FromDateTime(DateTime.Today));
+
     [Inject]
     private IJSRuntime Runtime { get; set; } = default!;
 

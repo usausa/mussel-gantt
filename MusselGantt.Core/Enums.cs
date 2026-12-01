@@ -19,6 +19,20 @@ public enum GanttTaskStatus
     Completed
 }
 
+public enum GanttScheduleState
+{
+    OnSchedule,
+    Late,
+    Ahead
+}
+
+public enum GanttLateReason
+{
+    Start,
+    Progress,
+    Finish
+}
+
 public enum GanttTaskEnd
 {
     Start,
@@ -114,5 +128,6 @@ public enum GanttColumnKind
     Progress,
     Mode,
     Notes,
-    Custom
+    Custom,
+    Slack
 }

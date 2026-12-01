@@ -65,6 +65,25 @@ body {
     min-height: 0;
 }
 
+.state-styles .mussel-gantt-is-complete {
+    --mussel-gantt-fill: var(--mussel-gantt-group-color);
+}
+
+.state-styles .mussel-gantt-is-late {
+    --mussel-gantt-text: var(--mussel-gantt-late);
+}
+
+.state-styles .external {
+    --mussel-gantt-frame-width: 1.5;
+    --mussel-gantt-frame-dash: 4 2;
+    --mussel-gantt-row-background: color-mix(in oklch, var(--mussel-gantt-palette-4) 15%, var(--mussel-gantt-background));
+}
+
+.state-styles .buffer {
+    --mussel-gantt-bar-height: 0.3;
+    --mussel-gantt-bar-radius: 4px;
+}
+
 /* Top bar */
 .layout-bar {
     display: flex;

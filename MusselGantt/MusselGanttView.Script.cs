@@ -27,6 +27,24 @@ public sealed partial class MusselGanttView
         StateHasChanged();
     }
 
+    internal void OnTextSize(double size)
+    {
+        if (size > 0)
+        {
+            textSize = size;
+            StateHasChanged();
+        }
+    }
+
+    internal void OnBarHeight(double height)
+    {
+        if (height > 0)
+        {
+            barHeight = height;
+            StateHasChanged();
+        }
+    }
+
     internal async Task<double> OnZoomAsync(int originDay, double width, int firstDay, int lastDay)
     {
         dayWidth = ClampDayWidth(width);

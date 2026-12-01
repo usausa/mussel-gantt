@@ -195,6 +195,7 @@ public sealed partial class MusselGanttView
             GanttColumnKind.Progress => task.Progress.ToString(CultureInfo.InvariantCulture),
             GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
             GanttColumnKind.Notes => task.Notes ?? string.Empty,
+            GanttColumnKind.Slack => CriticalPathOf().Path.GetSlack(task.Id) is { } days ? DurationText(days) : string.Empty,
             _ => string.Empty
         };
     }

@@ -62,6 +62,12 @@ public sealed class MusselGanttOptions
 
     internal string? ViolationText(GanttTaskEnd end, CultureInfo culture) => Find(culture, static x => x.Violations, end);
 
+    internal string LateText(GanttScheduleStatus status, GanttLanguage language, CultureInfo culture)
+    {
+        var name = status.Reason is { } reason ? Find(culture, static x => x.LateReasons, reason) ?? reason.ToString() : string.Empty;
+        return status.Days > 0 ? TextFormats.Fill(Find(culture, static x => x.LateFormat) ?? "{0} ({1})", name, TextFormats.LateDays(status.Days, language)) : name;
+    }
+
     internal string TotalRowName(CultureInfo culture) => Find(culture, static x => x.TotalRowName) ?? string.Empty;
 
     internal string CommandName(string name, CultureInfo culture) => Find(culture, static x => x.Commands, name) ?? name;

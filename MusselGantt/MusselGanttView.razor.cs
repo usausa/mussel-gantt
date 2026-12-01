@@ -75,6 +75,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private int band;
 
+    private double textSize = TimeScale.BaseTextSize;
+
+    private double barHeight = Geometry.BarHeight;
+
     private GanttLanguage language = MusselGanttOptions.Default.LanguageFor(CultureInfo.InvariantCulture);
 
     private (MusselGanttOptions Options, CultureInfo Culture)? languageKey;
@@ -88,6 +92,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private string progressLabel = string.Empty;
 
     private string resourcesLabel = string.Empty;
+
+    private string slackLabel = string.Empty;
 
     private Dictionary<int, string> dateTexts = [];
 
@@ -109,6 +115,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private object? barRowsKey;
 
+    private readonly Dictionary<string, string> taskClasses = new(StringComparer.Ordinal);
+
+    private object? taskClassesKey;
+
     private TableRowData? totalRow;
 
     private int firstRow;
@@ -128,6 +138,16 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private int layoutStampCount;
 
     private DateOnly today;
+
+    private DateOnly? progressAsOf;
+
+    private bool? taskPathParameter;
+
+    private bool showTaskPath;
+
+    private bool? criticalPathParameter;
+
+    private bool showCriticalPath;
 
     private ITimer? midnight;
 
@@ -195,6 +215,15 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public bool ShowToday { get; set; } = true;
 
     [Parameter]
+    public bool ShowLateTasks { get; set; } = true;
+
+    [Parameter]
+    public bool ShowProgressLine { get; set; }
+
+    [Parameter]
+    public GanttProgressDate ProgressDate { get; set; }
+
+    [Parameter]
     public GanttTimeRange? TimeRange { get; set; }
 
     [Parameter]
@@ -213,7 +242,31 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public bool ShowDependencies { get; set; } = true;
 
     [Parameter]
+    public bool ShowTaskPath { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> ShowTaskPathChanged { get; set; }
+
+    [Parameter]
+    public bool ShowCriticalPath { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> ShowCriticalPathChanged { get; set; }
+
+    [Parameter]
+    public int CriticalSlackLimit { get; set; }
+
+    [Parameter]
+    public bool MultipleCriticalPaths { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<GanttMarker>? Markers { get; set; }
+
+    [Parameter]
     public Func<GanttTask, string?>? TooltipText { get; set; }
+
+    [Parameter]
+    public Func<GanttTask, string?>? TaskClass { get; set; }
 
     [Parameter]
     public GanttColorMode ColorMode { get; set; }
@@ -462,6 +515,28 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             }
         }
 
+        if (ShowTaskPath != taskPathParameter)
+        {
+            var refresh = taskPathParameter is not null;
+            taskPathParameter = ShowTaskPath;
+            showTaskPath = ShowTaskPath;
+            if (refresh)
+            {
+                Commands.Refresh();
+            }
+        }
+
+        if (ShowCriticalPath != criticalPathParameter)
+        {
+            var refresh = criticalPathParameter is not null;
+            criticalPathParameter = ShowCriticalPath;
+            showCriticalPath = ShowCriticalPath;
+            if (refresh)
+            {
+                Commands.Refresh();
+            }
+        }
+
         StartClock();
     }
 
@@ -492,6 +567,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             durationLabel = options.ColumnName(GanttColumnKind.Duration, uiCulture);
             progressLabel = options.ColumnName(GanttColumnKind.Progress, uiCulture);
             resourcesLabel = options.ColumnName(GanttColumnKind.Resources, uiCulture);
+            slackLabel = options.ColumnName(GanttColumnKind.Slack, uiCulture);
         }
         var empty = !ReadOnly;
         if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, collapsed) || (built.Total != ShowTotalRow) || (built.Empty != empty))
@@ -501,6 +577,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         snapshot = current;
+        progressAsOf = ProgressDate == GanttProgressDate.Today ? PreviousDay(today) : current.StatusDate;
         if ((columnsKey is not { } shown) || !ReferenceEquals(shown.Columns, columns) || (shown.Frozen != FrozenColumns))
         {
             columnsKey = (columns, FrozenColumns);
@@ -515,7 +592,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         Axis = CreateAxis(current);
-        band = TimeScale.Band(Axis.DayWidth);
+        band = TimeScale.Band(Axis.DayWidth, textSize);
         if ((firstDate is null) || (lastDate is null))
         {
             var position = pendingScroll ?? new GanttScrollPosition(InitialDate(current), 0);
@@ -529,7 +606,14 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             pendingScroll ??= position;
         }
 
-        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly));
+        var classesKey = (current, TaskClass, progressAsOf, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null);
+        if (!Equals(classesKey, taskClassesKey))
+        {
+            taskClassesKey = classesKey;
+            taskClasses.Clear();
+        }
+
+        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null);
         if (!Equals(rowsKey, tableRowsKey))
         {
             tableRowsKey = rowsKey;
@@ -538,7 +622,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             totalRow = null;
         }
 
-        var barsKey = (current, Axis, colors, BarLabels, SingleDayBars, RowHeight, TooltipText, language, uiCulture.Name, Numbering, (TaskPermissions, ReadOnly));
+        var barsKey = (current, Axis, colors, BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), language, uiCulture.Name, Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null);
         if (!Equals(barsKey, barRowsKey))
         {
             barRowsKey = barsKey;
@@ -548,6 +632,18 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         exportRendered = exportFrames.Count > 0;
+    }
+
+    private string ClassesOf(GanttTask task, int row)
+    {
+        if (!taskClasses.TryGetValue(task.Id, out var classes))
+        {
+            var schedule = progressAsOf is { } asOf ? snapshot.ScheduleAt(row, asOf).State : (GanttScheduleState?)null;
+            classes = TaskClasses.Join(TaskClass?.Invoke(task), task.Progress, schedule, ShownCriticalPath()?.Contains(task.Id) ?? false);
+            taskClasses[task.Id] = classes;
+        }
+
+        return classes;
     }
 
     private string DateText(DateOnly date)
@@ -603,6 +699,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
         return new TimeAxis(start, end.DayNumber - start.DayNumber + 1, dayWidth);
     }
+
+    private static DateOnly PreviousDay(DateOnly date) => date > DateOnly.MinValue ? date.AddDays(-1) : date;
 
     private static DateOnly AddYears(DateOnly date, int years)
     {

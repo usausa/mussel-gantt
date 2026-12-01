@@ -22,9 +22,18 @@
     --mussel-gantt-off-day: #eef1f4;
     --mussel-gantt-today: #e8457a;
     --mussel-gantt-status: #1f883d;
+    --mussel-gantt-marker: #6e7781;
+    --mussel-gantt-period: #d4a72c;
+    --mussel-gantt-period-text: #7d4e00;
     --mussel-gantt-link: #57606a;
     --mussel-gantt-link-width: 1.2;
     --mussel-gantt-violation: var(--mussel-critical, #cf222e);
+    --mussel-gantt-late: #9a6700;
+    --mussel-gantt-progress-line: var(--mussel-gantt-late);
+    --mussel-gantt-path-predecessor: #8250df;
+    --mussel-gantt-path-successor: #1b7c83;
+    --mussel-gantt-path-dim: 0.3;
+    --mussel-gantt-critical-path: #bc4c00;
     --mussel-gantt-selection: #1a73e8;
     --mussel-gantt-selection-mix: 14%;
     --mussel-gantt-float-background: #ffffff;
@@ -33,6 +42,9 @@
     --mussel-gantt-sunday: #c01c28;
     --mussel-gantt-bar-height: 0.6;
     --mussel-gantt-bar-radius: 0;
+    --mussel-gantt-mark-height: var(--mussel-gantt-bar-height);
+    --mussel-gantt-frame-width: 0;
+    --mussel-gantt-frame-dash: none;
     --mussel-gantt-font: 12px var(--mussel-font-family, "Segoe UI", system-ui, sans-serif);
 }
 
@@ -63,6 +75,13 @@
     --mussel-gantt-off-day: #2a2a28;
     --mussel-gantt-today: #f778ba;
     --mussel-gantt-status: #56d364;
+    --mussel-gantt-marker: #6e7681;
+    --mussel-gantt-period: #bb8009;
+    --mussel-gantt-period-text: #e3b341;
+    --mussel-gantt-late: #d29922;
+    --mussel-gantt-path-predecessor: #a371f7;
+    --mussel-gantt-path-successor: #39c5cf;
+    --mussel-gantt-critical-path: #db6d28;
     --mussel-gantt-link: #a8a69f;
     --mussel-gantt-selection: #6ea8fe;
     --mussel-gantt-float-background: #2b2b29;
@@ -166,12 +185,13 @@
     box-sizing: border-box;
     height: var(--mussel-gantt-row);
     line-height: calc(var(--mussel-gantt-row) - 1px);
-    background-color: var(--mussel-gantt-background);
+    color: var(--mussel-gantt-text);
+    background-color: var(--mussel-gantt-row-background, var(--mussel-gantt-background));
     border-bottom: 1px solid var(--mussel-gantt-grid-lower);
 }
 
 .mussel-gantt-row.mussel-gantt-group {
-    background-color: color-mix(in oklch, var(--mussel-gantt-c, var(--mussel-gantt-group-color)) var(--mussel-gantt-band-mix), var(--mussel-gantt-background));
+    background-color: var(--mussel-gantt-row-background, color-mix(in oklch, var(--mussel-gantt-c, var(--mussel-gantt-group-color)) var(--mussel-gantt-band-mix), var(--mussel-gantt-background)));
 }
 
 .mussel-gantt-frozen {
@@ -312,6 +332,21 @@
     background-color: var(--mussel-gantt-c, var(--mussel-gantt-task-color));
 }
 
+.mussel-gantt-progress-cell {
+    display: flex;
+    align-items: center;
+}
+
+.mussel-gantt-progress-cell .mussel-gantt-meter {
+    margin-right: auto;
+}
+
+.mussel-gantt-late-mark {
+    margin-right: 2px;
+    color: var(--mussel-gantt-late);
+    font-weight: 600;
+}
+
 .mussel-gantt-pin {
     width: 14px;
     height: 14px;
@@ -337,7 +372,7 @@
 }
 
 .mussel-gantt-scale .mussel-gantt-day {
-    font-size: 10px;
+    font-size: calc(10em / 12);
 }
 
 .mussel-gantt-weekday {
@@ -404,16 +439,84 @@
     fill: var(--mussel-gantt-violation);
 }
 
-.mussel-gantt-task {
-    --mussel-gantt-fill: var(--mussel-gantt-c, var(--mussel-gantt-task-color));
+.mussel-gantt-path-predecessor,
+.mussel-gantt-path-successor {
+    stroke-width: calc(var(--mussel-gantt-link-width) + 0.8);
 }
 
-.mussel-gantt-task.mussel-gantt-group {
+.mussel-gantt-path-predecessor {
+    stroke: var(--mussel-gantt-path-predecessor);
+}
+
+.mussel-gantt-path-successor {
+    stroke: var(--mussel-gantt-path-successor);
+}
+
+.mussel-gantt-path-slack {
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-path-predecessor.mussel-gantt-path-slack {
+    stroke: color-mix(in oklch, var(--mussel-gantt-path-predecessor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-path-successor.mussel-gantt-path-slack {
+    stroke: color-mix(in oklch, var(--mussel-gantt-path-successor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-arrow-predecessor path {
+    fill: var(--mussel-gantt-path-predecessor);
+}
+
+.mussel-gantt-arrow-successor path {
+    fill: var(--mussel-gantt-path-successor);
+}
+
+.mussel-gantt-arrow-predecessor.mussel-gantt-arrow-slack path {
+    fill: color-mix(in oklch, var(--mussel-gantt-path-predecessor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-arrow-successor.mussel-gantt-arrow-slack path {
+    fill: color-mix(in oklch, var(--mussel-gantt-path-successor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-link-critical {
+    stroke: var(--mussel-gantt-critical-path);
+    stroke-width: calc(var(--mussel-gantt-link-width) + 0.8);
+}
+
+.mussel-gantt-arrow-critical path {
+    fill: var(--mussel-gantt-critical-path);
+}
+
+.mussel-gantt-off-path {
+    opacity: var(--mussel-gantt-path-dim);
+}
+
+:where(.mussel-gantt-task) {
+    --mussel-gantt-fill: var(--mussel-gantt-c, var(--mussel-gantt-task-color));
+    --mussel-gantt-shape-height: var(--mussel-gantt-bar-height);
+}
+
+:where(.mussel-gantt-task.mussel-gantt-group) {
     --mussel-gantt-fill: var(--mussel-gantt-c, var(--mussel-gantt-group-color));
+}
+
+:where(.mussel-gantt-task.mussel-gantt-milestone, .mussel-gantt-task.mussel-gantt-dot) {
+    --mussel-gantt-shape-height: var(--mussel-gantt-mark-height);
+}
+
+:where(.mussel-gantt-task.mussel-gantt-group, .mussel-gantt-task.mussel-gantt-manual, .mussel-gantt-task.mussel-gantt-bad) {
+    --mussel-gantt-frame-width: 1.5;
+}
+
+:where(.mussel-gantt-task.mussel-gantt-manual) {
+    --mussel-gantt-frame-dash: 3 2;
 }
 
 rect.mussel-gantt-rest,
 rect.mussel-gantt-done,
+rect.mussel-gantt-late,
 rect.mussel-gantt-frame {
     y: calc(var(--mussel-gantt-row) * (1 - var(--mussel-gantt-bar-height)) / 2);
     height: calc(var(--mussel-gantt-row) * var(--mussel-gantt-bar-height));
@@ -422,40 +525,44 @@ rect.mussel-gantt-frame {
 
 circle.mussel-gantt-rest,
 circle.mussel-gantt-done,
+circle.mussel-gantt-late,
 circle.mussel-gantt-frame {
     cy: calc(var(--mussel-gantt-row) / 2);
-    r: calc(var(--mussel-gantt-row) * var(--mussel-gantt-bar-height) / 2);
+    r: calc(var(--mussel-gantt-row) * var(--mussel-gantt-mark-height) / 2);
 }
 
 .mussel-gantt-rest {
     fill: color-mix(in oklch, var(--mussel-gantt-fill) var(--mussel-gantt-rest-mix), var(--mussel-gantt-background));
 }
 
-.mussel-gantt-done {
+.mussel-gantt-done,
+.mussel-gantt-stripe {
     fill: var(--mussel-gantt-fill);
 }
 
 .mussel-gantt-frame {
     fill: none;
     stroke: var(--mussel-gantt-fill);
-    stroke-width: 1.5;
-}
-
-.mussel-gantt-manual .mussel-gantt-frame {
-    stroke-dasharray: 3 2;
+    stroke-width: var(--mussel-gantt-frame-width);
+    stroke-dasharray: var(--mussel-gantt-frame-dash);
 }
 
 .mussel-gantt-bad .mussel-gantt-frame {
     stroke: var(--mussel-gantt-violation);
+    stroke-width: 1.5;
     stroke-dasharray: none;
 }
 
-.mussel-gantt-diamond {
-    --mussel-gantt-side: calc(var(--mussel-gantt-row) * var(--mussel-gantt-bar-height) * 0.7071);
+.mussel-gantt-diamond,
+.mussel-gantt-diamond-late {
+    --mussel-gantt-side: calc(var(--mussel-gantt-row) * var(--mussel-gantt-mark-height) * 0.7071);
     x: calc(var(--mussel-gantt-side) / -2);
     y: calc(var(--mussel-gantt-side) / -2);
     width: var(--mussel-gantt-side);
     height: var(--mussel-gantt-side);
+}
+
+.mussel-gantt-diamond {
     fill: color-mix(in oklch, var(--mussel-gantt-fill) var(--mussel-gantt-rest-mix), var(--mussel-gantt-background));
     stroke: var(--mussel-gantt-fill);
     stroke-width: 1.5;
@@ -467,6 +574,27 @@ circle.mussel-gantt-frame {
 
 .mussel-gantt-bad .mussel-gantt-diamond {
     stroke: var(--mussel-gantt-violation);
+}
+
+rect.mussel-gantt-critical-mark {
+    y: calc(var(--mussel-gantt-row) * (1 + var(--mussel-gantt-shape-height)) / 2 + 1.5px);
+    height: 3px;
+    fill: var(--mussel-gantt-critical-path);
+}
+
+rect.mussel-gantt-slack {
+    y: calc(var(--mussel-gantt-row) * (1 + var(--mussel-gantt-shape-height)) / 2 + 2.25px);
+    height: 1.5px;
+}
+
+rect.mussel-gantt-slack-end {
+    y: calc(var(--mussel-gantt-row) * (1 + var(--mussel-gantt-shape-height)) / 2 + 0.5px);
+    height: 5px;
+}
+
+.mussel-gantt-slack-dash,
+rect.mussel-gantt-slack-end {
+    fill: color-mix(in oklch, var(--mussel-gantt-critical-path) 45%, var(--mussel-gantt-background));
 }
 
 .mussel-gantt-label {
@@ -484,12 +612,58 @@ circle.mussel-gantt-frame {
     stroke-dasharray: 4 3;
 }
 
+.mussel-gantt-progress-line {
+    fill: none;
+    stroke: var(--mussel-gantt-progress-line);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
 .mussel-gantt-status-flag rect {
     fill: var(--mussel-gantt-status);
 }
 
 .mussel-gantt-scale .mussel-gantt-status-flag text {
     fill: var(--mussel-gantt-background);
+}
+
+.mussel-gantt-markers {
+    pointer-events: none;
+}
+
+.mussel-gantt-marker-line {
+    stroke: var(--mussel-gantt-mark, var(--mussel-gantt-marker));
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-period {
+    fill: color-mix(in oklch, var(--mussel-gantt-mark, var(--mussel-gantt-period)) var(--mussel-gantt-band-mix), transparent);
+}
+
+.mussel-gantt-period-edge {
+    display: none;
+    fill: none;
+    stroke: var(--mussel-gantt-mark, var(--mussel-gantt-period));
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-marker-flag rect {
+    fill: var(--mussel-gantt-mark, var(--mussel-gantt-marker));
+}
+
+.mussel-gantt-scale .mussel-gantt-marker-flag text {
+    fill: #ffffff;
+}
+
+.mussel-gantt-period-flag rect {
+    fill: color-mix(in oklch, var(--mussel-gantt-mark, var(--mussel-gantt-period)) var(--mussel-gantt-band-mix), var(--mussel-gantt-header-background));
+}
+
+.mussel-gantt-scale .mussel-gantt-period-flag text {
+    fill: var(--mussel-gantt-mark, var(--mussel-gantt-period-text));
 }
 
 .mussel-gantt-overlay {
@@ -555,7 +729,7 @@ circle.mussel-gantt-frame {
 
 @supports not (color: color-mix(in oklch, red 50%, blue)) {
     .mussel-gantt-row.mussel-gantt-group {
-        background-color: var(--mussel-gantt-background);
+        background-color: var(--mussel-gantt-row-background, var(--mussel-gantt-background));
     }
 
     .mussel-gantt-row.mussel-gantt-group::before {
@@ -581,6 +755,41 @@ circle.mussel-gantt-frame {
     .mussel-gantt-filled .mussel-gantt-diamond {
         fill-opacity: 1;
     }
+
+    .mussel-gantt-path-predecessor.mussel-gantt-path-slack {
+        stroke: var(--mussel-gantt-path-predecessor);
+        stroke-opacity: 0.45;
+    }
+
+    .mussel-gantt-path-successor.mussel-gantt-path-slack {
+        stroke: var(--mussel-gantt-path-successor);
+        stroke-opacity: 0.45;
+    }
+
+    .mussel-gantt-arrow-predecessor.mussel-gantt-arrow-slack path {
+        fill: var(--mussel-gantt-path-predecessor);
+        fill-opacity: 0.45;
+    }
+
+    .mussel-gantt-arrow-successor.mussel-gantt-arrow-slack path {
+        fill: var(--mussel-gantt-path-successor);
+        fill-opacity: 0.45;
+    }
+
+    .mussel-gantt-slack-dash,
+    rect.mussel-gantt-slack-end {
+        fill: var(--mussel-gantt-critical-path);
+        fill-opacity: 0.45;
+    }
+
+    .mussel-gantt-period {
+        fill: var(--mussel-gantt-mark, var(--mussel-gantt-period));
+        fill-opacity: 0.12;
+    }
+
+    .mussel-gantt-period-flag rect {
+        fill: var(--mussel-gantt-header-background);
+    }
 }
 
 .mussel-gantt-scroller {
@@ -589,7 +798,7 @@ circle.mussel-gantt-frame {
 
 .mussel-gantt-row.mussel-gantt-selected,
 .mussel-gantt-row.mussel-gantt-group.mussel-gantt-selected {
-    background-color: color-mix(in oklch, var(--mussel-gantt-selection) var(--mussel-gantt-selection-mix), var(--mussel-gantt-background));
+    background-color: color-mix(in oklch, var(--mussel-gantt-selection) var(--mussel-gantt-selection-mix), var(--mussel-gantt-row-background, var(--mussel-gantt-background)));
 }
 
 .mussel-gantt-cell.mussel-gantt-range {
@@ -763,6 +972,22 @@ circle.mussel-gantt-frame {
     color: var(--mussel-gantt-muted-text);
 }
 
+.mussel-gantt-menu-check {
+    display: inline-block;
+    width: 18px;
+}
+
+.mussel-gantt-menu-item[aria-checked="true"] .mussel-gantt-menu-check::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 8px;
+    margin-left: 3px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+}
+
 .mussel-gantt-menu-separator {
     height: 1px;
     margin: 4px 0;
@@ -856,6 +1081,10 @@ circle.mussel-gantt-frame {
     fill: var(--mussel-gantt-header-background);
 }
 
+.mussel-gantt-export-fill {
+    fill: var(--mussel-gantt-row-background, none);
+}
+
 .mussel-gantt-export-text {
     font: var(--mussel-gantt-font);
     fill: var(--mussel-gantt-text);
@@ -903,6 +1132,11 @@ circle.mussel-gantt-frame {
     fill: none;
     stroke: var(--mussel-gantt-violation);
     stroke-width: 1;
+}
+
+.mussel-gantt-export-late {
+    fill: var(--mussel-gantt-late);
+    font-weight: 600;
 }
 
 .mussel-gantt-export-meter {
@@ -1086,4 +1320,191 @@ circle.mussel-gantt-frame {
 .mussel-gantt-calendar-today-button {
     width: 100%;
     margin-top: 4px;
+}
+
+@media (forced-colors: active) {
+    .mussel-gantt,
+    .mussel-gantt-colors {
+        --mussel-gantt-background: Canvas;
+        --mussel-gantt-header-background: Canvas;
+        --mussel-gantt-text: CanvasText;
+        --mussel-gantt-muted-text: GrayText;
+        --mussel-gantt-line: GrayText;
+        --mussel-gantt-grid-lower: GrayText;
+        --mussel-gantt-grid-upper: GrayText;
+        --mussel-gantt-frozen-line: CanvasText;
+        --mussel-gantt-task-color: CanvasText;
+        --mussel-gantt-group-color: CanvasText;
+        --mussel-gantt-palette-1: CanvasText;
+        --mussel-gantt-palette-2: CanvasText;
+        --mussel-gantt-palette-3: CanvasText;
+        --mussel-gantt-palette-4: CanvasText;
+        --mussel-gantt-palette-5: CanvasText;
+        --mussel-gantt-palette-6: CanvasText;
+        --mussel-gantt-palette-7: CanvasText;
+        --mussel-gantt-palette-8: CanvasText;
+        --mussel-gantt-off-day: GrayText;
+        --mussel-gantt-today: CanvasText;
+        --mussel-gantt-status: CanvasText;
+        --mussel-gantt-link: CanvasText;
+        --mussel-gantt-violation: CanvasText;
+        --mussel-gantt-late: CanvasText;
+        --mussel-gantt-progress-line: CanvasText;
+        --mussel-gantt-path-predecessor: CanvasText;
+        --mussel-gantt-path-successor: CanvasText;
+        --mussel-gantt-critical-path: CanvasText;
+        --mussel-gantt-selection: Highlight;
+        --mussel-gantt-saturday: GrayText;
+        --mussel-gantt-sunday: GrayText;
+        --mussel-gantt-float-background: Canvas;
+        --mussel-gantt-float-shadow: none;
+    }
+
+    .mussel-gantt-task,
+    .mussel-gantt-export-cell {
+        --mussel-gantt-fill: CanvasText !important;
+        --mussel-gantt-text: CanvasText !important;
+    }
+
+    .mussel-gantt-export-fill {
+        fill: none;
+    }
+
+    rect.mussel-gantt-rest,
+    circle.mussel-gantt-rest {
+        fill: Canvas;
+        stroke: CanvasText;
+        stroke-width: 1;
+    }
+
+    .mussel-gantt-diamond {
+        fill: Canvas;
+    }
+
+    .mussel-gantt-band {
+        fill: none;
+    }
+
+    .mussel-gantt-off-days {
+        fill-opacity: 0.25;
+    }
+
+    .mussel-gantt-marker-line {
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-period {
+        fill: none;
+    }
+
+    .mussel-gantt-period-edge {
+        display: inline;
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-marker-flag rect,
+    .mussel-gantt-period-flag rect {
+        fill: CanvasText;
+    }
+
+    .mussel-gantt-scale .mussel-gantt-marker-flag text,
+    .mussel-gantt-scale .mussel-gantt-period-flag text {
+        fill: Canvas;
+    }
+
+    .mussel-gantt-bad .mussel-gantt-frame,
+    .mussel-gantt-bad .mussel-gantt-diamond {
+        stroke-width: 3;
+    }
+
+    .mussel-gantt-link-bad {
+        stroke-dasharray: 2 2;
+    }
+
+    .mussel-gantt-path-predecessor.mussel-gantt-path-slack,
+    .mussel-gantt-path-successor.mussel-gantt-path-slack {
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-arrow-predecessor.mussel-gantt-arrow-slack path,
+    .mussel-gantt-arrow-successor.mussel-gantt-arrow-slack path,
+    .mussel-gantt-slack-dash,
+    rect.mussel-gantt-slack-end {
+        fill: CanvasText;
+    }
+
+    .mussel-gantt-link-remove circle {
+        fill: Highlight;
+    }
+
+    .mussel-gantt-link-remove path {
+        stroke: HighlightText;
+    }
+
+    .mussel-gantt-row.mussel-gantt-selected,
+    .mussel-gantt-row.mussel-gantt-group.mussel-gantt-selected,
+    .mussel-gantt-cell.mussel-gantt-range {
+        --mussel-gantt-text: HighlightText !important;
+        --mussel-gantt-muted-text: HighlightText;
+        --mussel-gantt-late: HighlightText;
+        --mussel-gantt-violation: HighlightText;
+        --mussel-gantt-grid-lower: HighlightText;
+        --mussel-gantt-selection: HighlightText;
+        forced-color-adjust: none;
+        color: HighlightText;
+        background-color: Highlight;
+    }
+
+    .mussel-gantt-toggle::before,
+    .mussel-gantt-drop::before {
+        forced-color-adjust: none;
+    }
+
+    .mussel-gantt-meter {
+        forced-color-adjust: none;
+        box-sizing: border-box;
+        background-color: transparent;
+        border: 1px solid currentColor;
+    }
+
+    .mussel-gantt-meter > span {
+        background-color: currentColor;
+    }
+
+    .mussel-gantt-menu-item.mussel-gantt-menu-focus,
+    .mussel-gantt-popup-item.mussel-gantt-popup-focus {
+        --mussel-gantt-muted-text: HighlightText;
+        forced-color-adjust: none;
+        color: HighlightText;
+        background-color: Highlight;
+    }
+
+    .mussel-gantt-popup-check .mussel-gantt-popup-item::before {
+        forced-color-adjust: none;
+        border-color: currentColor;
+    }
+
+    .mussel-gantt-popup-check .mussel-gantt-popup-item[aria-checked="true"]::before {
+        background-color: currentColor;
+    }
+
+    .mussel-gantt-calendar-day {
+        forced-color-adjust: none;
+        color: CanvasText;
+        background-color: Canvas;
+    }
+
+    .mussel-gantt-calendar-off,
+    .mussel-gantt-calendar-other {
+        color: GrayText;
+    }
+
+    .mussel-gantt-calendar-today {
+        border-color: CanvasText;
+    }
+
+    .mussel-gantt-calendar-day.mussel-gantt-popup-focus {
+        color: HighlightText;
+        background-color: Highlight;
+    }
 }

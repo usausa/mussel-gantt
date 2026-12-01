@@ -52,16 +52,16 @@ Create a `Gantt` and show it in an interactive component. The view fills the hei
 
 Connecting the tasks pushes `Build` after `Design`, and dragging a bar or typing a date pushes it again.  
 The gantt works without a view as well: `gantt.Snapshot.Violations` lists the dependencies that are not kept, and `gantt.ToJson()` and `gantt.LoadJson(json)` save and load it.  
-The `Example` project shows the main features on Server and WebAssembly: a basic schedule with editing and export, a large schedule, and the colors.  
+The `Example` project shows the main features on Server and WebAssembly: a basic schedule with editing and export, a large schedule, and the colors with sample styles by condition.  
 
 ## 🎨 Look
 
 | Part | Detail |
 |---|---|
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-gantt-*` for the gantt, and the dark `mussel-dark` |
-| Colors | By group, by task or by resource, with automatic colors from a palette and a legend made by the app |
-| Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks and labels beside them |
-| Timeline | Two levels of scale from years to days, non-working days, today and the status date |
+| Colors | By group, by task or by resource, with automatic colors from a palette, a legend made by the app, and styles chosen by classes from a function and task states |
+| Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks, stripes on late tasks and labels beside them |
+| Timeline | Two levels of scale from years to days, non-working days, today, the status date, the progress line, date markers and periods, the task path, and the critical path with slack |
 | Table | Columns that can be resized, hidden and frozen, row or WBS numbers, indentation and a total row |
 
 ## ✅ Supported features
@@ -69,13 +69,13 @@ The `Example` project shows the main features on Server and WebAssembly: a basic
 | Category | Detail |
 |---|---|
 | **Model** | Tasks, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, and JSON with versions |
-| **Scheduling** | Pushing successors, group totals, automatic and manual tasks, violations and cycle checks |
+| **Scheduling** | Pushing successors, group totals, automatic and manual tasks, violations, cycle checks, and delays against the status date or today |
 | **Table input** | Typing as in MusselSheet, with dates, durations, predecessors, resources and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, and IME |
 | **Timeline** | Dragging bars to move them, to change the start, the finish and the progress, drawing new tasks, and drawing and reconnecting dependencies |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, and a context menu |
 | **Commit** | Optimistic or waiting commits, rules, events before and after each change that the app can cancel, and reasons for refusals |
 | **Export** | SVG, PNG and JPEG, with the table and every row |
-| **Accessibility** | Keyboard operation through the table, a tree grid for screen readers and announced results |
+| **Accessibility** | Keyboard operation through the table, a tree grid for screen readers, announced results and forced colors (high contrast) |
 | **Touch** | Pan, pinch zoom and long press to drag |
 | **Languages** | English and Japanese built in, others as data of the same shape |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto; the core also runs without UI and with Native AOT |

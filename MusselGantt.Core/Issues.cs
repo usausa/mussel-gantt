@@ -61,3 +61,5 @@ public sealed record GanttReason(GanttReasonKind Kind, string? Message = null)
 }
 
 public sealed record GanttViolation(GanttDependency Dependency, string TaskId, GanttTaskEnd End, DateOnly Required);
+
+public sealed record GanttScheduleStatus(GanttScheduleState State, int ExpectedProgress, double Days, GanttLateReason? Reason = null);

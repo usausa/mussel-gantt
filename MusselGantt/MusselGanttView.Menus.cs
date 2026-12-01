@@ -14,6 +14,7 @@ public sealed partial class MusselGanttView
         [GanttCommands.InsertTask, GanttCommands.Delete],
         [GanttCommands.Indent, GanttCommands.Outdent],
         [GanttCommands.Link, GanttCommands.Unlink],
+        [GanttCommands.TaskPath, GanttCommands.CriticalPath],
         [GanttCommands.TaskInformation]
     ];
 
@@ -119,8 +120,9 @@ public sealed partial class MusselGanttView
     private ScriptMenuEntry Entry(string name, string? argument, string? label)
     {
         var command = Commands[name];
-        var enabled = command.Evaluate(new GanttCommandContext(this, Selection, argument));
-        return new ScriptMenuEntry(name, label ?? command.DisplayName ?? name, command.Keys.Count > 0 ? KeyText(command.Keys[0]) : null, enabled, argument);
+        var context = new GanttCommandContext(this, Selection, argument);
+        var enabled = command.Evaluate(context);
+        return new ScriptMenuEntry(name, label ?? command.DisplayName ?? name, command.Keys.Count > 0 ? KeyText(command.Keys[0]) : null, enabled, argument, command.GetIsChecked?.Invoke(context));
     }
 
     private static string KeyText(string key)

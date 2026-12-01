@@ -30,7 +30,8 @@ const ExportProperties = [
     ['dominant-baseline', true, 'auto'],
     ['visibility', true, 'visible'],
     ['color', true, null],
-    ['opacity', false, '1']
+    ['opacity', false, '1'],
+    ['clip-path', false, 'none']
 ];
 const ExportDefinitions = 'defs, marker, symbol, clipPath, mask, pattern, linearGradient, radialGradient, filter';
 const ExportGeometry = { rect: ['x', 'y', 'width', 'height', 'rx', 'ry'], circle: ['cx', 'cy', 'r'], ellipse: ['cx', 'cy', 'rx', 'ry'] };
@@ -40,12 +41,12 @@ const AllRejections = 2147483647;
 const EdgeWidth = 6;
 const NarrowBar = 18;
 const ConnectorGap = 10;
+const BaseTextSize = 12;
 const ConnectorRadius = 5;
 const TouchConnectorRadius = 12;
 const LinkHit = 5;
 const TouchLinkHit = 12;
 const BarRatio = 0.6;
-const MarkRatio = 0.3;
 const CoarseDayWidth = 6;
 const UnixDay = 719162;
 const DayMilliseconds = 86400000;
@@ -958,10 +959,13 @@ class GanttView {
         this.drop = null;
         this.exports = new Map();
         this.exportCount = 0;
-        this.mac = /Mac|iPhone|iPad/.test(navigator.platform ?? '');
+        this.textSize = BaseTextSize;
+        this.barHeight = BarRatio;
+        this.mac =/Mac|iPhone|iPad/.test(navigator.platform ?? '');
         this.observer = new MutationObserver(() => this.rendered());
         this.observer.observe(root, { attributes: true, attributeFilter: ['data-render'] });
         this.resizer = new ResizeObserver(() => {
+            this.measureText();
             this.layout();
             this.request();
         });
@@ -992,6 +996,7 @@ class GanttView {
         this.float().append(this.notice);
         this.ensureLayers();
         this.layout();
+        this.measureText();
         this.scroller.scrollLeft = options.scrollX;
         this.scroller.scrollTop = options.scrollTop;
         this.request();
@@ -1121,6 +1126,21 @@ class GanttView {
         return table && this.part('body') ? table.offsetWidth : 0;
     }
 
+    measureText() {
+        const style = getComputedStyle(this.root);
+        const size = parseFloat(style.fontSize) || BaseTextSize;
+        if (size !== this.textSize) {
+            this.textSize = size;
+            this.call('SetTextSize', size);
+        }
+
+        const height = parseFloat(style.getPropertyValue('--mussel-gantt-bar-height')) || BarRatio;
+        if (height !== this.barHeight) {
+            this.barHeight = height;
+            this.call('SetBarHeight', height);
+        }
+    }
+
     visible() {
         const d = this.data();
         return visibleRange({
@@ -1196,6 +1216,7 @@ class GanttView {
             return;
         }
 
+        this.measureText();
         const d = this.data();
         this.requested = null;
         const zoom = this.zoom;
@@ -1372,7 +1393,8 @@ class GanttView {
         }
 
         this.scroller.style.setProperty('--mussel-gantt-inverse', String(1 / zoom.scale));
-        const hidden = hiddenRows(zoom.base, zoom.base * zoom.scale, this.options.bandLimits);
+        const scale = this.textSize / BaseTextSize;
+        const hidden = hiddenRows(zoom.base / scale, (zoom.base * zoom.scale) / scale, this.options.bandLimits);
         this.scroller.classList.toggle('mussel-gantt-hide-lower', hidden.lower);
         this.scroller.classList.toggle('mussel-gantt-hide-upper', hidden.upper);
     }
@@ -1480,7 +1502,8 @@ class GanttView {
             permissions: d.perm === undefined ? Permission.all : Number(d.perm),
             group: bar.classList.contains('mussel-gantt-group'),
             milestone: bar.classList.contains('mussel-gantt-milestone'),
-            dot: bar.classList.contains('mussel-gantt-dot')
+            dot: bar.classList.contains('mussel-gantt-dot'),
+            height: parseFloat(getComputedStyle(bar).getPropertyValue('--mussel-gantt-bar-height')) || this.barHeight
         };
     }
 
@@ -1490,11 +1513,11 @@ class GanttView {
         const middle = top + (d.rowHeight / 2);
         if (task.milestone || task.dot) {
             const center = ((task.start - d.origin) * d.dayWidth) + (d.dayWidth / 2);
-            const half = d.rowHeight * MarkRatio;
+            const half = d.rowHeight * this.barHeight / 2;
             return { left: center - half, right: center + half, top: middle - half, bottom: middle + half, middle, rowTop: top };
         }
 
-        const height = d.rowHeight * BarRatio;
+        const height = d.rowHeight * (task.height ?? this.barHeight);
         return {
             left: (task.start - d.origin) * d.dayWidth,
             right: (task.finish + 1 - d.origin) * d.dayWidth,
@@ -2446,8 +2469,11 @@ class GanttView {
         const ghost = original.cloneNode(true);
         ghost.querySelector('title')?.remove();
         ghost.querySelector('.mussel-gantt-label')?.remove();
+        for (const late of ghost.querySelectorAll('.mussel-gantt-hatch, .mussel-gantt-late, .mussel-gantt-diamond-late, .mussel-gantt-critical-mark, .mussel-gantt-slack-dashes, .mussel-gantt-slack, .mussel-gantt-slack-end')) {
+            late.remove();
+        }
         ghost.classList.add('mussel-gantt-ghost');
-        ghost.classList.remove(Selected);
+        ghost.classList.remove(Selected, 'mussel-gantt-off-path');
         this.layers.ghosts.append(ghost);
         original.classList.add('mussel-gantt-dragging');
         return ghost;
@@ -2647,7 +2673,7 @@ class GanttView {
         const left = (start - d.origin) * d.dayWidth;
         rect.setAttribute('x', left);
         rect.setAttribute('width', (finish + 1 - start) * d.dayWidth);
-        this.tag(this.rangeText(start, finish, false), left, (drag.row * d.rowHeight) + (d.rowHeight * (1 - BarRatio) / 2), false);
+        this.tag(this.rangeText(start, finish, false), left, (drag.row * d.rowHeight) + (d.rowHeight * (1 - this.barHeight) / 2), false);
     }
 
     endNewTask(drag, e) {
@@ -3389,6 +3415,7 @@ class GanttView {
 
         const element = html('div', 'mussel-gantt-menu');
         element.setAttribute('role', 'menu');
+        const checks = entries.some(entry => typeof entry.checked === 'boolean');
         entries.forEach((entry, index) => {
             if (!entry.name) {
                 const separator = html('div', 'mussel-gantt-menu-separator');
@@ -3398,13 +3425,25 @@ class GanttView {
             }
 
             const item = html('div', 'mussel-gantt-menu-item');
-            item.setAttribute('role', 'menuitem');
+            const checkable = typeof entry.checked === 'boolean';
+            item.setAttribute('role', checkable ? 'menuitemcheckbox' : 'menuitem');
+            if (checkable) {
+                item.setAttribute('aria-checked', String(entry.checked));
+            }
+
             item.dataset.index = String(index);
             if (!entry.enabled) {
                 item.setAttribute('aria-disabled', 'true');
             }
 
-            item.append(html('span', 'mussel-gantt-menu-label', entry.label));
+            const label = html('span', 'mussel-gantt-menu-label', entry.label);
+            if (checks) {
+                const check = html('span', 'mussel-gantt-menu-check');
+                check.setAttribute('aria-hidden', 'true');
+                label.prepend(check);
+            }
+
+            item.append(label);
             if (entry.key) {
                 item.append(html('span', 'mussel-gantt-menu-key', entry.key));
             }

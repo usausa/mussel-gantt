@@ -48,12 +48,19 @@ public static class JapaneseTexts
             [GanttColumnKind.Resources] = "リソース名",
             [GanttColumnKind.Progress] = "達成率",
             [GanttColumnKind.Mode] = "タスク モード",
-            [GanttColumnKind.Notes] = "メモ"
+            [GanttColumnKind.Notes] = "メモ",
+            [GanttColumnKind.Slack] = "余裕"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
             [GanttTaskEnd.Start] = "開始が {0} より前です({1})",
             [GanttTaskEnd.Finish] = "終了が {0} より前です({1})"
+        },
+        LateReasons = new Dictionary<GanttLateReason, string>
+        {
+            [GanttLateReason.Start] = "開始の遅れ",
+            [GanttLateReason.Progress] = "進捗の遅れ",
+            [GanttLateReason.Finish] = "終了の遅れ"
         },
         Commands = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -94,7 +101,9 @@ public static class JapaneseTexts
             ["Reschedule"] = "計算し直す",
             ["EditDependency"] = "依存を直す",
             ["HideColumn"] = "列を隠す",
-            ["ShowColumn"] = "列を出す"
+            ["ShowColumn"] = "列を出す",
+            ["TaskPath"] = "経路の強調",
+            ["CriticalPath"] = "クリティカルパス"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
@@ -111,6 +120,7 @@ public static class JapaneseTexts
         ShowColumnFormat = "「{0}」を出す",
         TodayText = "今日",
         PushedTasksFormat = "{0} 件のタスクを押し出しました",
+        LateFormat = "{0}({1})",
         CellInputLabel = "セルの入力",
         UnreadCellsFormat = "{0} 個のセルを読めませんでした",
         DependencyTitle = "タスクの依存",

@@ -27,6 +27,14 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
     public async Task TheSvgHoldsTheTableAndTheBarsWithTheirStylesWritten(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);
+        await sample.Cell("survey", "Duration").ClickAsync();
+        await sample.Keyboard.TypeAsync("1");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.ShowColumnsAsync(true);
+        await sample.Cell("survey", "Progress").ClickAsync();
+        await sample.Keyboard.TypeAsync("50");
+        await sample.Keyboard.PressAsync("Enter");
+        await Expect(sample.Bar("survey").Locator("circle.mussel-gantt-late")).ToHaveCountAsync(1);
 
         var text = Encoding.UTF8.GetString(await DownloadAsync(sample, "export-svg", "gantt.svg"));
 
@@ -34,6 +42,13 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
         Assert.Contains(">タスク名<", text, StringComparison.Ordinal);
         Assert.Contains(">要件の整理<", text, StringComparison.Ordinal);
         Assert.Contains("rotate(45)", text, StringComparison.Ordinal);
+        Assert.Contains("clip-path=\"inset(", text, StringComparison.Ordinal);
+        Assert.Contains("<pattern", text, StringComparison.Ordinal);
+        Assert.Contains("<polyline", text, StringComparison.Ordinal);
+        Assert.Contains("stroke=\"rgb(154, 103, 0)\"", text, StringComparison.Ordinal);
+        Assert.Contains(">!<", text, StringComparison.Ordinal);
+        Assert.Contains(">スプリント 2<", text, StringComparison.Ordinal);
+        Assert.Contains(">リリース判定<", text, StringComparison.Ordinal);
         Assert.DoesNotContain("class=", text, StringComparison.Ordinal);
         Assert.DoesNotContain("<title", text, StringComparison.Ordinal);
         await Expect(sample.Page.Locator(".mussel-gantt-export")).ToHaveCountAsync(0);

@@ -142,6 +142,30 @@ public sealed class ExportTests : BunitContext
         Assert.Empty(controller.Invocations["exportGantt"]);
     }
 
+    [Fact]
+    public async Task ProgressMetersLineUpAtTheLeftOfTheColumn()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var view = RenderView(Sample());
+        Task<GanttExportResult>? pending = null;
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportSvgAsync();
+        });
+
+        var svg = view.Find(".mussel-gantt-export svg");
+        var meters = svg.QuerySelectorAll(".mussel-gantt-export-meter").Select(static x => x.GetAttribute("x")).ToArray();
+        Assert.True(meters.Length > 2);
+        Assert.Single(meters.Distinct());
+        Assert.Equal(meters[0], svg.QuerySelector(".mussel-gantt-export-done")!.GetAttribute("x"));
+        Assert.Single(svg.QuerySelectorAll(".mussel-gantt-export-text.mussel-gantt-export-end").Where(static x => x.TextContent.EndsWith('%', StringComparison.Ordinal)).Select(static x => x.GetAttribute("x")).Distinct());
+
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+        await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+    }
+
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {

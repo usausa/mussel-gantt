@@ -61,6 +61,11 @@ internal sealed class GanttTableRow : ComponentBase
             classes.Append(" mussel-gantt-new");
         }
 
+        if (data.Classes.Length > 0)
+        {
+            classes.Append(' ').Append(data.Classes);
+        }
+
         builder.OpenElement(0, "div");
         builder.AddAttribute(1, "class", classes.ToString());
         builder.AddAttribute(2, "role", "row");
@@ -133,7 +138,8 @@ internal sealed class GanttTableRow : ComponentBase
         {
             GanttColumnKind.Number => "mussel-gantt-cell mussel-gantt-number",
             GanttColumnKind.Name => "mussel-gantt-cell mussel-gantt-name",
-            GanttColumnKind.Duration or GanttColumnKind.Progress => "mussel-gantt-cell mussel-gantt-end",
+            GanttColumnKind.Progress => "mussel-gantt-cell mussel-gantt-end mussel-gantt-progress-cell",
+            GanttColumnKind.Duration or GanttColumnKind.Slack => "mussel-gantt-cell mussel-gantt-end",
             _ => "mussel-gantt-cell"
         };
         var issue = kind switch
@@ -145,6 +151,11 @@ internal sealed class GanttTableRow : ComponentBase
         if (issue is not null)
         {
             classes += " mussel-gantt-issue";
+        }
+
+        if ((kind == GanttColumnKind.Progress) && (data.Late is not null))
+        {
+            classes += " mussel-gantt-late";
         }
 
         builder.OpenElement(20, "div");
@@ -165,6 +176,11 @@ internal sealed class GanttTableRow : ComponentBase
         if ((kind == GanttColumnKind.Mode) && (data.Kind == RowKind.Task))
         {
             builder.AddAttribute(18, "aria-label", data.ModeText);
+        }
+
+        if ((kind == GanttColumnKind.Name) && (data.Late is { } late) && !Columns.HasProgress)
+        {
+            builder.AddAttribute(19, "aria-description", late);
         }
 
         builder.AddAttribute(24, "data-col", column.Id);
@@ -212,6 +228,9 @@ internal sealed class GanttTableRow : ComponentBase
                     break;
                 case GanttColumnKind.Notes:
                     AddText(builder, data.Notes);
+                    break;
+                case GanttColumnKind.Slack:
+                    AddText(builder, data.Slack);
                     break;
                 default:
                     if ((column.Template is { } template) && (data.Task is { } task))
@@ -274,16 +293,31 @@ internal sealed class GanttTableRow : ComponentBase
 
     private void AddProgress(RenderTreeBuilder builder)
     {
-        var progress = Data.Progress.ToString(CultureInfo.InvariantCulture);
+        var data = Data;
+        var progress = data.Progress.ToString(CultureInfo.InvariantCulture);
+        if (data.Late is { } late)
+        {
+            builder.AddAttribute(69, "title", late);
+        }
+
         builder.OpenElement(70, "span");
         builder.AddAttribute(71, "class", "mussel-gantt-meter");
         builder.OpenElement(72, "span");
         builder.AddAttribute(73, "style", $"width:{progress}%");
         builder.CloseElement();
         builder.CloseElement();
-        builder.OpenElement(74, "span");
-        builder.AddAttribute(75, "class", "mussel-gantt-percent");
-        builder.AddContent(76, progress + "%");
+        if (data.Late is not null)
+        {
+            builder.OpenElement(74, "span");
+            builder.AddAttribute(75, "class", "mussel-gantt-late-mark");
+            builder.AddAttribute(76, "aria-hidden", "true");
+            builder.AddContent(77, "!");
+            builder.CloseElement();
+        }
+
+        builder.OpenElement(78, "span");
+        builder.AddAttribute(79, "class", "mussel-gantt-percent");
+        builder.AddContent(80, progress + "%");
         builder.CloseElement();
     }
 

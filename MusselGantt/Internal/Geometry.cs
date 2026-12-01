@@ -19,11 +19,24 @@ internal static class Geometry
 {
     public const double LineOut = 12;
 
-    public static double MarkHalf(double rowHeight) => rowHeight * 0.3;
+    public const double BarHeight = 0.6;
 
-    public static double DoneRight(GanttSnapshot snapshot, GanttTask task, int duration, double left, double right, TimeAxis axis)
+    public static double MarkHalf(double rowHeight, double barHeight) => rowHeight * barHeight / 2;
+
+    public static bool MarkerShown(GanttMarker marker, DateOnly first, DateOnly last)
     {
-        var progress = task.Progress;
+        var finish = marker.Finish ?? marker.Start;
+        return (finish >= marker.Start) && (finish >= first) && (marker.Start <= last);
+    }
+
+    public static string? MarkerStyle(GanttMarker marker) =>
+        (marker.Color is { } color) && ColorValues.IsColor(color) ? $"--mussel-gantt-mark:{color}" : null;
+
+    public static double DoneRight(GanttSnapshot snapshot, GanttTask task, int duration, double left, double right, TimeAxis axis) =>
+        DoneRight(snapshot, task.Start, task.Progress, duration, left, right, axis);
+
+    public static double DoneRight(GanttSnapshot snapshot, DateOnly start, int progress, int duration, double left, double right, TimeAxis axis)
+    {
         if (progress <= 0)
         {
             return left;
@@ -41,7 +54,7 @@ internal static class Geometry
 
         var whole = duration * progress / 100;
         var fraction = ((duration * progress) % 100) / 100.0;
-        var first = snapshot.AddWorkingDays(task.Start, 0);
+        var first = snapshot.AddWorkingDays(start, 0);
         double edge;
         if (fraction == 0)
         {

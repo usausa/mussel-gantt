@@ -86,6 +86,136 @@ public sealed class GanttE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ProgressBarsLineUpAtTheLeftOfTheCell(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var lefts = new List<double>();
+        var rights = new List<double>();
+
+        foreach (var id in (string[])["needs", "data", "pages", "api"])
+        {
+            var meter = await sample.Cell(id, "Progress").Locator(".mussel-gantt-meter").BoundingBoxAsync();
+            var percent = await sample.Cell(id, "Progress").Locator(".mussel-gantt-percent").BoundingBoxAsync();
+            lefts.Add(meter!.X);
+            rights.Add(percent!.X + percent.Width);
+        }
+
+        Assert.All(lefts, x => Assert.Equal(lefts[0], x, 0.5));
+        Assert.All(rights, x => Assert.Equal(rights[0], x, 0.5));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ForcedColorsUseTheSystemColors(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.Cell("design", "Name").ClickAsync();
+        await sample.Cell("api", "Duration").ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+
+        foreach (var scheme in (ColorScheme[])[ColorScheme.Light, ColorScheme.Dark])
+        {
+            await sample.Page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active, ColorScheme = scheme });
+            var colors = await sample.Page.EvaluateAsync<Dictionary<string, string>>(
+                """
+                () => {
+                    const system = name => {
+                        const probe = document.createElement('div');
+                        probe.style.forcedColorAdjust = 'none';
+                        probe.style.color = name;
+                        document.body.append(probe);
+                        const value = getComputedStyle(probe).color;
+                        probe.remove();
+                        return value;
+                    };
+                    const style = (query, property, pseudo) => getComputedStyle(document.querySelector(query), pseudo ?? null).getPropertyValue(property);
+                    return {
+                        canvas: system('Canvas'),
+                        text: system('CanvasText'),
+                        gray: system('GrayText'),
+                        highlight: system('Highlight'),
+                        highlightText: system('HighlightText'),
+                        rest: style(".mussel-gantt-bars .mussel-gantt-task[data-id='join'] rect.mussel-gantt-rest", 'fill'),
+                        restStroke: style(".mussel-gantt-bars .mussel-gantt-task[data-id='join'] rect.mussel-gantt-rest", 'stroke'),
+                        done: style(".mussel-gantt-bars .mussel-gantt-task[data-id='data'] rect.mussel-gantt-done", 'fill'),
+                        label: style(".mussel-gantt-bars .mussel-gantt-task[data-id='data'] .mussel-gantt-label", 'fill'),
+                        link: style('.mussel-gantt-chart .mussel-gantt-link', 'stroke'),
+                        offDays: style('.mussel-gantt-off-days', 'fill'),
+                        selected: style(".mussel-gantt-bars .mussel-gantt-task[data-id='api'] rect.mussel-gantt-rest", 'stroke'),
+                        range: style('.mussel-gantt-cell.mussel-gantt-range', 'background-color'),
+                        rangeText: style('.mussel-gantt-cell.mussel-gantt-range', 'color'),
+                        toggle: style('.mussel-gantt-toggle', 'border-right-color', '::before'),
+                        meter: style(".mussel-gantt-row[data-id='needs'] .mussel-gantt-meter > span", 'background-color'),
+                        markerLine: style('.mussel-gantt-chart .mussel-gantt-marker-line', 'stroke'),
+                        period: style('.mussel-gantt-chart .mussel-gantt-period', 'fill'),
+                        periodEdge: style('.mussel-gantt-chart .mussel-gantt-period-edge', 'stroke'),
+                        periodEdgeDisplay: style('.mussel-gantt-chart .mussel-gantt-period-edge', 'display'),
+                        markerFlag: style('.mussel-gantt-scale .mussel-gantt-marker-flag rect', 'fill'),
+                        markerFlagText: style('.mussel-gantt-scale .mussel-gantt-marker-flag text', 'fill'),
+                        periodFlag: style('.mussel-gantt-scale .mussel-gantt-period-flag rect', 'fill'),
+                        periodFlagText: style('.mussel-gantt-scale .mussel-gantt-period-flag text', 'fill')
+                    };
+                }
+                """);
+
+            Assert.NotEqual(colors["canvas"], colors["text"]);
+            Assert.Equal(colors["canvas"], colors["rest"]);
+            Assert.Equal(colors["text"], colors["restStroke"]);
+            Assert.Equal(colors["text"], colors["done"]);
+            Assert.Equal(colors["text"], colors["label"]);
+            Assert.Equal(colors["text"], colors["link"]);
+            Assert.Equal(colors["gray"], colors["offDays"]);
+            Assert.Equal(colors["highlight"], colors["selected"]);
+            Assert.Equal((colors["highlight"], colors["highlightText"]), (colors["range"], colors["rangeText"]));
+            Assert.Equal("rgba(0, 0, 0, 0)", colors["toggle"]);
+            Assert.Equal(colors["text"], colors["meter"]);
+            Assert.Equal(colors["text"], colors["markerLine"]);
+            Assert.Equal(("none", colors["text"], "inline"), (colors["period"], colors["periodEdge"], colors["periodEdgeDisplay"]));
+            Assert.Equal((colors["text"], colors["canvas"]), (colors["markerFlag"], colors["markerFlagText"]));
+            Assert.Equal((colors["text"], colors["canvas"]), (colors["periodFlag"], colors["periodFlagText"]));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task MarkersAndPeriodsShowInTheChartAndTheScale(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var line = sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-marker-line");
+        var period = sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-period");
+        var flag = sample.Page.Locator(".mussel-gantt-scale .mussel-gantt-marker-flag text");
+
+        await Expect(flag).ToHaveTextAsync("リリース判定");
+        await Expect(sample.Page.Locator(".mussel-gantt-scale .mussel-gantt-period-flag text")).ToHaveTextAsync("スプリント 2");
+        await Expect(line).ToHaveCSSAsync("stroke-dasharray", "4px, 3px");
+        await Expect(line).ToHaveCSSAsync("pointer-events", "none");
+        await Expect(period).ToHaveCSSAsync("fill", new Regex(@"/ 0\.12\)$"));
+        await Expect(period).ToHaveCSSAsync("pointer-events", "none");
+        await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-period-edge")).ToHaveCSSAsync("display", "none");
+        await Expect(flag).ToHaveCSSAsync("fill", "rgb(255, 255, 255)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheScaleFollowsTheFontSize(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var day = sample.Page.Locator(".mussel-gantt-scale .mussel-gantt-day").First;
+        var viewport = sample.Page.ViewportSize!;
+
+        await Expect(day).ToHaveCSSAsync("font-size", "10px");
+        await sample.Root.EvaluateAsync("e => e.style.setProperty('--mussel-gantt-font', '14px sans-serif')");
+        await Expect(day).ToHaveCSSAsync("font-size", new Regex(@"^11\.66\d*px$"));
+        Assert.Equal("0", await sample.DataAsync("band"));
+
+        await sample.Root.EvaluateAsync("e => e.style.setProperty('--mussel-gantt-font', '16px sans-serif')");
+        await sample.Page.SetViewportSizeAsync(viewport.Width - 40, viewport.Height);
+
+        await Expect(sample.Root).ToHaveAttributeAsync("data-band", "1");
+        await Expect(sample.Page.Locator(".mussel-gantt-scale .mussel-gantt-day")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TableColumnsShiftWhileTheNumberColumnStays(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);

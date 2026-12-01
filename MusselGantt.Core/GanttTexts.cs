@@ -50,12 +50,19 @@ public sealed record GanttTexts
             [GanttColumnKind.Resources] = "Resource Names",
             [GanttColumnKind.Progress] = "% Complete",
             [GanttColumnKind.Mode] = "Task Mode",
-            [GanttColumnKind.Notes] = "Notes"
+            [GanttColumnKind.Notes] = "Notes",
+            [GanttColumnKind.Slack] = "Total Slack"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
             [GanttTaskEnd.Start] = "The start is before {0} ({1}).",
             [GanttTaskEnd.Finish] = "The finish is before {0} ({1})."
+        },
+        LateReasons = new Dictionary<GanttLateReason, string>
+        {
+            [GanttLateReason.Start] = "Late start",
+            [GanttLateReason.Progress] = "Behind schedule",
+            [GanttLateReason.Finish] = "Late finish"
         },
         Commands = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -96,7 +103,9 @@ public sealed record GanttTexts
             ["Reschedule"] = "Calculate Project",
             ["EditDependency"] = "Edit Dependency",
             ["HideColumn"] = "Hide Column",
-            ["ShowColumn"] = "Show Column"
+            ["ShowColumn"] = "Show Column",
+            ["TaskPath"] = "Task Path",
+            ["CriticalPath"] = "Critical Path"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
@@ -113,6 +122,7 @@ public sealed record GanttTexts
         ShowColumnFormat = "Show {0}",
         TodayText = "Today",
         PushedTasksFormat = "{0} task(s) moved.",
+        LateFormat = "{0} ({1})",
         CellInputLabel = "Cell input",
         UnreadCellsFormat = "{0} cell(s) could not be read.",
         DependencyTitle = "Task Dependency",
@@ -144,6 +154,8 @@ public sealed record GanttTexts
 
     public IReadOnlyDictionary<GanttTaskEnd, string> Violations { get; init; } = ImmutableDictionary<GanttTaskEnd, string>.Empty;
 
+    public IReadOnlyDictionary<GanttLateReason, string> LateReasons { get; init; } = ImmutableDictionary<GanttLateReason, string>.Empty;
+
     public IReadOnlyDictionary<string, string> Commands { get; init; } = ImmutableDictionary<string, string>.Empty;
 
     public IReadOnlyDictionary<GanttDependencyType, string> DependencyTypes { get; init; } = ImmutableDictionary<GanttDependencyType, string>.Empty;
@@ -155,6 +167,8 @@ public sealed record GanttTexts
     public string? TodayText { get; init; }
 
     public string? PushedTasksFormat { get; init; }
+
+    public string? LateFormat { get; init; }
 
     public string? CellInputLabel { get; init; }
 

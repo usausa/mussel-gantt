@@ -140,6 +140,7 @@ public sealed partial class MusselGanttView
             Manual = task.Mode == GanttTaskMode.Manual,
             Notes = FirstLine(task.Notes),
             NotesText = task.Notes ?? string.Empty,
+            Slack = SlackText(task.Id),
             ModeText = Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
             StartEdit = EditDate(task.Start),
             FinishEdit = EditDate(task.Finish),
@@ -150,23 +151,31 @@ public sealed partial class MusselGanttView
             Permissions = PermissionsOf(task),
             StartIssue = Issues(violations, GanttTaskEnd.Start),
             FinishIssue = Issues(violations, GanttTaskEnd.Finish),
-            Color = colors.TryGetValue(task.Id, out var color) ? ColorValue(color) : null
+            Late = LateLine(ShowLateTasks && (progressAsOf is { } asOf) ? snapshot.ScheduleAt(row, asOf) : null),
+            Color = colors.TryGetValue(task.Id, out var color) ? ColorValue(color) : null,
+            Classes = ClassesOf(task, row)
         };
     }
 
     internal string EditDate(DateOnly date) => TextFormats.EditDate(date, language);
 
+    private string SlackText(string taskId) =>
+        viewColumns.HasSlack && (CriticalPathOf().Path.GetSlack(taskId) is { } days) ? DurationText(days) : string.Empty;
+
     private TableRowData CreateTotalRow()
     {
         var options = Gantt.EffectiveOptions;
-        var data = new TableRowData(RowKind.Total, null, "0", 0, true, options.TotalRowName(uiCulture)) { Progress = snapshot.Progress };
+        var data = new TableRowData(RowKind.Total, null, "0", 0, true, options.TotalRowName(uiCulture)) { Progress = snapshot.Progress, Classes = TaskClasses.Join(null, snapshot.Progress, null, false) };
         if ((snapshot.Start is { } start) && (snapshot.Finish is { } finish))
         {
+            var status = progressAsOf is { } asOf ? snapshot.GetScheduleStatus(asOf) : null;
             data = data with
             {
                 Duration = DurationText(snapshot.CountWorkingDays(start, finish)),
                 Start = DateText(start),
-                Finish = DateText(finish)
+                Finish = DateText(finish),
+                Late = LateLine(status),
+                Classes = TaskClasses.Join(null, snapshot.Progress, status?.State, false)
             };
         }
 

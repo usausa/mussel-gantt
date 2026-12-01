@@ -88,6 +88,8 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.EditDependency, [], x => x.Selection.Dependencies.Count == 1, OpenDependencyAsync);
         Add(registry, GanttCommands.HideColumn, [], x => (ColumnFor(x) is { Visible: true, CanHide: true } column) && (column.Kind != GanttColumnKind.Number), x => SetColumnVisibleAsync(ColumnFor(x), false));
         Add(registry, GanttCommands.ShowColumn, [], x => ColumnFor(x) is { Visible: false }, x => SetColumnVisibleAsync(ColumnFor(x), true));
+        Add(registry, GanttCommands.TaskPath, [], _ => ShowsTimeline, _ => ToggleTaskPathAsync(), _ => showTaskPath);
+        Add(registry, GanttCommands.CriticalPath, [], _ => ShowsTimeline, _ => ToggleCriticalPathAsync(), _ => showCriticalPath);
         registry.Refresh();
         registry.Changed += (_, _) => _ = PushCommandsAsync();
         return registry;
@@ -679,6 +681,22 @@ public sealed partial class MusselGanttView
         columns = [.. columns.Select(x => ReferenceEquals(x, column) ? x with { Visible = visible } : x)];
         StateHasChanged();
         await NotifyAsync(ColumnsChanged, columns).ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task ToggleTaskPathAsync()
+    {
+        showTaskPath = !showTaskPath;
+        StateHasChanged();
+        await NotifyAsync(ShowTaskPathChanged, showTaskPath).ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task ToggleCriticalPathAsync()
+    {
+        showCriticalPath = !showCriticalPath;
+        StateHasChanged();
+        await NotifyAsync(ShowCriticalPathChanged, showCriticalPath).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
     }
 

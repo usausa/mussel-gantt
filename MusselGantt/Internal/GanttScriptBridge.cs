@@ -16,6 +16,24 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
     }
 
     [JSInvokable]
+    public void SetTextSize(double size)
+    {
+        if (!view.IsDisposed)
+        {
+            view.OnTextSize(size);
+        }
+    }
+
+    [JSInvokable]
+    public void SetBarHeight(double height)
+    {
+        if (!view.IsDisposed)
+        {
+            view.OnBarHeight(height);
+        }
+    }
+
+    [JSInvokable]
     public Task<double> ZoomAsync(int originDay, double dayWidth, int firstDay, int lastDay) =>
         view.IsDisposed ? Task.FromResult(dayWidth) : view.OnZoomAsync(originDay, dayWidth, firstDay, lastDay);
 

@@ -79,6 +79,10 @@ public static class GanttCommands
     public const string HideColumn = nameof(HideColumn);
 
     public const string ShowColumn = nameof(ShowColumn);
+
+    public const string TaskPath = nameof(TaskPath);
+
+    public const string CriticalPath = nameof(CriticalPath);
 }
 
 public sealed class GanttCommandContext

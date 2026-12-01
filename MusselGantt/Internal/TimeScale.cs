@@ -14,7 +14,11 @@ internal enum TimeUnit
 
 internal static class TimeScale
 {
+    public const double BaseTextSize = 12;
+
     public static IReadOnlyList<double> BandLimits { get; } = [20, 6, 1.5];
+
+    public static int Band(double dayWidth, double textSize) => Band(dayWidth * BaseTextSize / textSize);
 
     public static int Band(double dayWidth)
     {

@@ -161,7 +161,7 @@ internal sealed record ScriptTexts
     public required string CancelText { get; init; }
 }
 
-internal sealed record ScriptMenuEntry(string Name, string Label, string? Key, bool Enabled, string? Argument);
+internal sealed record ScriptMenuEntry(string Name, string Label, string? Key, bool Enabled, string? Argument, bool? Checked = null);
 
 internal sealed record ScriptTargets(IReadOnlyDictionary<string, string> Targets, IReadOnlyDictionary<string, string> Numbers);
 
