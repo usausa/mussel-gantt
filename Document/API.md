@@ -11,7 +11,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `Gantt` | `Gantt` | required | The gantt to show and edit |
-| `ReadOnly` | `bool` | `false` | Takes no editing operations and shows no empty row. Selection, copy, scrolling, zooming and export still work |
+| `ReadOnly` | `bool` | `false` | Takes no editing operations and shows no empty row. Selection, copy, filtering, scrolling, zooming and export still work |
 | `CommitMode` | `GanttCommitMode` | `Optimistic` | `Optimistic` shows the result without waiting for C#; `Wait` shows it as pending until the answer |
 | `ValidationMode` | `GanttValidationMode` | `Stay` | A refused cell with `Wait`: `Stay` keeps the editor open with the reason, `Revert` goes back to the old value and moves. With `Optimistic` both go back to the old value |
 | `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates`, `Progress`, `Dependencies` and `Other` (name, resources, mode, notes and deadline), or `All` and `None`. `null` allows everything |
@@ -24,6 +24,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ShowColumnLines` | `bool` | `true` | Lines between the table columns |
 | `ShowTotalRow` | `bool` | `false` | A read-only total row, numbered 0, at the top |
 | `CollapsedIds` | `IReadOnlyCollection<string>?` | `null` | The collapsed groups |
+| `TaskFilter` | `Func<GanttTask, bool>?` | `null` | The tasks to show: the ones it returns `true` for, with their ancestors. Applied when another function is passed, by `ReapplyFilter` and on loading, so tasks added or changed after that stay shown |
 | `DayWidth` | `double` | `24` | The width of one day, which is the zoom |
 | `MinDayWidth`, `MaxDayWidth` | `double` | `0.5`, `64` | The zoom limits |
 | `FirstDayOfWeek` | `DayOfWeek` | `Monday` | The first day of weeks in the time scale and the calendar popup |
@@ -35,6 +36,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `Markers` | `IReadOnlyList<GanttMarker>?` | `null` | Date markers, and periods when `Finish` is set: `Start`, `Finish`, `Text` (the label in the header and its tooltip) and `Color` (a CSS color; `null` uses the CSS variables) |
 | `TimeRange` | `GanttTimeRange?` | `null` | `Start` and `End` of the timeline; `null` runs from a year before the first task to a year after the last |
 | `ScrollPosition` | `GanttScrollPosition?` | `null` | `Date` at the left of the timeline and `Top` in pixels, applied when it changes |
+| `ShowOffscreenIndicators` | `bool` | `true` | A triangle at the edge of the timeline on the rows whose bar is out of view. A click scrolls to the bar |
 | `SingleDayBars` | `bool` | `false` | Draws one-day tasks as bars instead of dots |
 | `BarLabels` | `GanttBarLabels` | `Progress \| Resources` | The text beside bars: the flags `Progress`, `Resources` and `Name`, or `None` |
 | `ShowDependencies` | `bool` | `true` | The dependency lines |
@@ -60,6 +62,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ColumnsChanged` | `IReadOnlyList<GanttColumn>` | A column was resized, hidden or shown by the user |
 | `TableWidthChanged` | `double` | The splitter was dragged |
 | `CollapsedIdsChanged` | `IReadOnlyCollection<string>` | A group was expanded or collapsed |
+| `TaskFilterChanged` | `Func<GanttTask, bool>?` | The `ClearFilter` command removed the filter (`null`) |
 | `DayWidthChanged` | `double` | The zoom changed |
 | `ScrollPositionChanged` | `GanttScrollPosition` | The date at the left or the top changed |
 | `ShowTaskPathChanged` | `bool` | The `TaskPath` command turned the task path on or off |
@@ -69,6 +72,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ElementClicked`, `ElementDoubleClicked` | `GanttElementPointerEventArgs` | `Kind` (`GanttElementKind`: `Bar`, `Dependency`, `Row` or `Background`), `TaskId`, `Dependency`, `Date`, `ShiftKey`, `CtrlKey`, `AltKey` and `MetaKey` |
 | `MenuItemClicked` | `GanttMenuItemClickedEventArgs` | `Name` and `Selection`, for the items of `GanttMenuOptions.Items` |
 | `TaskChanging`, `TaskChanged` | `GanttTaskChangingEventArgs`, `GanttTaskChangedEventArgs` | `Operation` and `TaskIds`, for dragging bars and the keys that move them |
+| `TaskReordering`, `TaskReordered` | `GanttTaskReorderingEventArgs`, `GanttTaskReorderedEventArgs` | `TaskIds`, and `ParentId` and `BeforeId` of the place they move to (`null` for the top level and for the end), for dragging rows |
 | `CellCommitting`, `CellCommitted` | `GanttCellCommittingEventArgs`, `GanttCellCommittedEventArgs` | `Cells` (`GanttCellInput`: `TaskId`, `ColumnId` and `Text`), for cells, pastes, Ctrl+D and Ctrl+Enter |
 | `TaskAdding`, `TaskAdded` | `GanttTaskAddingEventArgs`, `GanttTaskAddedEventArgs` | `Task`, for a task drawn on the empty row |
 | `Connecting`, `Connected` | `GanttConnectingEventArgs`, `GanttConnectedEventArgs` | `Dependency` |
@@ -79,7 +83,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `CommitRejected` | `GanttCommitRejectedEventArgs` | `Operation` and `Reason` (`GanttReason`) |
 
 The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules have passed. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
-`GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell` or `Command`.
+`GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell`, `Command` or `Reorder`.
 
 ### Members
 
@@ -140,8 +144,8 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `Cut`, `Copy`, `Paste` | Ctrl+X, Ctrl+C, Ctrl+V | Selected tasks |
 | `InsertTask` | Insert | A new task before the selected row |
 | `Delete` | Delete with rows or a line selected, Ctrl+Delete | Deletes the selected tasks with their descendants, or the selected dependencies |
-| `Indent`, `Outdent` | Alt+Shift+Right, Alt+Shift+Left | Indent and outdent |
-| `MoveUp`, `MoveDown` | Alt+Shift+Up, Alt+Shift+Down | Swaps with the sibling before or after |
+| `Indent`, `Outdent` | Alt+Shift+Right, Alt+Shift+Left | Indent and outdent. Disabled while the filter hides tasks |
+| `MoveUp`, `MoveDown` | Alt+Shift+Up, Alt+Shift+Down | Swaps with the sibling before or after. Disabled while the filter hides tasks |
 | `Link`, `Unlink` | Ctrl+F2, Ctrl+Shift+F2 | Links the selected tasks in order. `Unlink` removes every dependency of one selected task, or the dependencies between several |
 | `SetAuto`, `SetManual` | Ctrl+Shift+A, Ctrl+Shift+M | Scheduling mode |
 | `Expand`, `Collapse` | Alt+Shift+Plus, Alt+Shift+Minus | The selected groups |
@@ -151,12 +155,13 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `EndEarlier`, `EndLater` | none | Moves the finish by one working day |
 | `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit` | Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+Shift+H | Zoom |
 | `ScrollToToday`, `ScrollToTask`, `ScrollToStart`, `ScrollToEnd` | none | Scrolling |
-| `SelectAll` | Ctrl+A | Every task |
+| `SelectAll` | Ctrl+A | Every shown task |
 | `Reschedule` | none | Pushes every task that can move |
 | `TaskPath` | none | Turns the task path on and off. Checked while it is on, and in the task menu |
 | `CriticalPath` | none | Turns the critical path on and off. Checked while it is on, and in the task menu |
 | `Baseline` | none | Shows and hides the baseline. Enabled while a baseline is passed, checked while it is shown, and in the task menu while a baseline is passed |
 | `SaveBaseline` | none | Raises `BaselineSaved` with the current snapshot. Disabled in a read-only view |
+| `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 | Applies `TaskFilter` again, and removes it. Enabled while a filter is set, and not in the menu |
 | `EditDependency`, `HideColumn`, `ShowColumn` | none | Menu only. `EditDependency` opens the dependency dialog; the column commands take a column ID |
 
 ## 🧱 Gantt
@@ -278,7 +283,7 @@ All are records, changed with `with`.
 
 `ExportSvgAsync` and `ExportImageAsync` return a `GanttExportResult`: `Content` (a `Stream` at its start that the app disposes, or `null` when nothing was exported) and `Error` (a `GanttReason` of the kind `TooLarge`). A gantt without tasks returns neither.  
 Until JS is attached to the view, and after the view is disposed, both throw `InvalidOperationException`. An export still running when the view is disposed returns a result without `Content` and `Error`.  
-Every row that the expansion shows is exported, without the empty row. Tooltips, classes, styles and the selection are not exported; colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS.  
+Every row that the expansion and the filter show is exported, without the empty row. Tooltips, classes, styles, the selection and the off-screen indicators are not exported; colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS.  
 
 | `GanttSvgExportOptions` | Default | Description |
 |---|---|---|
@@ -352,6 +357,7 @@ These are for the gantt only. Set them on `.mussel-gantt` or on a `class` given 
 | `--mussel-gantt-critical-path` | The line under critical bars and the critical dependency lines. Slack lines mix it with the background |
 | `--mussel-gantt-baseline`, `--mussel-gantt-deadline` | Baseline bars (gray), and deadlines (green; the triangle of a missed one uses `--mussel-gantt-violation`) |
 | `--mussel-gantt-selection`, `--mussel-gantt-selection-mix` | The selection |
+| `--mussel-gantt-indicator`, `--mussel-gantt-indicator-size` | The off-screen indicators: their color (`--mussel-gantt-muted-text`) and size (8px) |
 | `--mussel-gantt-float-background`, `--mussel-gantt-float-shadow` | Popups, menus, the dialog and reasons |
 
 Classes from `TaskClass` and the state classes are on the bars, their baselines and the table rows. Set on such a class, `--mussel-gantt-baseline` changes the baseline of one task, and `--mussel-gantt-fill`, `--mussel-gantt-rest-mix`, `--mussel-gantt-frame-width`, `--mussel-gantt-frame-dash`, `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius` change one bar (milestones and one-day circles keep the height of the view), and `--mussel-gantt-text` and `--mussel-gantt-row-background` change one row with its bar label and its cells in exports.
@@ -374,6 +380,7 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | `mussel-gantt-today`, `mussel-gantt-status` | The lines of today and the status date |
 | `mussel-gantt-marker-line`, `mussel-gantt-marker-flag`, `mussel-gantt-period`, `mussel-gantt-period-flag` | Date markers and their labels, and periods and their labels |
 | `mussel-gantt-late`, `mussel-gantt-diamond-late`, `mussel-gantt-late-mark`, `mussel-gantt-progress-line` | The stripes of late bars, circles and milestones, the "!" in progress cells, and the progress line |
+| `mussel-gantt-indicator` with `data-side` | An off-screen indicator, with `left` or `right` while it shows |
 | `mussel-gantt-reason`, `mussel-gantt-popup`, `mussel-gantt-menu`, `mussel-gantt-dialog` | Floating parts |
 
 ## ⚠️ Limits
@@ -389,4 +396,4 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 
 ## 🚧 Not supported yet
 
-Constraints, scheduling from the finish, filtering and search, sorting and grouping rows, dragging rows to reorder them, the fill handle, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.
+Constraints, scheduling from the finish, sorting and grouping rows, the fill handle, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.

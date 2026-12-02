@@ -43,6 +43,7 @@ public sealed partial class MusselGanttView
     {
         Commands.Refresh();
         await PushCommandsAsync().ConfigureAwait(true);
+        await PushMovableAsync().ConfigureAwait(true);
     }
 
     private static bool Any(GanttCommandContext context) => context.Selection.TaskIds.Count > 0;
@@ -92,6 +93,8 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.CriticalPath, [], _ => ShowsTimeline, _ => ToggleCriticalPathAsync(), _ => showCriticalPath);
         Add(registry, GanttCommands.Baseline, [], _ => ShowsTimeline && (Baseline is not null), _ => ToggleBaselineAsync(), _ => showBaseline);
         Add(registry, GanttCommands.SaveBaseline, [], _ => !ReadOnly, _ => BaselineSaved.InvokeAsync(Gantt.Snapshot));
+        Add(registry, GanttCommands.ReapplyFilter, ["Ctrl+F3"], _ => taskFilter is not null, _ => ReapplyFilterAsync());
+        Add(registry, GanttCommands.ClearFilter, ["F3"], _ => taskFilter is not null, _ => ClearFilterAsync());
         registry.Refresh();
         registry.Changed += (_, _) => _ = PushCommandsAsync();
         return registry;
@@ -149,10 +152,12 @@ public sealed partial class MusselGanttView
         return [.. ids.Where(current.Contains).Distinct(StringComparer.Ordinal).OrderBy(current.RowOf)];
     }
 
-    private List<string> Roots(GanttCommandContext context)
+    private List<string> Roots(GanttCommandContext context) => Roots(context.Selection.TaskIds);
+
+    private List<string> Roots(IEnumerable<string> taskIds)
     {
         var current = Gantt.Snapshot;
-        var chosen = new HashSet<string>(context.Selection.TaskIds, StringComparer.Ordinal);
+        var chosen = new HashSet<string>(taskIds, StringComparer.Ordinal);
         return [.. Ordered(chosen).Where(id => !current.GetAncestors(id).Any(x => chosen.Contains(x.Id)))];
     }
 
@@ -180,7 +185,7 @@ public sealed partial class MusselGanttView
 
     private bool CanArrange(GanttCommandContext context, Func<GanttSnapshot, string, bool> feasible)
     {
-        if (ReadOnly)
+        if (ReadOnly || (layout.FilteredCount > 0))
         {
             return false;
         }
@@ -489,16 +494,15 @@ public sealed partial class MusselGanttView
         var current = Gantt.Snapshot;
         var before = (context.Selection.ActiveTaskId is { } active) && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
         var anchor = before is null ? null : current.Find(before);
-        var row = anchor is null ? current.Tasks.Length : current.RowOf(anchor.Id);
-        var start = row > 0 ? current.Tasks[row - 1].Start : row < current.Tasks.Length ? current.Tasks[row].Start : today;
-        start = current.AddWorkingDays(start, 0);
+        var above = anchor is null ? LastShownTask(current) : ShownTaskAbove(current, anchor.Id);
+        var start = current.AddWorkingDays(above?.Start ?? anchor?.Start ?? today, 0);
         var task = new GanttTask
         {
             Id = GanttIds.Create(),
             Name = string.Empty,
             Start = start,
             Finish = start,
-            ParentId = anchor is not null ? anchor.ParentId : current.Tasks.Length > 0 ? current.Tasks[^1].ParentId : null
+            ParentId = anchor is not null ? anchor.ParentId : above?.ParentId
         };
         await WriteAsync(editor => editor.AddTask(task, anchor?.Id)).ConfigureAwait(true);
         if (Gantt.Snapshot.Contains(task.Id))
@@ -575,7 +579,7 @@ public sealed partial class MusselGanttView
         List<string>? added = null;
         var current = Gantt.Snapshot;
         var before = (context.Selection.ActiveTaskId is { } active) && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
-        var parentId = before is null ? (current.Tasks.Length > 0 ? current.Tasks[^1].ParentId : null) : current.Find(before)!.ParentId;
+        var parentId = before is null ? LastShownTask(current)?.ParentId : current.Find(before)!.ParentId;
         var result = await CommitAsync(
             GanttOperation.Paste,
             Int32.MaxValue,

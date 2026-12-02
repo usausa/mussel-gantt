@@ -55,7 +55,8 @@ public enum GanttOperation
     Delete,
     Paste,
     Cell,
-    Command
+    Command,
+    Reorder
 }
 
 public enum GanttValidationMode

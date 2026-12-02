@@ -75,7 +75,7 @@ internal sealed class GanttTableRow : ComponentBase
             builder.AddAttribute(4, "aria-level", data.Level + 1);
             builder.AddAttribute(5, "aria-setsize", data.SetSize);
             builder.AddAttribute(6, "aria-posinset", data.Position);
-            if (data.Group)
+            if (data.Toggle)
             {
                 builder.AddAttribute(7, "aria-expanded", Expanded ? "true" : "false");
             }
@@ -125,7 +125,7 @@ internal sealed class GanttTableRow : ComponentBase
     private string NameStyle(int index)
     {
         var data = Data;
-        var indent = 4 + (data.Level * 16) + (data.Group ? 0 : 16);
+        var indent = 4 + (data.Level * 16) + (data.Toggle || (data.Kind == RowKind.Total) ? 0 : 16);
         return $"{Columns.Styles[index]};padding-left:{indent.ToString(CultureInfo.InvariantCulture)}px";
     }
 
@@ -300,7 +300,7 @@ internal sealed class GanttTableRow : ComponentBase
     private void AddName(RenderTreeBuilder builder)
     {
         var data = Data;
-        if (data.Group && (data.Task is { } task))
+        if (data.Toggle && (data.Task is { } task))
         {
             builder.OpenElement(54, "span");
             builder.AddAttribute(55, "class", "mussel-gantt-toggle");

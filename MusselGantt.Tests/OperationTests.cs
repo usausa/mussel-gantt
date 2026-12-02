@@ -61,17 +61,19 @@ public sealed class OperationTests : BunitContext
     }
 
     [Fact]
-    public async Task GroupsMoveWithTheirTasksButDoNotResize()
+    public async Task GroupsMoveWithTheirTasksButNeitherGroupsNorMilestonesResize()
     {
         var gantt = Sample();
         var view = RenderView(gantt);
 
         var moved = await Run(view, x => x.CommitTaskAsync(GanttOperation.Move, "g", Nov(3).DayNumber, false, gantt.Snapshot.Version, 0, null));
         var resized = await Run(view, x => x.CommitTaskAsync(GanttOperation.Finish, "g", Nov(20).DayNumber, false, gantt.Snapshot.Version, 0, null));
+        var milestone = await Run(view, x => x.CommitTaskAsync(GanttOperation.Finish, "m", Nov(20).DayNumber, false, gantt.Snapshot.Version, resized.Rejections, null));
 
         Assert.True(moved.Accepted);
         Assert.Equal((Nov(3), Nov(9)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
-        Assert.False(resized.Accepted);
+        Assert.Equal("This change is not allowed for the task.", resized.Reason);
+        Assert.Equal("This change is not allowed for the task.", milestone.Reason);
     }
 
     [Fact]
@@ -211,6 +213,17 @@ public sealed class OperationTests : BunitContext
         Assert.Equal((Nov(16), Nov(18), string.Empty, GanttTaskMode.Auto), (task.Start, task.Finish, task.Name, task.Mode));
         Assert.Equal(task.Id, added!.Id);
         Assert.Equal((task.Id, "Name"), (view.Instance.Selection.ActiveTaskId, view.Instance.Selection.ActiveColumnId));
+    }
+
+    [Fact]
+    public async Task AddingFromTheEmptyRowFollowsTheParentOfTheLastShownRow()
+    {
+        var gantt = Create([Task("x", Nov(2), Nov(3)), Task("g", Nov(4), Nov(4)), Task("a", Nov(4), Nov(5), "g")]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedIds, ["g"]));
+
+        var result = await Run(view, x => x.CommitAddTaskAsync(Nov(16).DayNumber, Nov(18).DayNumber, false, 0, null));
+
+        Assert.Null(gantt.Find(result.Id!)!.ParentId);
     }
 
     [Fact]

@@ -46,6 +46,35 @@ public sealed partial class MusselGanttView
         builder.CloseElement();
     };
 
+    private RenderFragment Indicators => builder =>
+    {
+        if (layout.Count == 0)
+        {
+            return;
+        }
+
+        for (var block = FirstBlock; block <= LastBlock; block++)
+        {
+            var first = block * BlockSize;
+            var last = Math.Min(RenderLast, first + BlockSize - 1);
+            var items = new List<IndicatorItem>(last - first + 1);
+            for (var index = first; index <= last; index++)
+            {
+                var row = layout[index];
+                if ((RowBar(row) is { } data) && (data.Right > 0) && (data.Left < Axis.Width))
+                {
+                    items.Add(new IndicatorItem(index, data.Left, data.Right, data.StartDay, data.Tooltip, row == RowLayout.TotalRow ? TotalKey : data.Id));
+                }
+            }
+
+            builder.OpenComponent<GanttIndicatorBlock>(0);
+            builder.SetKey(block);
+            builder.AddComponentParameter(1, nameof(GanttIndicatorBlock.Items), items);
+            builder.AddComponentParameter(2, nameof(GanttIndicatorBlock.RowHeight), RowHeight);
+            builder.CloseComponent();
+        }
+    };
+
     private LinkData?[] links = [];
 
     private object? linksKey;
@@ -177,13 +206,7 @@ public sealed partial class MusselGanttView
         points.Append(Svg.Number(x)).Append(',').Append(Svg.Number(top));
         for (var index = frame.FirstRow; index <= frame.LastRow; index++)
         {
-            var row = layout[index];
-            var data = row switch
-            {
-                RowLayout.TotalRow => TotalBar(),
-                RowLayout.EmptyRow => null,
-                _ => BarRow(row)
-            };
+            var data = RowBar(layout[index]);
             var bend = (data is not null) && (data.Schedule != GanttScheduleState.OnSchedule) ? data.Point : x;
             points.Append(' ').Append(Svg.Number(bend)).Append(',').Append(Svg.Number((index * RowHeight) + half));
         }
@@ -430,12 +453,7 @@ public sealed partial class MusselGanttView
             for (var index = first; index <= last; index++)
             {
                 var row = layout[index];
-                var data = row switch
-                {
-                    RowLayout.TotalRow => TotalBar(),
-                    RowLayout.EmptyRow => null,
-                    _ => BarRow(row)
-                };
+                var data = RowBar(row);
                 if ((data is not null) && (Math.Max(Math.Max(data.Right, data.SlackEnd ?? data.Right), data.DeadlineX ?? data.Right) >= left) && (Math.Min(data.Left, data.DeadlineX ?? data.Left) <= right))
                 {
                     items.Add(new BarBlockItem(data, index, row == RowLayout.TotalRow ? TotalKey : data.Id));
@@ -479,6 +497,13 @@ public sealed partial class MusselGanttView
         }
     }
 
+    private BarRowData? RowBar(int row) => row switch
+    {
+        RowLayout.TotalRow => TotalBar(),
+        RowLayout.EmptyRow => null,
+        _ => BarRow(row)
+    };
+
     private BarRowData? TotalBar()
     {
         if ((snapshot.Start is not { } start) || (snapshot.Finish is not { } finish))
@@ -504,6 +529,8 @@ public sealed partial class MusselGanttView
             Label = BarLabel(progress, string.Empty, name),
             LabelX = x2 + LabelGap,
             Tooltip = LateLine(status) is { } late ? name + "\n" + late : name,
+            StartDay = start.DayNumber,
+            FinishDay = finish.DayNumber,
             Classes = TaskClasses.Join(null, progress, raw?.State, false)
         };
         data = Scheduled(data, status);

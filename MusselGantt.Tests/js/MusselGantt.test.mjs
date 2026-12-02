@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor,
+    band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll,
+    reorderBoundary, reorderLevel, runAt, workingSteps, shiftDates, indicatorSide,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, nextIndex, filterItems, currentItem,
     canDrawAt
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
@@ -58,12 +59,26 @@ test('the visible range stops at the last row and day', () => {
     assert.deepEqual(range, { first: 0, last: 4, dayFirst: 0, dayLast: 9 });
 });
 
-test('the drawn window adds half a screen of rows and a screen of days', () => {
-    const window = windowFor({ first: 10, last: 29, dayFirst: 10, dayLast: 29 });
+test('the drawn window adds a screen of rows and a screen of days', () => {
+    const window = windowFor({ first: 30, last: 49, dayFirst: 30, dayLast: 49 });
 
-    assert.deepEqual(window, { first: 0, last: 39, dayFirst: 0, dayLast: 49 });
-    assert.ok(covers(window, { first: 10, last: 29, dayFirst: 10, dayLast: 29 }));
-    assert.ok(!covers(window, { first: 10, last: 40, dayFirst: 10, dayLast: 29 }));
+    assert.deepEqual(window, { first: 10, last: 69, dayFirst: 10, dayLast: 69 });
+    assert.ok(covers(window, { first: 30, last: 49, dayFirst: 30, dayLast: 49 }));
+    assert.ok(!covers(window, { first: 30, last: 70, dayFirst: 30, dayLast: 49 }));
+});
+
+test('the active row keeps its height in the view when the filter changes the rows', () => {
+    assert.equal(anchoredTop(3000, 110, 40, 30, 600), 900);
+    assert.equal(anchoredTop(900, 40, 110, 30, 600), 3000);
+    assert.equal(anchoredTop(3000, 110, 5, 30, 600), 0);
+});
+
+test('an active row outside the view comes to the nearest edge and without one the view goes to the top', () => {
+    assert.equal(anchoredTop(3000, 50, 40, 30, 600), 1200);
+    assert.equal(anchoredTop(0, 100, 40, 30, 600), 630);
+    assert.equal(anchoredTop(3000, -1, 40, 30, 600), 1200);
+    assert.equal(anchoredTop(3000, 110, -1, 30, 600), 0);
+    assert.equal(anchoredTop(3000, -1, -1, 30, 600), 0);
 });
 
 test('working days match the C# calendar', () => {
@@ -224,6 +239,65 @@ test('the edges scroll faster the deeper the pointer goes', () => {
     assert.equal(edgeScroll(120, 100, 900), -8);
     assert.equal(edgeScroll(90, 100, 900), -16);
     assert.equal(edgeScroll(880, 100, 900), 8);
+});
+
+test('the drop line snaps to the nearest row boundary between the first and the last shown boundary', () => {
+    assert.equal(reorderBoundary(44, 20, 0, 10), 2);
+    assert.equal(reorderBoundary(51, 20, 0, 10), 3);
+    assert.equal(reorderBoundary(-30, 20, 1, 10), 1);
+    assert.equal(reorderBoundary(500, 20, 0, 10), 10);
+});
+
+test('the drop line takes the level of the row above and goes one level in below an expanded group', () => {
+    assert.equal(reorderLevel(1, false), 0);
+    assert.equal(reorderLevel(1, true), 1);
+    assert.equal(reorderLevel(3, false), 2);
+    assert.equal(reorderLevel(3, true), 3);
+});
+
+test('the indicator points to the side where the whole bar is out of view', () => {
+    assert.equal(indicatorSide(0, 40, 100, 300), 'left');
+    assert.equal(indicatorSide(60, 100, 100, 300), 'left');
+    assert.equal(indicatorSide(60, 101, 100, 300), null);
+    assert.equal(indicatorSide(150, 200, 100, 300), null);
+    assert.equal(indicatorSide(0, 400, 100, 300), null);
+    assert.equal(indicatorSide(299, 340, 100, 300), null);
+    assert.equal(indicatorSide(300, 340, 100, 300), 'right');
+    assert.equal(indicatorSide(500, 540, 100, 300), 'right');
+    assert.equal(indicatorSide(0, 40, 100, 100), null);
+});
+
+test('the run that holds a row is found in the sorted runs', () => {
+    const refused = [{ from: 1, to: 3, reason: 'inside' }, { from: 6, to: 6, reason: 'linked' }, { from: 8, to: 12, reason: 'cycle' }];
+    const reason = row => runAt(refused, row)?.reason ?? null;
+    assert.equal(reason(-1), null);
+    assert.equal(reason(0), null);
+    assert.equal(reason(1), 'inside');
+    assert.equal(reason(3), 'inside');
+    assert.equal(reason(4), null);
+    assert.equal(reason(6), 'linked');
+    assert.equal(reason(7), null);
+    assert.equal(reason(8), 'cycle');
+    assert.equal(reason(12), 'cycle');
+    assert.equal(reason(13), null);
+    assert.equal(runAt([], 0), null);
+    assert.equal(runAt(undefined, 0), null);
+});
+
+test('the moved bars shift by the working days the grabbed bar moved and keep their working days', () => {
+    const calendar = createCalendar({ off: [0, 6], days: [day(2026, 11, 11), 1] });
+    assert.equal(workingSteps(calendar, day(2026, 11, 2), day(2026, 11, 9)), 5);
+    assert.equal(workingSteps(calendar, day(2026, 11, 9), day(2026, 11, 2)), -5);
+    assert.equal(workingSteps(calendar, day(2026, 11, 9), day(2026, 11, 13)), 3);
+    assert.equal(workingSteps(calendar, day(2026, 11, 6), day(2026, 11, 6)), 0);
+    const task = { start: day(2026, 11, 4), finish: day(2026, 11, 5) };
+    assert.deepEqual(shiftDates(calendar, task, 3, 99, false), { start: day(2026, 11, 9), finish: day(2026, 11, 10) });
+    assert.deepEqual(shiftDates(calendar, task, 4, 99, false), { start: day(2026, 11, 10), finish: day(2026, 11, 12) });
+    assert.deepEqual(shiftDates(calendar, task, -2, 99, false), { start: day(2026, 11, 2), finish: day(2026, 11, 3) });
+    assert.deepEqual(shiftDates(calendar, { start: day(2026, 11, 7), finish: day(2026, 11, 9) }, 0, 99, false), { start: day(2026, 11, 7), finish: day(2026, 11, 9) });
+    assert.deepEqual(shiftDates(calendar, { ...task, milestone: true, finish: task.start }, 4, 99, false), { start: day(2026, 11, 10), finish: day(2026, 11, 10) });
+    assert.deepEqual(shiftDates(calendar, { group: true, start: day(2026, 11, 2), finish: day(2026, 11, 6) }, 4, 99, false), { start: day(2026, 11, 6), finish: day(2026, 11, 10) });
+    assert.deepEqual(shiftDates(calendar, task, 3, 6, true), { start: day(2026, 11, 10), finish: day(2026, 11, 11) });
 });
 
 test('day numbers from dates match the C# day numbers', () => {

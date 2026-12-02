@@ -1,5 +1,7 @@
 namespace MusselGantt;
 
+using System.Text.Json;
+
 using static MusselGantt.ViewTestData;
 
 public sealed class CommandTests : BunitContext
@@ -278,6 +280,50 @@ public sealed class CommandTests : BunitContext
         Assert.True(commands[GanttCommands.Collapse].IsEnabled);
         Assert.True(commands[GanttCommands.SelectAll].IsEnabled);
     }
+
+    [Fact]
+    public async Task RowsTakenOutOfAShiftRangeStayOutOfTheSelection()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+        using var json = JsonDocument.Parse("""{"tasks":[],"links":[],"from":1,"to":4,"excluded":["b"],"rows":true}""");
+
+        var selection = view.Instance.SelectionOf(json.RootElement)!;
+        await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.Delete, selection, null));
+
+        Assert.Equal(["a", "m", "c"], selection.TaskIds);
+        Assert.Equal(["g", "b"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public async Task InsertingWithoutASelectionFollowsTheLastShownRow()
+    {
+        var gantt = CollapsedLastGroup();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedIds, ["g"]));
+
+        await Execute(view, GanttCommands.InsertTask);
+
+        var task = gantt.Snapshot.Tasks[^1];
+        Assert.Equal((string.Empty, Nov(4)), (task.Name, task.Start));
+        Assert.Null(task.ParentId);
+    }
+
+    [Fact]
+    public async Task PastingWithoutASelectionFollowsTheLastShownRow()
+    {
+        var gantt = CollapsedLastGroup();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedIds, ["g"]));
+
+        await Select(view, "x");
+        await Execute(view, GanttCommands.Copy);
+        await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.Paste, GanttSelection.Empty, null));
+
+        Assert.Equal(5, gantt.Snapshot.Tasks.Length);
+        Assert.Null(gantt.Snapshot.Tasks[^1].ParentId);
+    }
+
+    private static Gantt CollapsedLastGroup() =>
+        Create([Task("x", Nov(2), Nov(3)), Task("g", Nov(4), Nov(4)), Task("a", Nov(4), Nov(5), "g"), Task("b", Nov(9), Nov(10), "g")]);
 
     private static Task Select(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
         view.InvokeAsync(() => view.Instance.SelectAsync(ids).AsTask());

@@ -111,7 +111,9 @@ public static class JapaneseTexts
             ["TaskPath"] = "経路の強調",
             ["CriticalPath"] = "クリティカルパス",
             ["Baseline"] = "ベースライン",
-            ["SaveBaseline"] = "ベースラインを保存"
+            ["SaveBaseline"] = "ベースラインを保存",
+            ["ReapplyFilter"] = "絞り込みを当て直す",
+            ["ClearFilter"] = "絞り込みを外す"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {

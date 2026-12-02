@@ -123,6 +123,13 @@ public sealed partial class MusselGanttView
 
         try
         {
+            if (filterChanged)
+            {
+                filterChanged = false;
+                await PruneSelectionAsync().ConfigureAwait(true);
+                await RefreshCommandsAsync().ConfigureAwait(true);
+            }
+
             if (firstRender)
             {
                 module = await Runtime.InvokeAsync<IJSObjectReference>("import", ModulePath).ConfigureAwait(true);
@@ -243,6 +250,7 @@ public sealed partial class MusselGanttView
         }
 
         await PushCommandsAsync().ConfigureAwait(true);
+        await PushMovableAsync().ConfigureAwait(true);
     }
 
     private ScriptTexts TextsOf(MusselGanttOptions options)

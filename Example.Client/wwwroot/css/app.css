@@ -37,6 +37,11 @@ body {
     padding: 4px 8px;
 }
 
+.page-tools .page-search {
+    flex: none;
+    width: 240px;
+}
+
 .page-message {
     font-size: 12px;
 }

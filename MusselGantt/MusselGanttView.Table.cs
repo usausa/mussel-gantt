@@ -134,6 +134,7 @@ public sealed partial class MusselGanttView
         var variance = compared?.GetVariance(task.Id);
         return new TableRowData(RowKind.Task, task, TextFormats.Number(snapshot, task.Id, Numbering), snapshot.LevelAt(row), group, task.Name)
         {
+            Toggle = group && layout.CanToggle(row),
             Duration = DurationText(snapshot.DurationAt(row)),
             Start = DateText(task.Start),
             Finish = DateText(task.Finish),

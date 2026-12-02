@@ -95,6 +95,38 @@ public sealed class EditTests
         Assert.Empty(gantt.Find(added![0])!.ResourceIds);
     }
 
+    [Fact]
+    public void SeveralTasksMoveTogetherWhenOnlyTheWholeMoveIsValid()
+    {
+        var gantt = Create(Task("p", Nov(2), Nov(2)), Task("p0", Nov(2), Nov(3), "p"), Task("q", Nov(2), Nov(2)), Task("q0", Nov(2), Nov(3), "q"), Task("r2", Nov(4), Nov(5), "q"), Task("r1", Nov(2), Nov(3)));
+        gantt.Connect(Link("r1", "r2"));
+        gantt.Connect(Link("q", "p"));
+
+        Assert.Throws<GanttException>(() => gantt.Move("r1", "p"));
+        var preview = gantt.Preview(editor => editor.MoveTasks(["r1", "r2"], "p", null));
+
+        Assert.Equal(["p0", "r1", "r2"], preview.After.GetChildren("p").Select(static x => x.Id));
+        Assert.Equal(["q0"], preview.After.GetChildren("q").Select(static x => x.Id));
+        Assert.Equal(preview.After.Find("q0")!.Finish, preview.After.Find("q")!.Finish);
+    }
+
+    [Fact]
+    public void AFailedMoveOfSeveralTasksPutsTheEarlierOnesBackWithoutPushing()
+    {
+        var gantt = Unscheduled([Task("p", Nov(2), Nov(4)), Task("s", Nov(3), Nov(3)), Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(3), "g"), Task("u", Nov(2), Nov(3))], [Link("p", "s"), Link("s", "g")]);
+
+        var preview = gantt.Preview(editor =>
+        {
+            Assert.Throws<GanttException>(() => editor.MoveTasks(["p", "s"], "g", null));
+            Assert.Throws<GanttException>(() => editor.MoveTasks(["p", "g"], "a", null));
+            editor.SetProgress("u", 50);
+        });
+
+        Assert.Equal(["u"], preview.ToArgs(GanttChangeOrigin.User).UpdatedTasks);
+        Assert.Equal(["p", "s", "g", "u"], preview.After.TopLevel.Select(static x => x.Id));
+        Assert.Equal(["a"], preview.After.GetChildren("g").Select(static x => x.Id));
+    }
+
     [Theory]
     [InlineData("", 0, GanttLagUnit.WorkingDays)]
     [InlineData("3", 3, GanttLagUnit.WorkingDays)]

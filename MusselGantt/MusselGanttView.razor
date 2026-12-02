@@ -2,7 +2,7 @@
     renderCount++;
     Prepare();
 }
-<div @ref="Root" @attributes="AdditionalAttributes" class="@RootClass" style="@RootStyle" tabindex="0" data-version="@snapshot.Version" data-render="@renderCount" data-origin="@Axis.Origin.DayNumber" data-days="@Axis.DayCount" data-day-width="@Svg.Number(Axis.DayWidth)" data-row-height="@RowHeight" data-rows="@(layout.Count)" data-first="@RenderFirst" data-last="@RenderLast" data-first-day="@FirstDay" data-last-day="@LastDay" data-band="@band" data-layout="@LayoutStamp" data-today="@today.DayNumber" data-project-start="@(snapshot.Start?.DayNumber ?? today.DayNumber)" data-project-finish="@(snapshot.Finish?.DayNumber ?? today.DayNumber)">
+<div @ref="Root" @attributes="AdditionalAttributes" class="@RootClass" style="@RootStyle" tabindex="0" data-version="@snapshot.Version" data-render="@renderCount" data-origin="@Axis.Origin.DayNumber" data-days="@Axis.DayCount" data-day-width="@Svg.Number(Axis.DayWidth)" data-row-height="@RowHeight" data-rows="@(layout.Count)" data-first="@RenderFirst" data-last="@RenderLast" data-first-day="@FirstDay" data-last-day="@LastDay" data-band="@band" data-layout="@LayoutStamp" data-anchor="@rowAnchor" data-today="@today.DayNumber" data-project-start="@(snapshot.Start?.DayNumber ?? today.DayNumber)" data-project-finish="@(snapshot.Finish?.DayNumber ?? today.DayNumber)">
     <div class="mussel-gantt-scroller" role="treegrid" aria-rowcount="@(layout.Count + 1)" aria-colcount="@viewColumns.Shown.Count">
         <div class="mussel-gantt-grid" style="@GridStyle">
             @if (ShowsTable)
@@ -17,6 +17,10 @@
                     @TimelineBody
                     <svg class="mussel-gantt-overlay"></svg>
                 </div>
+                @if (ShowOffscreenIndicators)
+                {
+                    <div class="mussel-gantt-indicators" aria-hidden="true">@Indicators</div>
+                }
             }
         </div>
     </div>

@@ -113,7 +113,9 @@ public sealed record GanttTexts
             ["TaskPath"] = "Task Path",
             ["CriticalPath"] = "Critical Path",
             ["Baseline"] = "Baseline",
-            ["SaveBaseline"] = "Save Baseline"
+            ["SaveBaseline"] = "Save Baseline",
+            ["ReapplyFilter"] = "Reapply Filter",
+            ["ClearFilter"] = "Clear Filter"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {

@@ -67,7 +67,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private RowLayout layout = new(GanttSnapshot.Empty, [], false, false);
 
-    private (GanttSnapshot Snapshot, ImmutableHashSet<string> Collapsed, bool Total, bool Empty)? layoutKey;
+    private (GanttSnapshot Snapshot, ImmutableHashSet<string> Collapsed, HashSet<string>? Filtered, bool Total, bool Empty)? layoutKey;
 
     private ViewColumns viewColumns = new(GanttColumn.Defaults, 1);
 
@@ -230,6 +230,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     [Parameter]
     public bool ShowLateTasks { get; set; } = true;
+
+    [Parameter]
+    public bool ShowOffscreenIndicators { get; set; } = true;
 
     [Parameter]
     public bool ShowProgressLine { get; set; }
@@ -505,6 +508,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     protected override void OnParametersSet()
     {
+        var load = !ReferenceEquals(subscribed, Gantt);
         Subscribe(Gantt);
         if (!ReferenceEquals(Columns, columnsParameter))
         {
@@ -579,6 +583,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             }
         }
 
+        UpdateFilter(load);
         StartClock();
     }
 
@@ -616,12 +621,13 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         var empty = !ReadOnly;
-        if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, collapsed) || (built.Total != ShowTotalRow) || (built.Empty != empty))
+        if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, collapsed) || !ReferenceEquals(built.Filtered, filtered) || (built.Total != ShowTotalRow) || (built.Empty != empty))
         {
-            layoutKey = (current, collapsed, ShowTotalRow, empty);
-            layout = new RowLayout(current, collapsed, ShowTotalRow, empty);
+            layoutKey = (current, collapsed, filtered, ShowTotalRow, empty);
+            layout = new RowLayout(current, collapsed, ShowTotalRow, empty, filtered);
         }
 
+        PlaceAnchor();
         snapshot = current;
         progressAsOf = ProgressDate == GanttProgressDate.Today ? PreviousDay(today) : current.StatusDate;
         if ((columnsKey is not { } shown) || !ReferenceEquals(shown.Columns, columns) || (shown.Frozen != FrozenColumns))
@@ -659,7 +665,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             taskClasses.Clear();
         }
 
-        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null);
+        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered);
         if (!Equals(rowsKey, tableRowsKey))
         {
             tableRowsKey = rowsKey;
@@ -678,6 +684,37 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         exportRendered = exportFrames.Count > 0;
+    }
+
+    private RowLayout ShownLayout(GanttSnapshot current) =>
+        (layoutKey is { } built) && ReferenceEquals(built.Snapshot, current) && ReferenceEquals(built.Collapsed, collapsed) && ReferenceEquals(built.Filtered, filtered) ? layout : new RowLayout(current, collapsed, false, false, filtered);
+
+    private GanttTask? LastShownTask(GanttSnapshot current)
+    {
+        var shown = ShownLayout(current);
+        for (var i = shown.Count - 1; i >= 0; i--)
+        {
+            if (shown[i] >= 0)
+            {
+                return current.Tasks[shown[i]];
+            }
+        }
+
+        return null;
+    }
+
+    private GanttTask? ShownTaskAbove(GanttSnapshot current, string id)
+    {
+        var shown = ShownLayout(current);
+        for (var i = shown.IndexOf(id) - 1; i >= 0; i--)
+        {
+            if (shown[i] >= 0)
+            {
+                return current.Tasks[shown[i]];
+            }
+        }
+
+        return null;
     }
 
     private string ClassesOf(GanttTask task, int row)
@@ -831,6 +868,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             if (IsDisposed)
             {
                 return;
+            }
+
+            if ((e.Origin == GanttChangeOrigin.Load) && ReferenceEquals(sender, subscribed))
+            {
+                ApplyFilter(e.After);
             }
 
             StateHasChanged();

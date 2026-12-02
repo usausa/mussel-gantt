@@ -12,6 +12,8 @@ internal sealed class ScriptStamps
 
     private long floor;
 
+    private long structure;
+
     public void Record(GanttChangedEventArgs change)
     {
         var version = change.After.Version;
@@ -21,6 +23,11 @@ internal sealed class ScriptStamps
             dependencies.Clear();
             floor = version;
             return;
+        }
+
+        if ((change.AddedTasks.Length > 0) || (change.DeletedTasks.Length > 0))
+        {
+            structure = version;
         }
 
         foreach (var id in change.AddedTasks)
@@ -36,6 +43,11 @@ internal sealed class ScriptStamps
         foreach (var id in change.UpdatedTasks)
         {
             var parts = change.GetTaskChanges(id);
+            if ((parts & (GanttChangeParts.Parent | GanttChangeParts.Order)) != 0)
+            {
+                structure = version;
+            }
+
             var stamp = tasks.GetValueOrDefault(id);
             tasks[id] = stamp with
             {
@@ -62,6 +74,8 @@ internal sealed class ScriptStamps
     public bool ProgressChanged(string id, long since) => (since < floor) || (tasks.TryGetValue(id, out var stamp) && (stamp.Progress > since));
 
     public bool OtherChanged(string id, long since) => (since < floor) || (tasks.TryGetValue(id, out var stamp) && (stamp.Other > since));
+
+    public bool StructureChanged(long since) => (since < floor) || (structure > since);
 
     public bool PredecessorsChanged(string id, long since) => (since < floor) || (tasks.TryGetValue(id, out var stamp) && (stamp.Links > since));
 

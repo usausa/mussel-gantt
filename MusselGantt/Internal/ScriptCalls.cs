@@ -165,6 +165,14 @@ internal sealed record ScriptMenuEntry(string Name, string Label, string? Key, b
 
 internal sealed record ScriptTargets(IReadOnlyDictionary<string, string> Targets, IReadOnlyDictionary<string, string> Numbers);
 
+internal sealed record ScriptRefusal(int From, int To, string Reason);
+
+internal sealed record ScriptReorder(int Count, string? Reason, IReadOnlyList<ScriptRefusal> Refused);
+
+internal sealed record ScriptRange(int From, int To);
+
+internal sealed record ScriptMove(int Count, string? Reason, IReadOnlyList<ScriptRange> Rows);
+
 internal sealed record ScriptDependency(string PredecessorId, string SuccessorId, string Predecessor, string Successor, int Type, string Lag);
 
 internal sealed record ScriptExportOptions
@@ -191,6 +199,8 @@ internal sealed record ScriptExportOptions
 [JsonSerializable(typeof(ScriptTexts))]
 [JsonSerializable(typeof(List<ScriptMenuEntry>))]
 [JsonSerializable(typeof(ScriptTargets))]
+[JsonSerializable(typeof(ScriptReorder))]
+[JsonSerializable(typeof(ScriptMove))]
 [JsonSerializable(typeof(ScriptDependency))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(ScriptExportOptions))]
@@ -213,6 +223,10 @@ internal static class ScriptJson
     public static JsonElement ToElement(List<ScriptMenuEntry> value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ListScriptMenuEntry);
 
     public static JsonElement ToElement(ScriptTargets value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptTargets);
+
+    public static JsonElement ToElement(ScriptReorder value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptReorder);
+
+    public static JsonElement ToElement(ScriptMove value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptMove);
 
     public static JsonElement ToElement(ScriptDependency value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDependency);
 

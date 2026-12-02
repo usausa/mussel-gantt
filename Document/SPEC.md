@@ -34,14 +34,15 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Timeline | The time axis on the right. It draws the bars, the dependency lines and the shading of non-working days |
 | Number column | The leftmost column of the table. It shows row numbers or WBS numbers, and the predecessor column is written with the same numbers |
 | View (`MusselGanttView`) | The component that shows and edits the table and the timeline. It can be read-only |
+| Filter | A function of the app that tells which tasks the view shows. It changes nothing in the model |
 | Commit | Writing the result of an operation to the model, with events before and after |
 | Snapshot | The state of the model at one time. The model never changes in place: each change makes a new snapshot, and undo goes back to an earlier one |
 
 | Interaction state | Meaning | Entered by |
 |---|---|---|
 | Idle | No operation | Loading, commit, undo, Esc |
-| Pressed | Pressed, but not moved past the threshold. Neither the model nor the display changes | Pressing a bar, a handle, a line or the background |
-| Dragging | The browser moves a preview: a move, a change of the start, the finish or the progress, a new dependency, or a reconnection | Moving past the threshold |
+| Pressed | Pressed, but not moved past the threshold. Neither the model nor the display changes | Pressing a bar, a handle, a line, the background or the number of a selected row |
+| Dragging | The browser moves a preview: a move, a change of the start, the finish or the progress, a new dependency, a reconnection, or moving rows | Moving past the threshold |
 | Awaiting commit | The commit is sent and the view waits for C#. Only with `Wait`; with `Optimistic` the view returns to idle at once | Release |
 | Cell editing | A cell of the table is edited in place | Double-click, F2, typing a character |
 | Creating a dependency | In the two-click way of creating, the source end is chosen and the view waits for the target end | A click on a round handle at an end |
@@ -288,7 +289,7 @@ Constraints are planned for a later version (the critical path and slack were ad
 
 ## 📋 Table
 
-The table of tasks on the left. It is drawn in HTML, and only the visible rows are drawn (Performance). The rows are in table order (a pre-order walk of the tree), and the descendants of collapsed groups are not shown.
+The table of tasks on the left. It is drawn in HTML, and only the visible rows are drawn (Performance). The rows are in table order (a pre-order walk of the tree), and the descendants of collapsed groups and the tasks the filter hides are not shown.
 
 ### Columns
 
@@ -333,15 +334,38 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
   - Indent: makes the task the last child of the sibling just above it. Not possible without a sibling above
   - Outdent: puts the task on the level of its parent. The siblings that were below it become its children. Not possible at the top level
   - Neither is possible when the two ends of a dependency would become a parent and its child, or when the successor of an FF or SF dependency would become a group (the command is disabled). When it would make a cycle, the reason shows and nothing changes
-- Moving up or down swaps the task with the previous or next sibling (with the descendants). Moving rows by dragging is planned for the next version
+- Moving up or down swaps the task with the previous or next sibling (with the descendants). Dragging rows moves them too (Dragging rows)
+
+### Filtering
+
+- The `TaskFilter` parameter of the view takes a function that tells whether a task matches. The matching tasks show with all their ancestors, and under a matching group only the matching descendants show. The view has no search box or filter screen: the app builds them and passes the function
+- The filter is a state of the view. The data, JSON and undo of the Gantt do not change
+- The kept ancestors look like other rows. A matching group with no descendant left has no expand mark. Groups and the total row keep the dates, progress and bars that count their hidden descendants
+- Matching is decided only when another function is passed (compared by reference), by the reapply filter command, and when the Gantt loads or another Gantt is passed. The view keeps the tasks hidden at that time, so tasks added or changed afterwards stay shown. The app keeps the function in a field and passes a new one when the conditions change (a lambda written in the markup applies again at every render)
+- Filtering does not change collapsing or `CollapsedIds`. A matching task inside a collapsed group shows when the group is expanded
+- Reapply filter (Ctrl+F3) decides again with the same function, and clear filter (F3) removes the function and reports `null` with `TaskFilterChanged` (for `@bind-TaskFilter`). Their keys are taken only while the view has the focus and a filter is set. They work in a read-only view, and are not in the context menu
+- When another function is passed or the filter is reapplied or cleared, the row of the active task keeps its height in the view, and comes to the nearest edge when it was outside. When the active task is hidden or there is none, the view goes to the top. The horizontal position does not change
+- Dependency lines with an end the filter hides are not drawn and leave the selection. An end inside a collapsed group goes to its nearest visible ancestor as before (Lines in Dependency lines)
+- Row numbers and WBS numbers do not change (the numbers skip), and the total row counts all the tasks
+- While the filter hides tasks, indent, outdent, move up and move down are disabled, and rows cannot be dragged. Insert, paste and the empty row work, and the added tasks show. Hidden tasks leave the selection, and select all selects the shown tasks. Delete, cut and copy include the hidden descendants of selected groups, and exports have only the shown rows
+- Fit all, going to the start and the end of the whole schedule, the range of all the tasks in exports and the time range count all the tasks
 
 ### Adding and deleting rows
 
 - Insert adds a new task with the same parent before the selected row
-- An empty row shows below the last row. Typing in it adds a new task at the end of the parent of the last row
+- An empty row shows below the last row. Typing in it adds a new task at the end of the parent of the last shown row
 - A new task is automatic, with a duration of 1. Its start is the start of the task in the row above, otherwise in the row below, otherwise today
 - Delete deletes the tasks of the selected rows with their descendants (Model). No confirmation dialog opens, and undo brings them back
 - A read-only view shows no empty row and takes no adding or deleting
+
+### Dragging rows
+
+- Dragging the number of a selected row moves all the selected rows (with whole rows selected). Rows apart from each other go together in their order, and a group moves once with its descendants. Over such a number the pointer shows the move shape. Pressing the number of a row that is not selected selects as before, and a selected one released without dragging works as a click. The rows stay selected after the move
+- With the mouse and the pen, the drag starts after moving 4 px. On touch, it starts after a long press of 400 ms on a selected row, and moving 8 px before that scrolls. Within 40 px of the top or bottom edge, the rows scroll. Esc cancels
+- A line between rows shows the drop. The rows go after the row above the line, under the same parent, or become the first children when that row is an expanded group. The left end of the line is at the indentation of the level they go to, and a label shows the count for 2 or more rows. Rows with different parents all become siblings there, in their order. There is no drop onto a row to make children (indent does that)
+- Where the rows cannot go (inside a moved group, where a task linked to a moved task would become its ancestor or a cycle would form, inside a group whose "other fields" are turned off), the reason shows beside the pointer while dragging, and releasing there does nothing. Releasing where nothing changes does nothing either
+- On release, the move goes to C# once, and is written as one change and one undo step, with the `TaskReordering` and `TaskReordered` events (Commit and validation)
+- Rows cannot be dragged in a read-only view, when a moved task or one of its descendants has "other fields" turned off, or while the filter hides tasks
 
 ### Rows and the header
 
@@ -360,11 +384,11 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 
 ### View state
 
-- The view holds the expanded and collapsed groups, the widths and visibility of the columns, the width of the table and the layout (the zoom and the scroll position of the timeline are in Timeline)
+- The view holds the expanded and collapsed groups, the filter, the widths and visibility of the columns, the width of the table and the layout (the zoom and the scroll position of the timeline are in Timeline)
 - Each can be passed as a parameter, and an event reports when the user changes it. The app can save them per user and restore them
 - Undo does not record them (Undo)
 
-Filtering and search are planned for the next version. Sorting and grouping are added later, when needed.
+Sorting and grouping are added later, when needed.
 
 ## ⌨️ Table input
 
@@ -509,6 +533,13 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 - Commands go to today, to the selected task, and to the start and the end of the whole schedule
 - The day at the left edge and the vertical position are states of the view. They can be passed as parameters, and an event reports when they change. By default the view starts 2 days before the start of all the tasks (2 days before today without tasks), at the top
 
+### Off-screen indicators
+
+- On a row whose bar is wholly outside the visible part of the timeline, a small triangle shows in the middle of the row at that edge (◀ at the left, ▶ at the right), with the tooltip of the bar on hover. It is the same for tasks, milestones, groups and the total row, and does not show for bars outside the time range
+- A click or a tap scrolls to the bar as going to the selected task does (its start 2 days from the left edge), without changing the selection and without a click event. A long press on touch does the same, and dragging from it pans. It takes no focus; from the keyboard, going to the selected task does the same
+- It hides while a bar is dragged, a task is drawn on the empty row, a dependency is created or reconnected, and while zooming, and it is not exported. It shows in a read-only view
+- The `ShowOffscreenIndicators` parameter turns it off (on by default). Its color and size are CSS variables (Colors), and its hit area is wider on touch
+
 ### Time range
 
 - By default the range is from the start to the finish of all the tasks (today without tasks), plus one year before and one year after. The range follows the tasks, and when it grows to the left, the visible days stay where they are
@@ -539,7 +570,7 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 - `Color` is the color of one marker (CSS color syntax, as for tasks; other values are ignored). The default colors are CSS variables (Colors)
 - A period whose finish is before its start is not drawn. Markers take no clicks
 
-Custom time units and marks pointing to bars outside the view are added later, when needed.
+Custom time units are added later, when needed.
 
 ## 🟦 Drawing bars
 
@@ -599,7 +630,7 @@ Bars drawn by components, split tasks, tasks shown over their group bars, fading
 
 ## ↔️ Dragging bars
 
-Dragging a bar changes its dates and progress. During the drag, JS moves the preview, and on release it sends one commit (Commit and validation).
+Dragging a bar changes its dates and progress, and dragging a selected bar moves all the selected tasks. During the drag, JS moves the preview, and on release it sends one commit (Commit and validation).
 
 ### Grab areas
 
@@ -634,10 +665,16 @@ Dragging a bar changes its dates and progress. During the drag, JS moves the pre
 - Below 6 pixels per day (the month and quarter tiers), the amount moved is rounded to steps of 7 days before snapping
 - Progress moves in steps of 1%. The position on the bar is counted in working days and turned into a ratio (the reverse of Progress in Drawing bars). It does not change over non-working days
 
+### Moving several tasks
+
+- Dragging the middle of a selected bar moves all the selected tasks, and a bar that is not selected moves alone. A group moves once with its descendants. The ends and the progress handle change only their bar
+- The grabbed bar snaps as when it moves alone, and the others move by the working days between its old and new start, each keeping its duration. While Alt is held, they all move by the same calendar days
+- When a moved task or one of its descendants has its dates turned off, the drag is refused at the start, also for the bar of one group: no shadow shows, the pointer shows the "not allowed" shape with the reason beside it, and the reason shows on release
+
 ### Preview
 
-- Only the grabbed bar moves in the preview. The original bar fades, and a shadow of the new shape shows. The shadow stays until the rendering of the answer to the commit arrives. Pushed successors and group roll-ups are drawn with the answer to the commit
-- A label above the bar shows the new start, finish and duration (the % for progress). Dates are in the same format as in the table, written by JS with the formats and the calendar it received from the view
+- Every moved bar in the drawn rows fades, and a shadow of its new shape shows. The shadows stay until the rendering of the answer to the commit arrives. Pushed successors and group roll-ups are drawn with the answer to the commit
+- A label above the grabbed bar shows the new start, finish and duration (the % for progress), after the count when several tasks move. Dates are in the same format as in the table, written by JS with the formats and the calendar it received from the view
 - The time range does not change during a drag (Timeline)
 - Within 40 px of the left or right edge of the timeline, the time scrolls. On touch, only after the finger has moved
 
@@ -657,7 +694,7 @@ Dragging a bar changes its dates and progress. During the drag, JS moves the pre
 - A click or a tap on a bar selects its task (Selection, commands and keys)
 - A double-click on a bar runs the "Task information" command (Table input)
 
-Dragging several bars together is planned for the next version. Changing parents by dragging across rows, asking the app during a drag whether it is allowed, a hook that receives values and corrects them, movable ranges per task, and drops from outside are added later, when needed.
+Changing parents by dragging across rows, asking the app during a drag whether it is allowed, a hook that receives values and corrects them, movable ranges per task, and drops from outside are added later, when needed.
 
 ## 🔗 Dependency lines
 
@@ -812,13 +849,13 @@ Classes for dependency lines are added later, when needed.
 | A click on the number column, Shift+Space | Selects whole rows. Shift selects a range in table order, and Ctrl adds or removes one row at a time |
 | A click or a tap on a bar | Selects only that task, and moves the active cell to its row (the column stays). Ctrl adds or removes, and Shift selects a range in table order |
 | A click or a tap on a line | Selects only that dependency, and clears the task selection. Ctrl adds or removes |
-| Ctrl+A | All the tasks |
+| Ctrl+A | All the shown tasks |
 | A click on the background | Clears the dependency selection (the active cell of the table stays) |
 
 - Esc does only one thing per press, in this order: cancels a drag, cancels input, cancels creating a dependency, clears the selection
 - The view holds the selection, and undo does not record it. An event reports a change 50 ms after the last change (as in MusselSheet)
 - JS holds the selected rows as row ranges, with added rows and removed rows. For rows that are not drawn, C# turns the row ranges into the list of tasks
-- Tasks hidden by collapsing, and deleted tasks and dependencies, leave the selection
+- Tasks hidden by collapsing or the filter, and deleted tasks and dependencies, leave the selection
 
 ### Command registry
 
@@ -849,6 +886,7 @@ Classes for dependency lines are added later, when needed.
 | Task path | `TaskPath` | — |
 | Critical path | `CriticalPath` | — |
 | Baseline, save baseline | `Baseline`, `SaveBaseline` | — |
+| Reapply filter, clear filter | `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 |
 
 - Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected
 - Delete deletes the selected tasks (with their descendants) and dependencies (Model). Delete with cells selected clears values (Table input)
@@ -858,6 +896,7 @@ Classes for dependency lines are added later, when needed.
 - Task path turns the task path on and off, and is checked while it is on (Task path in Dependency lines)
 - Critical path turns the critical path and slack on and off, and is checked while it is on (Critical path and slack in Dependency lines)
 - Baseline shows and hides the baseline, is checked while it is shown, and is enabled while a baseline is passed. Save baseline hands the current snapshot to the app (Baseline and deadlines in Drawing bars)
+- Reapply filter and clear filter are enabled while a filter is set (Filtering in Table)
 - The keys of cell input in the table (F2, Enter, Tab, arrows, Ctrl+D, Ctrl+Enter, Ctrl+; and so on) are in Table input, and are not commands
 
 ### Keys
@@ -889,8 +928,8 @@ Classes for dependency lines are added later, when needed.
 
 ### Read-only
 
-- A `ReadOnly` view disables the editing commands (undo and redo included). Selection, copy, expanding and collapsing, hiding and showing columns, zooming, scrolling, task information and the menu (with the editing items disabled) stay
-- The per-task permissions (Dragging bars) apply to commands too. A task with "other fields" turned off cannot be deleted, indented, outdented or moved up or down either
+- A `ReadOnly` view disables the editing commands (undo and redo included). Selection, copy, expanding and collapsing, filtering, hiding and showing columns, zooming, scrolling, task information and the menu (with the editing items disabled) stay
+- The per-task permissions (Dragging bars) apply to commands too. A task with "other fields" turned off cannot be deleted, indented, outdented, moved up or down, or dragged as a row either
 
 A delete button on bars, box selection, and moving tasks to and from another Gantt are added later, when needed.
 
@@ -904,7 +943,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 
 | Order | Step | Reason for rejecting |
 |---|---|---|
-| 1 | For an operation that sends a version, nothing has changed what it writes (the dates and progress of tasks, dependencies, cell values) since that version. Earlier commits of the same view do not count, but commands and undo of the same view do | Outdated |
+| 1 | For an operation that sends a version, nothing has changed what it writes (the dates and progress of tasks, dependencies, cell values, and for dragging rows the tasks, their parents and order) since that version. Earlier commits of the same view do not count, but commands and undo of the same view do | Outdated |
 | 2 | The text is read, and the rules of the model and the per-task permissions (Dragging bars) are checked | Unreadable, against the rules, turned off |
 | 3 | Pushes and group roll-ups are computed (Scheduling) | A date out of range |
 | 4 | The before event (`…ing`). It gets what will be written (the values before and after, pushed successors and roll-ups included). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
@@ -927,6 +966,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 | Editing in the dependency dialog | `DependencyCommitting` | `DependencyCommitted` |
 | Delete, cut | `Deleting` | `Deleted` |
 | Pasting tasks | `Pasting` | `Pasted` |
+| Dragging rows | `TaskReordering` | `TaskReordered` |
 
 - The before events carry what will be written, and the after events what was written and the snapshot. Tasks and dependencies deleted along with it are included
 - The insert, indent, outdent, move up and down, link, unlink, automatic and manual, and reschedule commands raise no before or after events, but still pass the rules. To stop them, disable the command (Selection, commands and keys)
@@ -1068,11 +1108,11 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 ### SVG export
 
 - `ExportSvgAsync` of the view returns the table and the timeline as one SVG. The table is drawn as SVG text
-- The rows are all the rows shown with the current expanded and collapsed groups (without the virtualization that draws only what is visible). The empty row is left out. The table has only the shown columns. Whether to include the table, and the time range (the range of all the tasks, or the visible range), can be chosen (by default the table is included, with the range of all the tasks)
+- The rows are all the rows shown with the current expanded and collapsed groups and the filter (without the virtualization that draws only what is visible). The empty row is left out. The table has only the shown columns. Whether to include the table, and the time range (the range of all the tasks, or the visible range), can be chosen (by default the table is included, with the range of all the tasks)
 - The range of all the tasks goes from the day before the first task, baseline or deadline to the day that holds the right end of the bar labels, baselines and deadlines. The visible range is the days visible on the screen. Both are kept inside the time range (Timeline)
 - Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it, and the label of a period starts at that edge
 - Without tasks, nothing is returned (no content and no reason)
-- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines and tooltips are left out
+- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs
@@ -1090,7 +1130,7 @@ Reading and writing the MS Project format (MSPDI), PDF and printing are added la
 
 ### Drawing only what is visible
 
-- The table and the timeline draw only the visible rows, extended by half the height of the view above and below. The drawn rows are aligned to blocks of 16 rows, and unchanged blocks are not drawn again. All rows have the same height, so their positions are computed
+- The table and the timeline draw only the visible rows, extended by the height of the view above and below. The drawn rows are aligned to blocks of 16 rows, and unchanged blocks are not drawn again. All rows have the same height, so their positions are computed
 - The timeline draws only the visible time range, extended by the width of the view to the left and to the right (header text, grid lines, the shading of non-working days, the today and status date lines, markers and periods). The shading of non-working days is drawn as one element
 - Bars are drawn only when they are in the drawn rows and they or their deadlines reach into the drawn time range, and baselines the same way. Dependency lines are drawn only when they cross the drawn area (even with both ends outside it)
 - When scrolling goes beyond the drawn area, and when zooming stops, the area is computed again and the missing parts are drawn (as the culling of MusselDiagram)
@@ -1115,10 +1155,10 @@ The p95 of the frame time, measured on the large schedule of the Example at 1280
 
 | | Server | WebAssembly (published) |
 |---|---|---|
-| Wheel scrolling, 1,000 / 10,000 tasks | 2.6 / 2.8 ms | 2.6 / 2.7 ms |
-| Fast scrolling, 1,000 / 10,000 tasks | 2.7 / 2.4 ms | 14.5 / 16.0 ms |
-| Zooming, 1,000 / 10,000 tasks | 11.4 / 11.1 ms | 12.4 / 13.4 ms |
-| Dragging a bar, 1,000 / 10,000 tasks | 1.8 / 1.8 ms | 1.8 / 1.8 ms |
+| Wheel scrolling, 1,000 / 10,000 tasks | 2.7 / 2.7 ms | 2.7 / 2.9 ms |
+| Fast scrolling, 1,000 / 10,000 tasks | 3.2 / 2.8 ms | 2.8 / 2.7 ms |
+| Zooming, 1,000 / 10,000 tasks | 12.1 / 12.0 ms | 12.5 / 12.1 ms |
+| Dragging a bar, 1,000 / 10,000 tasks | 1.9 / 1.9 ms | 1.9 / 1.9 ms |
 
 A commit with WebAssembly, published without AOT, takes 60 to 85 ms with 1,000 tasks and about 310 ms with 10,000 tasks; the frame of the release is that much longer. With Server, the frames of the browser do not wait for the commit.
 

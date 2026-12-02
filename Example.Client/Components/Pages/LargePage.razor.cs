@@ -6,6 +6,10 @@ public sealed partial class LargePage
 {
     private Gantt gantt = default!;
 
+    private string? search;
+
+    private Func<GanttTask, bool>? filter;
+
     [SupplyParameterFromQuery(Name = "tasks")]
     public int? Tasks { get; set; }
 
@@ -24,4 +28,12 @@ public sealed partial class LargePage
         var today = DateOnly.FromDateTime(DateTime.Today);
         gantt = SampleSchedules.Large(Math.Clamp(Tasks ?? 1000, 1, 20000), today.AddDays(-28 - (((int)today.DayOfWeek + 6) % 7)));
     }
+
+    private void Search()
+    {
+        var text = search;
+        filter = String.IsNullOrEmpty(text) ? null : task => task.Name.Contains(text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ClearSearch() => search = null;
 }

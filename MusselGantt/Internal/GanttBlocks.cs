@@ -12,6 +12,8 @@ internal readonly record struct BarBlockItem(BarRowData Data, int Index, object 
 
 internal readonly record struct BaselineItem(string Id, int Index, double Left, double Right, bool Mark, bool OverMark, bool Dimmed, string Classes);
 
+internal readonly record struct IndicatorItem(int Index, double Left, double Right, int Start, string Tooltip, object Key);
+
 internal readonly record struct LinkItem(GanttDependency Dependency, LinkData Data);
 
 internal sealed record LinkData(double Low, double High, string Path, bool Bad);
@@ -182,6 +184,45 @@ internal sealed class GanttBaselineBlock : ComponentBase
                 builder.AddAttribute(9, "x", Svg.Number(item.Left));
                 builder.AddAttribute(10, "width", Svg.Number(item.Right - item.Left));
                 builder.CloseElement();
+            }
+
+            builder.CloseElement();
+        }
+    }
+}
+
+internal sealed class GanttIndicatorBlock : ComponentBase
+{
+    private IReadOnlyList<IndicatorItem>? renderedItems;
+
+    private int renderedHeight;
+
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<IndicatorItem> Items { get; set; } = default!;
+
+    [Parameter]
+    public int RowHeight { get; set; }
+
+    protected override bool ShouldRender() => (RowHeight != renderedHeight) || !BlockItems.Same(renderedItems, Items);
+
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        renderedItems = Items;
+        renderedHeight = RowHeight;
+        foreach (var item in Items)
+        {
+            builder.OpenElement(0, "div");
+            builder.SetKey(item.Key);
+            builder.AddAttribute(1, "class", "mussel-gantt-indicator");
+            builder.AddAttribute(2, "data-row", item.Index);
+            builder.AddAttribute(3, "data-left", Svg.Number(item.Left));
+            builder.AddAttribute(4, "data-right", Svg.Number(item.Right));
+            builder.AddAttribute(5, "data-start", item.Start);
+            builder.AddAttribute(6, "style", $"top:{(item.Index * RowHeight).ToString(CultureInfo.InvariantCulture)}px");
+            if (item.Tooltip.Length > 0)
+            {
+                builder.AddAttribute(7, "title", item.Tooltip);
             }
 
             builder.CloseElement();

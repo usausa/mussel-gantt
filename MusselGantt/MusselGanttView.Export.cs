@@ -401,7 +401,7 @@ public sealed partial class MusselGanttView
             case GanttColumnKind.Name:
             {
                 var indent = left + ExportPadding + (data.Level * ExportIndent);
-                if (data.Group && (data.Task is { } task))
+                if (data.Toggle && (data.Task is { } task))
                 {
                     AddExportPath(builder, 203, "mussel-gantt-export-mark", collapsed.Contains(task.Id) ? Toggle(indent, middle, false) : Toggle(indent, middle, true));
                 }

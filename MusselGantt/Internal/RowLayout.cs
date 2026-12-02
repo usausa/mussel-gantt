@@ -10,27 +10,47 @@ internal sealed class RowLayout
 
     private readonly int[] anchors;
 
+    private readonly int[]? kept;
+
     private const int LongSpan = 64;
 
     private (int Low, int High, GanttDependency Dependency)[]? spans;
 
     private int[] longSpans = [];
 
-    public RowLayout(GanttSnapshot snapshot, IReadOnlyCollection<string> collapsed, bool total, bool empty)
+    public RowLayout(GanttSnapshot snapshot, IReadOnlyCollection<string> collapsed, bool total, bool empty, IReadOnlySet<string>? filtered = null)
     {
         Snapshot = snapshot;
         var tasks = snapshot.Tasks;
         anchors = new int[tasks.Length];
+        if (filtered is not null)
+        {
+            kept = new int[tasks.Length + 1];
+            for (var i = 0; i < tasks.Length; i++)
+            {
+                kept[i + 1] = kept[i] + (filtered.Contains(tasks[i].Id) ? 0 : 1);
+            }
+        }
+
         var list = new List<int>(tasks.Length + 2);
         if (total)
         {
             list.Add(TotalRow);
         }
 
+        var hidden = 0;
         var hiddenEnd = 0;
         var hiddenAnchor = 0;
         for (var i = 0; i < tasks.Length; i++)
         {
+            var size = snapshot.SizeAt(i);
+            if ((kept is not null) && (kept[i + size] == kept[i]))
+            {
+                anchors[i] = -1;
+                hidden++;
+                continue;
+            }
+
             if (i < hiddenEnd)
             {
                 anchors[i] = hiddenAnchor;
@@ -39,7 +59,6 @@ internal sealed class RowLayout
 
             anchors[i] = list.Count;
             list.Add(i);
-            var size = snapshot.SizeAt(i);
             if ((size > 1) && collapsed.Contains(tasks[i].Id))
             {
                 hiddenEnd = i + size;
@@ -53,17 +72,28 @@ internal sealed class RowLayout
         }
 
         rows = [.. list];
+        FilteredCount = hidden;
     }
 
     public GanttSnapshot Snapshot { get; }
 
     public int Count => rows.Length;
 
+    public int FilteredCount { get; }
+
     public int this[int index] => rows[index];
 
     public int AnchorOf(int taskRow) => anchors[taskRow];
 
-    public bool IsShown(int taskRow) => rows[anchors[taskRow]] == taskRow;
+    public bool IsShown(int taskRow) => (anchors[taskRow] >= 0) && (rows[anchors[taskRow]] == taskRow);
+
+    public bool IsFiltered(string id) => (Snapshot.RowOf(id) is >= 0 and var row) && (anchors[row] < 0);
+
+    public bool CanToggle(int taskRow)
+    {
+        var size = Snapshot.SizeAt(taskRow);
+        return kept is null ? size > 1 : kept[taskRow + size] - kept[taskRow + 1] > 0;
+    }
 
     public int IndexOf(string id) => (Snapshot.RowOf(id) is >= 0 and var row) && IsShown(row) ? anchors[row] : -1;
 
@@ -177,7 +207,7 @@ internal sealed class RowLayout
 
             var a = anchors[from];
             var b = anchors[to];
-            if (a != b)
+            if ((a >= 0) && (b >= 0) && (a != b))
             {
                 list.Add((Math.Min(a, b), Math.Max(a, b), dependency));
             }

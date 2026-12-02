@@ -163,6 +163,26 @@ public sealed class ModelTests
     }
 
     [Fact]
+    public void MovingSeveralTasksKeepsTheirOrderInOneUndoStep()
+    {
+        var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(2), "g"), Task("b", Nov(3), Nov(3), "g"), Task("h", Nov(4), Nov(4)), Task("c", Nov(4), Nov(4), "h"), Task("z", Nov(5), Nov(5)));
+        var changes = 0;
+        gantt.Changed += (_, _) => changes++;
+
+        gantt.Write(null, GanttChangeOrigin.User, static editor => editor.MoveTasks(["b", "z"], "h", "c"));
+
+        Assert.Equal(["g", "a", "h", "b", "z", "c"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal("h", gantt.Find("b")!.ParentId);
+        Assert.Equal("h", gantt.Find("z")!.ParentId);
+        Assert.Equal(1, changes);
+
+        gantt.Undo();
+
+        Assert.Equal(["g", "a", "b", "h", "c", "z"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
     public void TasksCannotMoveUnderThemselves()
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)), Task("x", Nov(2), Nov(2), "a"));

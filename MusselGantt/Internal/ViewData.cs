@@ -68,6 +68,8 @@ internal enum RowKind
 
 internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number, int Level, bool Group, string Name)
 {
+    public bool Toggle { get; init; }
+
     public string Duration { get; init; } = string.Empty;
 
     public string Start { get; init; } = string.Empty;

@@ -112,8 +112,29 @@ export function covers(window, visible) {
         (visible.dayFirst >= window.dayFirst) && (visible.dayLast <= window.dayLast);
 }
 
+export function indicatorSide(left, right, viewLeft, viewRight) {
+    if (viewRight <= viewLeft) {
+        return null;
+    }
+
+    if (right <= viewLeft) {
+        return 'left';
+    }
+
+    return left >= viewRight ? 'right' : null;
+}
+
+export function anchoredTop(top, from, to, rowHeight, height) {
+    if (to < 0) {
+        return 0;
+    }
+
+    const offset = from < 0 ? 0 : Math.min(Math.max(0, (from * rowHeight) - top), Math.max(0, height - rowHeight));
+    return Math.max(0, (to * rowHeight) - offset);
+}
+
 export function windowFor(visible) {
-    const rows = Math.ceil((visible.last - visible.first + 1) / 2);
+    const rows = visible.last - visible.first + 1;
     const days = Math.max(1, visible.dayLast - visible.dayFirst + 1);
     return {
         first: Math.max(0, visible.first - rows),
@@ -205,6 +226,27 @@ export function moveDates(calendar, task, delta, calendarDays) {
     }
 
     return moveTo(calendar, task, start);
+}
+
+export function workingSteps(calendar, from, to) {
+    if (to === from) {
+        return 0;
+    }
+
+    return to > from ? calendar.count(from, to - 1) : -calendar.count(to, from - 1);
+}
+
+export function shiftDates(calendar, task, steps, days, calendarDays) {
+    if (calendarDays) {
+        return { start: task.start + days, finish: task.finish + days };
+    }
+
+    if (steps === 0) {
+        return { start: task.start, finish: task.finish };
+    }
+
+    const start = calendar.add(task.start, steps);
+    return task.group ? { start, finish: task.finish + (start - task.start) } : moveTo(calendar, task, start);
 }
 
 export function moveTo(calendar, task, start) {
@@ -596,6 +638,32 @@ export function nextMenuIndex(entries, index, step) {
     return -1;
 }
 
+export function reorderBoundary(offset, rowHeight, first, last) {
+    return Math.max(first, Math.min(last, Math.round(offset / rowHeight)));
+}
+
+export function reorderLevel(level, expanded) {
+    return Math.max(0, level - 1) + (expanded ? 1 : 0);
+}
+
+export function runAt(runs, row) {
+    let low = 0;
+    let high = (runs?.length ?? 0) - 1;
+    while (low <= high) {
+        const middle = (low + high) >> 1;
+        const item = runs[middle];
+        if (row < item.from) {
+            high = middle - 1;
+        } else if (row > item.to) {
+            low = middle + 1;
+        } else {
+            return item;
+        }
+    }
+
+    return null;
+}
+
 export function edgeScroll(position, low, high) {
     if (position < low + EdgeZone) {
         return -Math.ceil(EdgeStep * Math.min(1, (low + EdgeZone - position) / EdgeZone));
@@ -844,8 +912,9 @@ export function attach(root, dotnet, options) {
         setCalendar: calendar => view.setCalendar(calendar),
         setTexts: texts => view.setTexts(texts),
         setCommands: commands => view.setCommands(commands),
+        setMovable: value => view.setMovable(value),
         setResources: names => view.setResources(names),
-        select: (tasks, links, active, column, rows) => view.selectFromHost(tasks, links, active, column, rows),
+        select: (tasks, links, active, column, rows, row) => view.selectFromHost(tasks, links, active, column, rows, row),
         showReason: text => view.showReason(text),
         writeClipboard: text => view.writeClipboard(text),
         openDependency: info => view.openDependency(info),
@@ -937,6 +1006,7 @@ class GanttView {
         this.press = null;
         this.drag = null;
         this.linking = null;
+        this.movable = false;
         this.hovered = null;
         this.hoverFrame = 0;
         this.pointer = null;
@@ -961,6 +1031,8 @@ class GanttView {
         this.exportCount = 0;
         this.textSize = BaseTextSize;
         this.barHeight = BarRatio;
+        this.top = 0;
+        this.anchor = root.dataset.anchor;
         this.mac =/Mac|iPhone|iPad/.test(navigator.platform ?? '');
         this.observer = new MutationObserver(() => this.rendered());
         this.observer.observe(root, { attributes: true, attributeFilter: ['data-render'] });
@@ -968,6 +1040,7 @@ class GanttView {
             this.measureText();
             this.layout();
             this.request();
+            this.placeIndicators();
         });
         this.resizer.observe(this.scroller);
         this.listen(this.scroller, 'scroll', () => this.scrolled(), { passive: true });
@@ -1121,6 +1194,11 @@ class GanttView {
         return this.commandList.find(x => x.name === name);
     }
 
+    setMovable(value) {
+        this.movable = Boolean(value);
+        this.root.classList.toggle('mussel-gantt-movable', this.movable);
+    }
+
     tableWidth() {
         const table = this.part('table');
         return table && this.part('body') ? table.offsetWidth : 0;
@@ -1172,11 +1250,14 @@ class GanttView {
     }
 
     scrolled() {
+        this.top = this.scroller.scrollTop;
         if (!this.frame) {
             this.frame = requestAnimationFrame(() => {
                 this.frame = 0;
                 this.request();
                 this.placeSink();
+                this.placeReorders();
+                this.placeIndicators();
             });
         }
 
@@ -1211,6 +1292,38 @@ class GanttView {
         this.request();
     }
 
+    placeIndicators() {
+        const layer = this.part('indicators');
+        if (!layer) {
+            return;
+        }
+
+        const width = this.scroller.clientWidth;
+        const text = `${width}px`;
+        if (layer.style.getPropertyValue('--mussel-gantt-scroller-width') !== text) {
+            layer.style.setProperty('--mussel-gantt-scroller-width', text);
+        }
+
+        const left = this.scroller.scrollLeft;
+        const right = left + Math.max(0, width - this.tableWidth());
+        for (const item of layer.querySelectorAll('.mussel-gantt-indicator')) {
+            const side = indicatorSide(Number(item.dataset.left), Number(item.dataset.right), left, right);
+            if (side === (item.dataset.side ?? null)) {
+                continue;
+            }
+
+            if (side) {
+                item.dataset.side = side;
+            } else {
+                delete item.dataset.side;
+            }
+        }
+    }
+
+    indicatorHit(element) {
+        return { kind: 'indicator', row: Number(element.dataset.row), start: Number(element.dataset.start) };
+    }
+
     rendered() {
         if (this.disposed) {
             return;
@@ -1229,6 +1342,13 @@ class GanttView {
         }
 
         this.origin = d.origin;
+        const anchor = this.root.dataset.anchor;
+        if (anchor && (anchor !== this.anchor)) {
+            this.anchor = anchor;
+            const [, from, to] = anchor.split(' ').map(Number);
+            this.scroller.scrollTop = anchoredTop(this.top, from, to, d.rowHeight, Math.max(d.rowHeight, this.scroller.clientHeight - (d.rowHeight * 2)));
+        }
+
         this.settleLive();
         if (this.root.dataset.layout !== this.layoutStamp) {
             this.layout();
@@ -1236,6 +1356,12 @@ class GanttView {
 
         this.ensureLayers();
         this.settlePending();
+        if (this.drag?.kind === 'bar') {
+            this.shadowMoved(this.drag);
+        }
+
+        this.placeReorders();
+        this.placeIndicators();
         this.refreshActive();
         this.applySelection();
         this.drawOverlay();
@@ -1793,14 +1919,14 @@ class GanttView {
         }
     }
 
-    selectFromHost(tasks, links, active, column, rows) {
+    selectFromHost(tasks, links, active, column, rows, activeRow) {
         const next = emptySelection();
         next.tasks = new Set(tasks ?? []);
         for (let i = 0; i + 1 < (links?.length ?? 0); i += 2) {
             next.links.add(linkKey(links[i], links[i + 1]));
         }
 
-        const row = active ? this.rowIndexOf(active) : -1;
+        const row = active ? ((activeRow >= 0) ? activeRow : this.rowIndexOf(active)) : -1;
         next.active = active ? { id: active, col: column ?? this.selection.active?.col ?? this.firstDataColumn(), row } : this.selection.active;
         next.anchor = active ? { id: active, row, col: next.active.col } : null;
         next.rows = Boolean(rows);
@@ -2167,6 +2293,10 @@ class GanttView {
         if (cell) {
             e.preventDefault();
             this.focus();
+            if (this.reorderPress(cell, e, false)) {
+                return;
+            }
+
             const select = () => this.cellDown(cell, e);
             if (this.isEditing()) {
                 this.commitEdit(select);
@@ -2174,6 +2304,18 @@ class GanttView {
                 select();
             }
 
+            return;
+        }
+
+        const indicator = e.target.closest('.mussel-gantt-indicator');
+        if (indicator) {
+            if (this.isEditing()) {
+                this.commitEdit(null, true);
+            }
+
+            this.focus();
+            e.preventDefault();
+            this.startPress(e, false, this.indicatorHit(indicator), false);
             return;
         }
 
@@ -2216,10 +2358,13 @@ class GanttView {
             return;
         }
 
-        const hit = this.hitTest(p, touch);
+        this.startPress(e, touch, this.hitTest(p, touch), false);
+    }
+
+    startPress(e, touch, hit, table) {
         this.press = {
             pointerId: e.pointerId,
-            start: p,
+            start: this.point(e),
             client: { x: e.clientX, y: e.clientY },
             hit,
             touch,
@@ -2227,13 +2372,16 @@ class GanttView {
             moved: false,
             scroll: { left: this.scroller.scrollLeft, top: this.scroller.scrollTop },
             shift: this.shift,
+            overTable: table,
             version: this.data().version,
             event: e
         };
-        const target = this.scroller;
-        try {
-            target.setPointerCapture(e.pointerId);
-        } catch {
+        const target = table ? window : this.scroller;
+        if (!table) {
+            try {
+                target.setPointerCapture(e.pointerId);
+            } catch {
+            }
         }
 
         const move = ev => {
@@ -2254,8 +2402,8 @@ class GanttView {
             target.removeEventListener('pointerup', up);
             target.removeEventListener('pointercancel', up);
             target.removeEventListener('lostpointercapture', up);
-            if (target.hasPointerCapture?.(e.pointerId)) {
-                target.releasePointerCapture(e.pointerId);
+            if (this.scroller.hasPointerCapture?.(e.pointerId)) {
+                this.scroller.releasePointerCapture(e.pointerId);
             }
         };
         this.press.cleanup = cleanup;
@@ -2323,12 +2471,15 @@ class GanttView {
 
     longPress() {
         const press = this.press;
-        if (!press || press.moved) {
+        if (!press || press.moved || (press.hit.kind === 'indicator')) {
             return;
         }
 
         press.armed = true;
-        press.hit = this.hitTest(press.start, true);
+        if (press.hit.kind !== 'row') {
+            press.hit = this.hitTest(press.start, true);
+        }
+
         this.root.classList.add('mussel-gantt-armed');
     }
 
@@ -2360,6 +2511,9 @@ class GanttView {
     tap(press, e) {
         const hit = press.hit;
         switch (hit.kind) {
+            case 'row':
+                this.selectTask(hit.id, hit.row, e, true);
+                return;
             case 'bar':
                 if (((hit.zone === 'link-start') || (hit.zone === 'link-finish')) && this.editable()) {
                     this.startLinking(hit.task, hit.zone === 'link-start' ? 'start' : 'finish', press.start);
@@ -2376,6 +2530,9 @@ class GanttView {
                 return;
             case 'remove':
                 this.runCommand(this.command('Delete'));
+                return;
+            case 'indicator':
+                this.reveal(hit.start, hit.row, false);
                 return;
             default:
                 this.clearLinks();
@@ -2397,6 +2554,11 @@ class GanttView {
         const hit = press.hit;
         if (!this.editable()) {
             return false;
+        }
+
+        if (hit.kind === 'row') {
+            this.beginReorder(press, e);
+            return true;
         }
 
         if (hit.kind === 'bar') {
@@ -2429,7 +2591,12 @@ class GanttView {
         return false;
     }
 
-    tag(text, x, y, bad) {
+    tag(text, x, y, bad, count) {
+        const client = this.clientOf(x, y);
+        return this.clientTag(text, client.x, client.y, bad, count);
+    }
+
+    clientTag(text, x, y, bad, count) {
         let tag = this.drag?.tag;
         if (!tag) {
             tag = html('div', 'mussel-gantt-tag');
@@ -2440,10 +2607,15 @@ class GanttView {
         }
 
         tag.textContent = text;
+        if (count >= 2) {
+            const badge = html('span', 'mussel-gantt-tag-count');
+            badge.textContent = String(count);
+            tag.prepend(badge);
+        }
+
         tag.classList.toggle('mussel-gantt-tag-bad', Boolean(bad));
-        const client = this.clientOf(x, y);
-        tag.style.left = `${Math.round(client.x)}px`;
-        tag.style.top = `${Math.round(client.y)}px`;
+        tag.style.left = `${Math.round(x)}px`;
+        tag.style.top = `${Math.round(y)}px`;
         return tag;
     }
 
@@ -2511,10 +2683,81 @@ class GanttView {
     beginBarDrag(task, zone, press, e) {
         this.setHovered(null);
         const ghost = this.ghostOf(task);
-        this.drag = { kind: 'bar', zone, task, ghost, press, start: task.start, finish: task.finish, progress: task.progress, moved: false };
+        this.drag = { kind: 'bar', zone, task, ghost, press, start: task.start, finish: task.finish, progress: task.progress, moved: false, others: [], count: 1, steps: 0, refused: null };
+        if ((zone === 'move') && (task.group || this.isSelected(task.id, task.row))) {
+            this.drag.targets = this.loadMove(task.id);
+        }
+
         this.root.classList.add('mussel-gantt-dragging-root');
         this.drawOverlay();
         this.moveDrag(e);
+    }
+
+    loadMove(id) {
+        const holder = { value: null };
+        this.dotnet.invokeMethodAsync('MoveTargets', id, this.selectionPayload())
+            .then(value => {
+                holder.value = value;
+                const drag = this.drag;
+                if (drag?.targets !== holder) {
+                    return;
+                }
+
+                drag.count = value.count;
+                if (value.reason) {
+                    drag.refused = value.reason;
+                    this.dropShadows(drag);
+                    this.root.classList.add('mussel-gantt-refusing');
+                } else {
+                    this.shadowMoved(drag);
+                }
+
+                if (this.pointer) {
+                    this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
+                }
+            })
+            .catch(() => { });
+        return holder;
+    }
+
+    shadowMoved(drag) {
+        const rows = drag.targets?.value?.rows;
+        if (!rows || drag.refused) {
+            return;
+        }
+
+        const shadows = new Map(drag.others.map(x => [x.id, x]));
+        for (const bar of this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-task[data-id]')) {
+            const id = bar.dataset.id;
+            const known = id === drag.task.id ? drag.task : shadows.get(id);
+            if (known) {
+                if (known.element !== bar) {
+                    known.element = bar;
+                    bar.classList.add('mussel-gantt-dragging');
+                }
+            } else if (runAt(rows, Number(bar.dataset.row))) {
+                const other = this.taskOf(bar);
+                other.ghost = this.ghostOf(other);
+                drag.others.push(other);
+                this.shapeShadow(drag, other);
+            }
+        }
+    }
+
+    shapeShadow(drag, other) {
+        const moved = shiftDates(this.calendar, other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt));
+        this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress);
+    }
+
+    dropShadows(drag) {
+        drag.ghost?.remove();
+        drag.task?.element?.classList.remove('mussel-gantt-dragging');
+        for (const other of drag.others ?? []) {
+            other.ghost.remove();
+            other.element.classList.remove('mussel-gantt-dragging');
+        }
+
+        drag.others = [];
     }
 
     moveDrag(e) {
@@ -2541,12 +2784,21 @@ class GanttView {
                 this.moveConnect(drag, p);
                 this.edge(e, true);
                 break;
+            case 'row':
+                this.moveReorder(drag, e);
+                this.edge(e, true, false);
+                break;
             default:
                 break;
         }
     }
 
     moveBar(drag, p, alt) {
+        if (drag.refused) {
+            this.tag(drag.refused, p.x + 12, p.y + 12, true);
+            return;
+        }
+
         const d = this.data();
         const task = drag.task;
         const dx = p.x - drag.press.start.x;
@@ -2575,8 +2827,15 @@ class GanttView {
         drag.start = result.start;
         drag.finish = result.finish;
         this.shapeGhost(drag.ghost, task, result.start, result.finish, task.progress);
+        if (drag.zone === 'move') {
+            drag.steps = workingSteps(this.calendar, task.start, result.start);
+            for (const other of drag.others) {
+                this.shapeShadow(drag, other);
+            }
+        }
+
         const g = this.geometry({ ...task, start: result.start, finish: result.finish });
-        this.tag(this.rangeText(result.start, result.finish, task.milestone), g.left, g.top, false);
+        this.tag(this.rangeText(result.start, result.finish, task.milestone), g.left, g.top, false, drag.count);
     }
 
     endDrag(e) {
@@ -2590,6 +2849,8 @@ class GanttView {
             this.endBar(drag, e);
         } else if (drag.kind === 'new') {
             this.endNewTask(drag, e);
+        } else if (drag.kind === 'row') {
+            this.endReorder(drag, e);
         } else {
             this.endConnect(drag, e);
         }
@@ -2598,7 +2859,7 @@ class GanttView {
     finishDrag() {
         const drag = this.drag;
         this.drag = null;
-        this.root.classList.remove('mussel-gantt-dragging-root');
+        this.root.classList.remove('mussel-gantt-dragging-root', 'mussel-gantt-reordering', 'mussel-gantt-refusing');
         drag?.tag?.remove();
         this.layers?.targets?.replaceChildren();
         this.layers?.temp?.replaceChildren();
@@ -2621,8 +2882,8 @@ class GanttView {
         this.press?.cleanup?.();
         this.press = null;
         this.stopEdge();
-        drag.ghost?.remove();
-        drag.task?.element?.classList.remove('mussel-gantt-dragging');
+        this.dropShadows(drag);
+        drag.line?.remove();
         drag.path?.classList.remove('mussel-gantt-reconnecting');
         this.finishDrag();
     }
@@ -2630,15 +2891,20 @@ class GanttView {
     endBar(drag, e) {
         const task = drag.task;
         this.finishDrag();
+        const point = { x: e.clientX, y: e.clientY };
+        if (drag.refused) {
+            this.showReason(drag.refused, point);
+            return;
+        }
+
         const changed = drag.zone === 'progress' ? drag.progress !== task.progress : (drag.start !== task.start) || (drag.finish !== task.finish);
         if (!changed) {
-            drag.ghost.remove();
-            task.element.classList.remove('mussel-gantt-dragging');
+            this.dropShadows(drag);
             return;
         }
 
         const value = drag.zone === 'progress' ? drag.progress : drag.zone === 'finish' ? drag.finish : drag.start;
-        const entry = this.entry([drag.ghost], [task.element], { x: e.clientX, y: e.clientY });
+        const entry = this.entry([drag.ghost, ...drag.others.map(x => x.ghost)], [task.element, ...drag.others.map(x => x.element)], point);
         this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitTaskAsync', drag.zone, task.id, value, Boolean(drag.alt), drag.press.version, this.rejections, this.selectionPayload()));
     }
 
@@ -2837,6 +3103,161 @@ class GanttView {
             'CommitReconnectAsync', drag.key[0], drag.key[1], !drag.fixedIsPredecessor, target.task.id, target.type, drag.version, this.rejections, this.selectionPayload()));
     }
 
+    reorderPress(cell, e, touch) {
+        if (!this.movable || !this.selection.rows || !cell.classList.contains('mussel-gantt-number') || e.shiftKey || e.ctrlKey || e.metaKey || !this.editable() || this.isEditing()) {
+            return false;
+        }
+
+        const row = cell.closest('.mussel-gantt-row');
+        const id = row?.dataset.id;
+        const index = Number(row?.getAttribute('aria-rowindex')) - 2;
+        if (!id || !this.isSelected(id, index)) {
+            return false;
+        }
+
+        this.focus();
+        this.startPress(e, touch, { kind: 'row', id, row: index }, true);
+        return true;
+    }
+
+    beginReorder(press, e) {
+        this.setHovered(null);
+        try {
+            this.scroller.setPointerCapture(press.pointerId);
+        } catch {
+        }
+
+        this.drag = { kind: 'row', press, version: press.version, targets: this.loadReorder(), line: null, boundary: null, reason: null };
+        this.root.classList.add('mussel-gantt-dragging-root', 'mussel-gantt-reordering');
+        this.moveDrag(e);
+    }
+
+    loadReorder() {
+        const holder = { value: null };
+        this.dotnet.invokeMethodAsync('ReorderTargets', this.selectionPayload())
+            .then(value => {
+                holder.value = value;
+                if ((this.drag?.targets === holder) && this.pointer) {
+                    this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
+                }
+            })
+            .catch(() => { });
+        return holder;
+    }
+
+    tableRow(index) {
+        return this.root.querySelector(`.mussel-gantt-table .mussel-gantt-row[aria-rowindex="${index + 2}"]`);
+    }
+
+    reorderAt(clientY) {
+        const table = this.part('table');
+        if (!table) {
+            return null;
+        }
+
+        const d = this.data();
+        const rect = table.getBoundingClientRect();
+        const view = this.scroller.getBoundingClientRect();
+        const total = this.tableRow(0)?.classList.contains('mussel-gantt-total') ? 1 : 0;
+        const first = Math.max(total, Math.ceil((view.top + (d.rowHeight * 2) - rect.top) / d.rowHeight));
+        const last = Math.min(this.lastTaskRow() + 1, Math.floor((view.top + this.scroller.clientHeight - rect.top) / d.rowHeight));
+        if (last < first) {
+            return null;
+        }
+
+        const k = reorderBoundary(clientY - rect.top, d.rowHeight, first, last);
+        const row = k - 1 >= total ? this.tableRow(k - 1) : null;
+        if ((k - 1 >= total) && !row?.dataset.id) {
+            return null;
+        }
+
+        return {
+            k,
+            above: row ? k - 1 : -1,
+            aboveId: row?.dataset.id ?? null,
+            level: row ? reorderLevel(Number(row.getAttribute('aria-level')), row.getAttribute('aria-expanded') === 'true') : 0
+        };
+    }
+
+    moveReorder(drag, e) {
+        const boundary = this.reorderAt(e.clientY);
+        drag.boundary = boundary;
+        if (!boundary) {
+            drag.line?.remove();
+            drag.line = null;
+            drag.tag?.remove();
+            drag.tag = null;
+            drag.reason = null;
+            return;
+        }
+
+        const targets = drag.targets.value;
+        drag.reason = targets?.reason ?? runAt(targets?.refused, boundary.above)?.reason ?? null;
+        if (!drag.line) {
+            drag.line = html('div', 'mussel-gantt-reorder-line');
+            drag.line.append(html('span', 'mussel-gantt-reorder-count'));
+            this.float().append(drag.line);
+        }
+
+        const count = targets?.count ?? 0;
+        drag.line.firstChild.textContent = count >= 2 ? String(count) : '';
+        drag.line.firstChild.hidden = count < 2;
+        drag.line.classList.toggle('mussel-gantt-reorder-bad', Boolean(drag.reason));
+        drag.line.reorder = boundary;
+        this.placeReorder(drag.line);
+        if (drag.reason) {
+            this.clientTag(drag.reason, e.clientX + 12, e.clientY + 12, true);
+        } else {
+            drag.tag?.remove();
+            drag.tag = null;
+        }
+    }
+
+    placeReorder(line) {
+        const table = this.part('table');
+        if (!table || !line.reorder) {
+            return;
+        }
+
+        const rect = table.getBoundingClientRect();
+        const right = rect.left + table.clientWidth;
+        const name = table.querySelector('.mussel-gantt-row .mussel-gantt-name');
+        const start = name ? name.getBoundingClientRect().left + 4 + (line.reorder.level * 16) : rect.left;
+        const left = Math.max(rect.left, Math.min(right - 16, start));
+        line.style.left = `${Math.round(left)}px`;
+        line.style.top = `${Math.round(rect.top + (line.reorder.k * this.data().rowHeight))}px`;
+        line.style.width = `${Math.max(0, Math.round(right - left))}px`;
+    }
+
+    placeReorders() {
+        if ((this.drag?.kind === 'row') && this.pointer) {
+            this.moveReorder(this.drag, { clientX: this.pointer.x, clientY: this.pointer.y });
+        }
+
+        for (const entry of this.pending) {
+            for (const ghost of entry.ghosts) {
+                if (ghost.reorder) {
+                    this.placeReorder(ghost);
+                }
+            }
+        }
+    }
+
+    endReorder(drag, e) {
+        const { boundary, reason, line } = drag;
+        drag.line = null;
+        this.finishDrag();
+        const point = { x: e.clientX, y: e.clientY };
+        if (!boundary || reason) {
+            line?.remove();
+            this.showReason(reason, point);
+            return;
+        }
+
+        const entry = this.entry(line ? [line] : [], [], point);
+        this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitReorderAsync', boundary.aboveId, drag.version, this.rejections, this.selectionPayload()));
+    }
+
     startLinking(task, end, p) {
         this.beginConnect(task, end, null, true);
         this.linking = this.drag;
@@ -2886,7 +3307,7 @@ class GanttView {
         return true;
     }
 
-    edge(e, vertical) {
+    edge(e, vertical, horizontal = true) {
         const touch = this.press?.touch;
         if (touch && !this.press?.moved) {
             return;
@@ -2897,7 +3318,7 @@ class GanttView {
         const right = rect.left + this.scroller.clientWidth;
         const top = rect.top + (this.data().rowHeight * 2);
         const bottom = rect.top + this.scroller.clientHeight;
-        const dx = edgeScroll(e.clientX, left, right);
+        const dx = horizontal ? edgeScroll(e.clientX, left, right) : 0;
         const dy = vertical ? edgeScroll(e.clientY, top, bottom) : 0;
         if ((dx === 0) && (dy === 0)) {
             this.stopEdge();
@@ -4979,8 +5400,19 @@ class GanttView {
 
         this.hideReason();
         const cell = e.target.closest('.mussel-gantt-table .mussel-gantt-cell');
+        if (cell && this.reorderPress(cell, e, true)) {
+            return;
+        }
+
         if (cell || e.target.closest('.mussel-gantt-table, .mussel-gantt-corner')) {
             this.tablePress(e, cell);
+            return;
+        }
+
+        const indicator = e.target.closest('.mussel-gantt-indicator');
+        if (indicator) {
+            this.focus();
+            this.startPress(e, true, this.indicatorHit(indicator), false);
             return;
         }
 
@@ -5137,6 +5569,7 @@ class GanttView {
             width = Math.round(Math.min(max, Math.max(this.options.minTableWidth, start + ev.clientX - startX)));
             apply(width);
             this.layout();
+            this.placeIndicators();
         }, done => {
             const elements = [this.scroller, this.part('tablebar'), splitter];
             if (!done || (width === start)) {
@@ -5145,6 +5578,7 @@ class GanttView {
                 }
 
                 this.layout();
+                this.placeIndicators();
                 return;
             }
 

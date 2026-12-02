@@ -101,6 +101,18 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
             : view.UnconnectableTargets(fixedId, fixedIsPredecessor, (predecessorId is not null) && (successorId is not null) ? new GanttDependencyKey(predecessorId, successorId) : null));
 
     [JSInvokable]
+    public JsonElement MoveTargets(string id, JsonElement selection) =>
+        ScriptJson.ToElement(view.IsDisposed ? new ScriptMove(0, null, []) : view.MoveTargets(id, view.SelectionOf(selection)));
+
+    [JSInvokable]
+    public JsonElement ReorderTargets(JsonElement selection) =>
+        ScriptJson.ToElement(view.IsDisposed ? new ScriptReorder(0, null, []) : view.ReorderTargets(view.SelectionOf(selection)));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitReorderAsync(string? aboveId, long startVersion, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitReorderAsync(aboveId, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
     public Task ExecuteCommandAsync(string name, string? argument, JsonElement? selection) =>
         view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.ExecuteFromScriptAsync(name, view.SelectionOf(selection), argument));
 

@@ -337,7 +337,7 @@ public sealed partial class MusselGanttView
 
     private string AddRowTask(SnapshotEditor editor, GanttSnapshot current, List<string> made)
     {
-        var above = made.Count > 0 ? editor.Find(made[^1]) : current.Tasks.Length > 0 ? current.Tasks[^1] : null;
+        var above = made.Count > 0 ? editor.Find(made[^1]) : LastShownTask(current);
         var start = current.AddWorkingDays(above?.Start ?? today, 0);
         var task = new GanttTask { Id = GanttIds.Create(), Name = string.Empty, Start = start, Finish = start, ParentId = above?.ParentId };
         editor.AddTask(task, null);

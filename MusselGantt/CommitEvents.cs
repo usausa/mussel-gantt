@@ -234,6 +234,48 @@ public sealed class GanttPastedEventArgs : EventArgs
     public GanttChangedEventArgs Changes { get; }
 }
 
+public sealed class GanttTaskReorderingEventArgs : EventArgs
+{
+    internal GanttTaskReorderingEventArgs(IReadOnlyList<string> taskIds, string? parentId, string? beforeId, GanttChangedEventArgs changes)
+    {
+        TaskIds = taskIds;
+        ParentId = parentId;
+        BeforeId = beforeId;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<string> TaskIds { get; }
+
+    public string? ParentId { get; }
+
+    public string? BeforeId { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
+}
+
+public sealed class GanttTaskReorderedEventArgs : EventArgs
+{
+    internal GanttTaskReorderedEventArgs(IReadOnlyList<string> taskIds, string? parentId, string? beforeId, GanttChangedEventArgs changes)
+    {
+        TaskIds = taskIds;
+        ParentId = parentId;
+        BeforeId = beforeId;
+        Changes = changes;
+    }
+
+    public IReadOnlyList<string> TaskIds { get; }
+
+    public string? ParentId { get; }
+
+    public string? BeforeId { get; }
+
+    public GanttChangedEventArgs Changes { get; }
+}
+
 public sealed class GanttCommitRejectedEventArgs : EventArgs
 {
     internal GanttCommitRejectedEventArgs(GanttOperation operation, GanttReason reason)

@@ -72,7 +72,7 @@ internal static class DependencyRules
 
         var graph = Graph(snapshot, replacing);
         var task = graph.Index[fixedId];
-        var reached = fixedIsPredecessor ? Reaching(graph, graph.Out(task)) : Reachable(graph, task);
+        var reached = fixedIsPredecessor ? Reaching(graph, [graph.Out(task)]) : Reachable(graph, [task]);
         for (var i = 0; i < graph.Ids.Length; i++)
         {
             var node = fixedIsPredecessor ? i : graph.Out(i);
@@ -109,14 +109,15 @@ internal static class DependencyRules
             ((backward != replacing) && (snapshot.FindDependency(second, first) is not null));
     }
 
-    private static ScheduleGraph Graph(GanttSnapshot snapshot, GanttDependencyKey? replacing)
+    internal static ScheduleGraph Graph(GanttSnapshot snapshot, GanttDependencyKey? replacing, IReadOnlySet<string>? detached = null)
     {
         var tasks = new Dictionary<string, GanttTask>(snapshot.Tasks.Length, StringComparer.Ordinal);
         var children = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var task in snapshot.Tasks)
         {
-            tasks[task.Id] = task;
-            if (task.ParentId is { } parentId)
+            var loose = (detached is not null) && detached.Contains(task.Id);
+            tasks[task.Id] = loose ? task with { ParentId = null } : task;
+            if (!loose && (task.ParentId is { } parentId))
             {
                 if (!children.TryGetValue(parentId, out var list))
                 {
@@ -131,12 +132,19 @@ internal static class DependencyRules
         return new ScheduleGraph(tasks, children, replacing is { } key ? snapshot.Dependencies.Where(x => x.Key != key) : snapshot.Dependencies);
     }
 
-    private static bool[] Reachable(ScheduleGraph graph, int start)
+    internal static bool[] Reachable(ScheduleGraph graph, IEnumerable<int> starts)
     {
         var seen = new bool[graph.NodeCount];
         var stack = new Stack<int>();
-        seen[start] = true;
-        stack.Push(start);
+        foreach (var start in starts)
+        {
+            if (!seen[start])
+            {
+                seen[start] = true;
+                stack.Push(start);
+            }
+        }
+
         while (stack.Count > 0)
         {
             foreach (var next in graph.Next(stack.Pop()))
@@ -152,7 +160,7 @@ internal static class DependencyRules
         return seen;
     }
 
-    private static bool[] Reaching(ScheduleGraph graph, int target)
+    internal static bool[] Reaching(ScheduleGraph graph, IEnumerable<int> targets)
     {
         var reverse = new List<int>?[graph.NodeCount];
         for (var node = 0; node < graph.NodeCount; node++)
@@ -165,8 +173,15 @@ internal static class DependencyRules
 
         var seen = new bool[graph.NodeCount];
         var stack = new Stack<int>();
-        seen[target] = true;
-        stack.Push(target);
+        foreach (var target in targets)
+        {
+            if (!seen[target])
+            {
+                seen[target] = true;
+                stack.Push(target);
+            }
+        }
+
         while (stack.Count > 0)
         {
             var list = reverse[stack.Pop()];

@@ -52,7 +52,7 @@ Create a `Gantt` and show it in an interactive component. The view fills the hei
 
 Connecting the tasks pushes `Build` after `Design`, and dragging a bar or typing a date pushes it again.  
 The gantt works without a view as well: `gantt.Snapshot.Violations` lists the dependencies that are not kept, and `gantt.ToJson()` and `gantt.LoadJson(json)` save and load it.  
-The `Example` project shows the main features on Server and WebAssembly: a basic schedule with editing and export, a large schedule, and the colors with sample styles by condition.  
+The `Example` project shows the main features on Server and WebAssembly: a basic schedule with editing and export, a large schedule with a search box, and the colors with sample styles by condition.  
 
 ## 🎨 Look
 
@@ -71,27 +71,15 @@ The `Example` project shows the main features on Server and WebAssembly: a basic
 | **Model** | Tasks with deadlines, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, JSON with versions, and comparison with a kept snapshot as a baseline |
 | **Scheduling** | Pushing successors, group totals, automatic and manual tasks, violations, cycle checks, delays against the status date or today, the critical path with slack, variances from a baseline, and missed deadlines |
 | **Table input** | Typing as in MusselSheet, with dates, durations, predecessors, resources and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, and IME |
-| **Timeline** | Dragging bars to move them, to change the start, the finish and the progress, drawing new tasks, and drawing and reconnecting dependencies |
+| **Rows** | Collapsing groups, filtering by a function of the app with the ancestors kept, and dragging the numbers of selected rows to reorder them |
+| **Timeline** | Dragging bars to move them, also several selected ones together, to change the start, the finish and the progress, drawing new tasks, drawing and reconnecting dependencies, and indicators at the edges for bars out of view |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, and a context menu |
 | **Commit** | Optimistic or waiting commits, rules, events before and after each change that the app can cancel, and reasons for refusals |
-| **Export** | SVG, PNG and JPEG, with the table and every row |
+| **Export** | SVG, PNG and JPEG, with the table and every shown row |
 | **Accessibility** | Keyboard operation through the table, a tree grid for screen readers, announced results and forced colors (high contrast) |
 | **Touch** | Pan, pinch zoom and long press to drag |
 | **Languages** | English and Japanese built in, others as data of the same shape |
 | **Hosting** | Interactive Server, WebAssembly (also trimmed) and Auto; the core also runs without UI and with Native AOT |
-
-## 📏 Size
-
-The view draws only the rows and days on the screen. Measured on the large schedule of the Example at 1280×800, as the 95th percentile of the frame time:  
-
-| | Server | WebAssembly (published) |
-|---|---|---|
-| Wheel scrolling, 1,000 / 10,000 tasks | 2.6 / 2.8 ms | 2.6 / 2.7 ms |
-| Fast scrolling, 1,000 / 10,000 tasks | 2.7 / 2.4 ms | 14.5 / 16.0 ms |
-| Zooming, 1,000 / 10,000 tasks | 11.4 / 11.1 ms | 12.4 / 13.4 ms |
-| Dragging a bar, 1,000 / 10,000 tasks | 1.8 / 1.8 ms | 1.8 / 1.8 ms |
-
-A commit with WebAssembly takes 60 to 85 ms with 1,000 tasks and about 310 ms with 10,000 tasks without AOT. With WebAssembly and schedules of thousands of tasks or large screens, publish with AOT (`RunAOTCompilation`).  
 
 ## 📖 API
 

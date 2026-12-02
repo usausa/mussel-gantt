@@ -203,6 +203,52 @@ internal sealed class SnapshotEditor
         Changes.Targets.Add(id);
     }
 
+    public void MoveTasks(IReadOnlyList<string> ids, string? parentId, string? beforeId)
+    {
+        var moved = new List<(GanttTask Task, int Index)>(ids.Count);
+        try
+        {
+            foreach (var id in ids)
+            {
+                var original = Require(id);
+                var index = ChildrenOf(original.ParentId).IndexOf(id);
+                if (Relocate(id, parentId, beforeId, false))
+                {
+                    moved.Add((original, index));
+                }
+            }
+
+            if (moved.Exists(x => !String.Equals(x.Task.ParentId, parentId, StringComparison.Ordinal)))
+            {
+                CheckFamily();
+            }
+        }
+        catch (GanttException)
+        {
+            for (var i = moved.Count - 1; i >= 0; i--)
+            {
+                var (task, index) = moved[i];
+                ChildrenOf(parentId).Remove(task.Id);
+                ChildrenOf(task.ParentId).Insert(index, task.Id);
+                tasks[task.Id] = task;
+            }
+
+            throw;
+        }
+
+        foreach (var (task, _) in moved)
+        {
+            var parentChanged = !String.Equals(task.ParentId, parentId, StringComparison.Ordinal);
+            if (parentChanged)
+            {
+                MarkParentChange(task.Id, task.ParentId);
+            }
+
+            Changes.Tasks.MarkUpdated(task.Id, parentChanged ? GanttChangeParts.Parent | GanttChangeParts.Order : GanttChangeParts.Order);
+            Changes.Targets.Add(task.Id);
+        }
+    }
+
     public void Indent(string id)
     {
         var task = Require(id);
@@ -893,7 +939,7 @@ internal sealed class SnapshotEditor
         }
     }
 
-    private bool Relocate(string id, string? parentId, string? beforeId)
+    private bool Relocate(string id, string? parentId, string? beforeId, bool check = true)
     {
         var task = Require(id);
         if (parentId is not null)
@@ -936,6 +982,11 @@ internal sealed class SnapshotEditor
         }
 
         tasks[id] = task with { ParentId = parentId };
+        if (!check)
+        {
+            return true;
+        }
+
         try
         {
             CheckFamily();
@@ -948,13 +999,17 @@ internal sealed class SnapshotEditor
             throw;
         }
 
+        MarkParentChange(id, oldParent);
+        return true;
+    }
+
+    private void MarkParentChange(string id, string? oldParent)
+    {
         pushFrom.Add(id);
         if (oldParent is not null)
         {
             regroup.Add(oldParent);
         }
-
-        return true;
     }
 
     private void WriteTask(GanttTask original, GanttTask updated, bool target = true)

@@ -124,6 +124,19 @@ public sealed class CellTests : BunitContext
     }
 
     [Fact]
+    public async Task TheEmptyRowFollowsTheLastShownRowPastACollapsedGroup()
+    {
+        var gantt = Create([Task("x", Nov(2), Nov(3)), Task("g", Nov(4), Nov(4)), Task("a", Nov(4), Nov(5), "g"), Task("b", Nov(9), Nov(10), "g")]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedIds, ["g"]));
+
+        var result = await Commit(view, null, "Name", "New");
+
+        var task = gantt.Find(result.Id!)!;
+        Assert.Null(task.ParentId);
+        Assert.Equal(Nov(4), task.Start);
+    }
+
+    [Fact]
     public async Task PastingFillsFromTheCornerAddsRowsBelowAndCountsTheCellsNotRead()
     {
         var gantt = Sample();

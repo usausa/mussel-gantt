@@ -47,7 +47,7 @@ public sealed partial class MusselGanttView
     {
         var current = Gantt.Snapshot;
         string[] tasks = [.. taskIds.Where(x => layout.IndexOf(x) >= 0).Distinct(StringComparer.Ordinal)];
-        GanttDependencyKey[] keys = [.. dependencies.Where(x => current.FindDependency(x.PredecessorId, x.SuccessorId) is not null).Distinct()];
+        GanttDependencyKey[] keys = [.. dependencies.Where(x => Selectable(current, x)).Distinct()];
         var selection = new GanttSelection
         {
             TaskIds = tasks,
@@ -100,6 +100,20 @@ public sealed partial class MusselGanttView
                     tasks.Add(current.Tasks[layout[row]].Id);
                 }
             }
+        }
+
+        if (element.TryGetProperty("excluded", out var skipped) && (skipped.ValueKind == JsonValueKind.Array) && (skipped.GetArrayLength() > 0))
+        {
+            var excluded = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in skipped.EnumerateArray())
+            {
+                if (item.GetString() is { } id)
+                {
+                    excluded.Add(id);
+                }
+            }
+
+            tasks.RemoveAll(excluded.Contains);
         }
 
         var flat = new List<string>();
@@ -313,10 +327,13 @@ public sealed partial class MusselGanttView
         return selection with
         {
             TaskIds = [.. selection.TaskIds.Where(x => layout.IndexOf(x) >= 0).Distinct(StringComparer.Ordinal)],
-            Dependencies = [.. selection.Dependencies.Where(x => current.FindDependency(x.PredecessorId, x.SuccessorId) is not null).Distinct()],
+            Dependencies = [.. selection.Dependencies.Where(x => Selectable(current, x)).Distinct()],
             ActiveTaskId = (selection.ActiveTaskId is { } active) && (layout.IndexOf(active) < 0) ? null : selection.ActiveTaskId
         };
     }
+
+    private bool Selectable(GanttSnapshot current, GanttDependencyKey key) =>
+        (current.FindDependency(key.PredecessorId, key.SuccessorId) is not null) && !layout.IsFiltered(key.PredecessorId) && !layout.IsFiltered(key.SuccessorId);
 
     private async Task SetSelectionAsync(GanttSelection selection)
     {
@@ -376,8 +393,8 @@ public sealed partial class MusselGanttView
         await PushSelectionAsync().ConfigureAwait(true);
     }
 
-    private Task PushSelectionAsync() =>
-        RunScriptAsync("select", Selection.TaskIds, ScriptCalls.Flatten(Selection.Dependencies), Selection.ActiveTaskId, Selection.ActiveColumnId, Selection.WholeRows);
+    private Task PushSelectionAsync(int row = -1) =>
+        RunScriptAsync("select", Selection.TaskIds, ScriptCalls.Flatten(Selection.Dependencies), Selection.ActiveTaskId, Selection.ActiveColumnId, Selection.WholeRows, row);
 
     private async Task RunScriptAsync(string method, params object?[] arguments)
     {

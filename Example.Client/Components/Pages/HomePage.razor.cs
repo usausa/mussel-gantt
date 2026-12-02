@@ -66,6 +66,15 @@ public sealed partial class HomePage
         }
     }
 
+    private async Task OnTaskReordering(GanttTaskReorderingEventArgs e)
+    {
+        if (await RefusesAsync().ConfigureAwait(true))
+        {
+            e.Cancel = true;
+            e.Reason = RefusedReason;
+        }
+    }
+
     private Task ExportSvgAsync() =>
         ExportAsync(static target => target.ExportSvgAsync(new GanttSvgExportOptions { EmbedFonts = true }), "gantt.svg", "image/svg+xml");
 
