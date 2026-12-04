@@ -14,8 +14,6 @@ public sealed class ReorderTests : BunitContext
 
     private const string InsideG = "Task 2 is this task, one of its groups or one of its subtasks.";
 
-    private const string LinkedH = "Task 5 is this task, one of its groups or one of its subtasks.";
-
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
     private readonly BunitJSModuleInterop module;
@@ -127,6 +125,7 @@ public sealed class ReorderTests : BunitContext
 
         var inside = await Targets(view, "g", "b");
         var linked = await Targets(view, "y");
+        var startLinked = await Targets(RenderView(Create([Task("p", Nov(2), Nov(2)), Task("p1", Nov(2), Nov(3), "p"), Task("w", Nov(4), Nov(5))], [Link("p", "w", GanttDependencyType.StartToStart)])), "w");
         var preceded = await Targets(chained, "w");
         var reached = await Targets(looped, "x");
         var reaching = await Targets(chained, "z");
@@ -136,8 +135,9 @@ public sealed class ReorderTests : BunitContext
         Assert.Equal(1, inside.Count);
         Assert.Null(inside.Reason);
         Assert.Equal([new ScriptRefusal(1, 3, InsideG)], inside.Refused);
-        Assert.Equal([new ScriptRefusal(4, 6, LinkedH)], linked.Refused);
-        Assert.Equal([new ScriptRefusal(0, 1, "Task 1 is this task, one of its groups or one of its subtasks.")], preceded.Refused);
+        Assert.Equal([new ScriptRefusal(4, 6, Cycle)], linked.Refused);
+        Assert.Equal([new ScriptRefusal(0, 1, Cycle)], startLinked.Refused);
+        Assert.Equal([new ScriptRefusal(0, 1, Cycle)], preceded.Refused);
         Assert.Equal([new ScriptRefusal(4, 6, Cycle)], reached.Refused);
         Assert.Equal([new ScriptRefusal(0, 1, Cycle)], reaching.Refused);
         Assert.Empty(leftGroup.Refused);
@@ -151,7 +151,7 @@ public sealed class ReorderTests : BunitContext
 
         var targets = await Targets(view, "y");
 
-        Assert.Equal([new ScriptRefusal(3, 5, LinkedH)], targets.Refused);
+        Assert.Equal([new ScriptRefusal(3, 5, Cycle)], targets.Refused);
     }
 
     [Fact]
@@ -165,8 +165,8 @@ public sealed class ReorderTests : BunitContext
         var result = await Reorder(view, "c", ["y"]);
 
         Assert.False(result.Accepted);
-        Assert.Equal(LinkedH, result.Reason);
-        Assert.Equal((GanttOperation.Reorder, GanttReasonKind.SelfOrFamily), (rejected!.Operation, rejected.Reason.Kind));
+        Assert.Equal(Cycle, result.Reason);
+        Assert.Equal((GanttOperation.Reorder, GanttReasonKind.Cycle), (rejected!.Operation, rejected.Reason.Kind));
         Assert.Equal(version, gantt.Snapshot.Version);
     }
 

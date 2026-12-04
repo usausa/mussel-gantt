@@ -6,8 +6,6 @@ internal sealed class MoveCheck
 
     private readonly bool[] family;
 
-    private readonly bool[] linked;
-
     private readonly ScheduleGraph graph;
 
     private readonly bool[] reached;
@@ -17,33 +15,13 @@ internal sealed class MoveCheck
     public MoveCheck(GanttSnapshot snapshot, IReadOnlyCollection<string> roots)
     {
         this.snapshot = snapshot;
-        var tasks = snapshot.Tasks;
-        family = new bool[tasks.Length];
-        linked = new bool[tasks.Length];
+        family = new bool[snapshot.Tasks.Length];
         foreach (var root in roots)
         {
             var row = snapshot.RowOf(root);
             for (var i = row; i < row + snapshot.SizeAt(row); i++)
             {
                 family[i] = true;
-            }
-        }
-
-        for (var i = 0; i < tasks.Length; i++)
-        {
-            if (!family[i])
-            {
-                continue;
-            }
-
-            foreach (var dependency in snapshot.PredecessorsOf(tasks[i].Id))
-            {
-                linked[snapshot.RowOf(dependency.PredecessorId)] = true;
-            }
-
-            foreach (var dependency in snapshot.SuccessorsOf(tasks[i].Id))
-            {
-                linked[snapshot.RowOf(dependency.SuccessorId)] = true;
             }
         }
 
@@ -55,18 +33,9 @@ internal sealed class MoveCheck
 
     public GanttReason? Check(string parentId, Func<string, string> number)
     {
-        var row = snapshot.RowOf(parentId);
-        if (family[row])
+        if (family[snapshot.RowOf(parentId)])
         {
             return new GanttReason(GanttReasonKind.SelfOrFamily) { Arguments = [number(parentId)] };
-        }
-
-        for (var current = row; current >= 0; current = snapshot.ParentAt(current))
-        {
-            if (linked[current])
-            {
-                return new GanttReason(GanttReasonKind.SelfOrFamily) { Arguments = [number(snapshot.Tasks[current].Id)] };
-            }
         }
 
         var node = graph.Index[parentId];

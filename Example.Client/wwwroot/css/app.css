@@ -40,6 +40,12 @@ body {
 .page-tools .page-search {
     flex: none;
     width: 240px;
+    margin: 0;
+}
+
+.page-tools .page-search input.mud-input-root {
+    padding-top: 7.1px;
+    padding-bottom: 7.1px;
 }
 
 .page-message {
