@@ -15,6 +15,8 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `CommitMode` | `GanttCommitMode` | `Optimistic` | `Optimistic` shows the result without waiting for C#; `Wait` shows it as pending until the answer |
 | `ValidationMode` | `GanttValidationMode` | `Stay` | A refused cell with `Wait`: `Stay` keeps the editor open with the reason, `Revert` goes back to the old value and moves. With `Optimistic` both go back to the old value |
 | `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates`, `Progress`, `Dependencies` and `Other` (name, resources, mode, notes and deadline), or `All` and `None`. `null` allows everything |
+| `TaskCorrector` | `Func<GanttTaskCorrectionContext, GanttTask>?` | `null` | Corrects each task an operation changes directly, before pushes and roll-ups. It gets `Operation`, `Before` (`null` for a new task), `After` and `Snapshot`, and returns the task to use, made with `with`. A changed `Id` or `ParentId` refuses the operation, and the corrected dates and progress of groups are not used |
+| `FillHandleEnabled` | `bool` | `true` | The fill handle at the bottom right of the selected cells |
 | `Layout` | `GanttLayout` | `Both` | `Both`, `Table` or `Timeline` |
 | `Columns` | `IReadOnlyList<GanttColumn>?` | `null` | The table columns in order; `null` uses `GanttColumn.Defaults` |
 | `FrozenColumns` | `int` | `1` | How many columns from the start stay while the table scrolls sideways, hidden ones included |
@@ -73,7 +75,8 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `MenuItemClicked` | `GanttMenuItemClickedEventArgs` | `Name` and `Selection`, for the items of `GanttMenuOptions.Items` |
 | `TaskChanging`, `TaskChanged` | `GanttTaskChangingEventArgs`, `GanttTaskChangedEventArgs` | `Operation` and `TaskIds`, for dragging bars and the keys that move them |
 | `TaskReordering`, `TaskReordered` | `GanttTaskReorderingEventArgs`, `GanttTaskReorderedEventArgs` | `TaskIds`, and `ParentId` and `BeforeId` of the place they move to (`null` for the top level and for the end), for dragging rows |
-| `CellCommitting`, `CellCommitted` | `GanttCellCommittingEventArgs`, `GanttCellCommittedEventArgs` | `Cells` (`GanttCellInput`: `TaskId`, `ColumnId` and `Text`), for cells, pastes, Ctrl+D and Ctrl+Enter |
+| `CellCommitting`, `CellCommitted` | `GanttCellCommittingEventArgs`, `GanttCellCommittedEventArgs` | `Operation` (`Cell`, or `Fill` for fills) and `Cells` (`GanttCellInput`: `TaskId`, `ColumnId` and `Text`), for cells, pastes, Ctrl+D, Ctrl+Enter and fills |
+| `Filling` | `GanttFillingEventArgs` | Before a fill is read: `SourceTaskIds` and `TargetTaskIds` in table order, `AddedRowCount`, `ColumnIds` and `Toggled` (Ctrl or Alt). Setting `Values` gives the texts instead, a list for each target row (the added rows last) with a text for each column (`null` and missing items are skipped). `Cancel` and `Reason` stop the fill |
 | `TaskAdding`, `TaskAdded` | `GanttTaskAddingEventArgs`, `GanttTaskAddedEventArgs` | `Task`, for a task drawn on the empty row |
 | `Connecting`, `Connected` | `GanttConnectingEventArgs`, `GanttConnectedEventArgs` | `Dependency` |
 | `Reconnecting`, `Reconnected` | `GanttReconnectingEventArgs`, `GanttReconnectedEventArgs` | `OldDependency` and `NewDependency` |
@@ -83,7 +86,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `CommitRejected` | `GanttCommitRejectedEventArgs` | `Operation` and `Reason` (`GanttReason`) |
 
 The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules have passed. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
-`GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell`, `Command` or `Reorder`.
+`GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell`, `Command`, `Reorder` or `Fill`.
 
 ### Members
 
@@ -180,13 +183,15 @@ The model. It works without a view. Writing is not thread-safe.
 | `Connect(dependency)`, `Disconnect(predecessorId, successorId)`, `Replace(dependency)`, `SetPredecessors(taskId, dependencies)` | Dependencies |
 | `Add(resource, beforeId)`, `Replace(resource)`, `DeleteResources(resourceIds)` | Resources; deleting a resource removes its assignments |
 | `SetCalendar(calendar)`, `SetStatusDate(statusDate)` | The calendar and the status date |
+| `RenameTask(id, newId)`, `RenameResource(id, newId)` | Change an ID, with the parents of the children, the ends of dependencies, the assignments and the IDs in the undo history. Not recorded in the history. Throws `GanttException` for an unknown ID, an empty ID or an ID in use, and `InvalidOperationException` inside `BeginUpdate` |
+| `Bind(source)` | Binds an object of the app and returns a `GanttBinding<T>` (Binding). Throws `InvalidOperationException` when already bound or inside `BeginUpdate` |
 | `Reschedule()` | Pushes every task that can move |
 | `BeginUpdate()` | An `IDisposable` scope; the changes inside become one change when the outermost scope ends |
 | `Changed` | `GanttChangedEventArgs` after each change |
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `UndoLimit`, `ClearHistory()` | Undo; `UndoLimit` is 100 by default |
 | `Save(stream)`, `SaveAsync(stream)`, `ToJson()` | Writes the current snapshot as JSON |
 | `ToJson(snapshot)` | Writes a kept snapshot as JSON, with the `DataType` of this gantt |
-| `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. Throws `GanttException` when the text is not a gantt, or its version is missing, less than 1 or newer |
+| `Load(stream)`, `LoadAsync(stream)`, `LoadJson(json)` | Replaces the contents with JSON, and returns the issues of what was fixed. Throws `GanttException` when the text is not a gantt, or its version is missing, less than 1 or newer, and `InvalidOperationException` while bound |
 | `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved` |
 
 Every writing method takes an optional `GanttWriteOptions`: `Tag` (any object, given back in `Changed`) and `History` (`GanttHistoryMode`: `Record`, `Skip` or `Merge`). `BeginUpdate` takes it too, and the outermost scope decides.  
@@ -204,7 +209,23 @@ A write that breaks the model (a duplicate ID, a missing parent or end, a cycle,
 | `AddedResources`, `DeletedResources`, `UpdatedResources` | Resource IDs |
 | `GetTaskChanges(id)`, `GetDependencyChanges(key)`, `GetResourceChanges(id)` | `GanttChangeParts` flags of an updated item: `Name`, `Dates`, `Progress`, `Mode`, `Kind`, `Parent`, `Order`, `Notes`, `Color`, `Assignments`, `Data`, `Deadline`, `Type` and `Lag` |
 | `CalendarChanged`, `StatusDateChanged` | Whether they changed |
+| `RenamedTasks`, `RenamedResources` | `GanttIdChange` values (`OldId` and `NewId`) of a rename |
 | `IsReset` | Everything changed (loading) |
+
+## 🔌 Binding
+
+`Gantt.Bind(source)` returns `GanttBinding<T>`: `Source`, `Refresh()`, which takes in the changes of objects without notifications, and `Dispose()`, which ends the binding. Its methods bind the lists of `source`, each with a function that binds the properties of the items with expressions (`x => x.Prop`), and return the binding to chain them.
+
+| Method | Item binding | Properties |
+|---|---|---|
+| `Tasks(x => x.List, t => …)` | `GanttTaskBinding<TItem>` | `Id`, `Name`, `Kind`, `Start`, `Finish`, `Deadline`, `Progress`, `Mode`, `Parent`, `Order`, `Notes` and `Color`. `Id`, `Start` and `Finish` are required |
+| `Dependencies(x => x.List, d => …)` | `GanttDependencyBinding<TItem>` | `Predecessor`, `Successor`, `Type`, `Lag` and `LagUnit`. `Predecessor` and `Successor` are required |
+| `Resources(x => x.List, r => …)` | `GanttResourceBinding<TItem>` | `Id`, `Name` and `Color`. `Id` is required |
+| `Assignments(x => x.List, a => …)` | `GanttAssignmentBinding<TItem>` | `Task` and `Resource`, both required |
+
+- A missing required property throws `InvalidOperationException`. The lists are `IList<TItem>`. Each item binding has `Create` (`Func<TItem>?`), which makes new items; `null` uses the constructor without parameters
+- IDs and their references are `string`, `int`, `long` or `Guid` (`Parent` is nullable). Dates are `DateOnly` or `DateTime` (`Deadline` is nullable)
+- `T` and `TItem` carry `DynamicallyAccessedMembers` for trimming and Native AOT
 
 ## 📸 GanttSnapshot
 
@@ -392,8 +413,9 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | Messages | In Interactive Server, one message from the browser is at most 32 KB by default (`HubOptions.MaximumReceiveMessageSize`). Pasting a large range or selecting many separate tasks needs a larger limit |
 | Dates | Dates that a calculation would take outside `DateOnly` throw `GanttException`. A calendar that finds no working day within 3,660 days throws too |
 | Export | Only in a browser, through the view. The image size is limited by the canvas of the browser |
+| Fill handle | Adds at most 1,000 rows at once |
 | Text | Names, notes and tooltips are plain text |
 
 ## 🚧 Not supported yet
 
-Constraints, scheduling from the finish, sorting and grouping rows, the fill handle, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.
+Constraints, scheduling from the finish, sorting and grouping rows, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.

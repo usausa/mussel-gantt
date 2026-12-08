@@ -1,0 +1,598 @@
+namespace MusselGantt;
+
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+
+using static MusselGantt.TestData;
+
+public sealed class BindingIntakeTests
+{
+    [Fact]
+    public void AChangedPropertyIsTakenWithoutHistoryAndThePushIsWrittenToTheOtherItems()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))], Steps = [new Step { From = 1, To = 2 }] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        gantt.Shift("2", 1);
+        var changes = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => changes.Add(e);
+
+        project.Jobs[0].End = At(Nov(5));
+
+        Assert.Equal(Nov(5), gantt.Find("1")!.Finish);
+        Assert.Equal((At(Nov(6)), At(Nov(9))), (project.Jobs[1].Begin, project.Jobs[1].End));
+        Assert.Equal(GanttChangeOrigin.Api, Assert.Single(changes).Origin);
+        gantt.Undo();
+        Assert.Equal(Nov(5), gantt.Find("1")!.Finish);
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void APropertyThatIsNotBoundIsIgnored()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var changed = 0;
+        gantt.Changed += (_, _) => changed++;
+        Assert.Throws<GanttException>(() => project.Jobs[0].Begin = At(Nov(5)));
+
+        project.Jobs[0].Memo = "x";
+
+        Assert.Equal(0, changed);
+    }
+
+    [Fact]
+    public void AValueThatDoesNotFitThrowsLikeTheApiAndALaterChangeIsTaken()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        Assert.Throws<GanttException>(() => project.Jobs[0].Begin = At(Nov(5)));
+        Assert.Equal(Nov(2), gantt.Find("1")!.Start);
+        project.Jobs[1].Title = "z";
+        Assert.Equal("z", gantt.Find("2")!.Name);
+        project.Jobs[0].End = At(Nov(6));
+
+        Assert.Equal((Nov(5), Nov(6)), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish));
+    }
+
+    [Fact]
+    public void ARenameThatFailsIsNotTriedAgainByTheNextChange()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        Assert.Throws<GanttException>(() => project.Jobs[0].Id = 2);
+        project.Jobs[1].Title = "z";
+
+        Assert.Equal(["1", "2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal("z", gantt.Find("2")!.Name);
+    }
+
+    [Fact]
+    public void ChangesInsideBeginUpdateAreTakenTogetherWhenTheScopeCloses()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var changed = 0;
+        gantt.Changed += (_, _) => changed++;
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs[0].Begin = At(Nov(5));
+            project.Jobs[0].End = At(Nov(6));
+            Assert.Equal((0, Nov(2)), (changed, gantt.Find("1")!.Start));
+        }
+
+        Assert.Equal(1, changed);
+        Assert.Equal((Nov(5), Nov(6)), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish));
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void AnItemWaitingInsideAnUpdateIsNotOverwrittenByTheWritesOfTheScope()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))], Steps = [new Step { From = 1, To = 2 }] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var seen = new List<(string Title, DateTime Begin)>();
+        gantt.Changed += (_, _) => seen.Add((project.Jobs[1].Title, project.Jobs[1].Begin));
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs[1].Title = "renamed";
+            gantt.SetFinish("1", Nov(4));
+        }
+
+        Assert.Equal(("renamed", At(Nov(4))), seen[0]);
+        Assert.Equal("renamed", gantt.Find("2")!.Name);
+        Assert.Equal(gantt.Find("2")!.Start, DateOnly.FromDateTime(project.Jobs[1].Begin));
+    }
+
+    [Fact]
+    public void AnItemAddedToTheListBecomesATaskInItsPlace()
+    {
+        var project = new Project { Jobs = [Item(1, "g", Nov(2), Nov(3)), Item(2, "a", Nov(2), Nov(3), 1), Item(3, "k", Nov(4), Nov(5))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        project.Jobs.Insert(2, Item(5, "n", Nov(4), Nov(4), 1));
+        project.Jobs.Insert(1, Item(6, "m", Nov(2), Nov(2), 1));
+
+        Assert.Equal(["1", "6", "2", "5", "3"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal([1, 6, 2, 5, 3], project.Jobs.Select(static x => x.Id));
+        Assert.Equal(At(Nov(4)), project.Jobs[0].End);
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void ItemsCanMoveUnderAGroupAddedInTheSameUpdate()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs.Insert(0, Item(10, "g", Nov(9), Nov(2)));
+            project.Jobs[1].ParentId = 10;
+            project.Jobs.Insert(2, Item(11, "c", Nov(6), Nov(6), 10));
+        }
+
+        Assert.Equal(["10", "1", "11", "2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal((At(Nov(2)), At(Nov(6))), (project.Jobs[0].Begin, project.Jobs[0].End));
+    }
+
+    [Fact]
+    public void ANewItemWithoutAnIdGetsOne()
+    {
+        var board = new Board { Cards = [new Card { Key = "a", Begin = Nov(2), End = Nov(3) }] };
+        var gantt = new Gantt();
+        gantt.Bind(board).Tasks(static x => x.Cards, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End));
+
+        board.Cards.Add(new Card { Begin = Nov(4), End = Nov(4) });
+
+        Assert.Equal(16, board.Cards[1].Key!.Length);
+        Assert.Equal(board.Cards[1].Key, gantt.Snapshot.Tasks[1].Id);
+    }
+
+    [Fact]
+    public void RemovingAGroupRemovesItsSubtasksFromTheList()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(1, "g", Nov(2), Nov(3)), Item(2, "a", Nov(2), Nov(3), 1), Item(3, "b", Nov(2), Nov(2), 1), Item(4, "k", Nov(4), Nov(5))],
+            Steps = [new Step { From = 2, To = 4 }]
+        };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        project.Jobs.RemoveAt(0);
+
+        Assert.Equal(["4"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal([4], project.Jobs.Select(static x => x.Id));
+        Assert.Empty(project.Steps);
+    }
+
+    [Fact]
+    public void MovingAnItemInTheListMovesTheTask()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5)), Item(3, "c", Nov(4), Nov(4))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        project.Jobs.Move(2, 0);
+
+        Assert.Equal(["3", "1", "2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void AChangedNumberMovesTheTaskAndTheNumbersAreWrittenAgain()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3), order: 0), Item(2, "b", Nov(4), Nov(5), order: 1), Item(3, "c", Nov(4), Nov(4), order: 2)] };
+        var gantt = new Gantt();
+        BindAll(gantt, project, order: true);
+
+        project.Jobs[0].Order = 5;
+
+        Assert.Equal(["2", "3", "1"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal([2, 0, 1], project.Jobs.Select(static x => x.Order));
+    }
+
+    [Fact]
+    public void ChangingAnIdRenamesTheTaskAndTheItemsThatPointToIt()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(-1, "g", Nov(2), Nov(3)), Item(-2, "a", Nov(2), Nov(3), -1), Item(3, "k", Nov(4), Nov(5))],
+            Steps = [new Step { From = -2, To = 3 }]
+        };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        gantt.Shift("3", 1);
+
+        project.Jobs[0].Id = 101;
+        project.Jobs[1].Id = 102;
+
+        Assert.Equal(["101", "102", "3"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal((101, 102), (project.Jobs[1].ParentId, project.Steps[0].From));
+        gantt.Undo();
+        Assert.Equal(Nov(4), gantt.Find("3")!.Start);
+        Assert.Equal("102", gantt.Snapshot.Dependencies[0].PredecessorId);
+    }
+
+    [Fact]
+    public void ReplacingTheListReadsItAgainAndClearsTheHistory()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        gantt.Shift("1", 1);
+
+        project.Jobs = [Item(7, "z", Nov(9), Nov(10))];
+        Assert.Equal(["7"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        project.Jobs.Add(Item(8, "y", Nov(11), Nov(11)));
+
+        Assert.Equal(["7", "8"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void ClearingTheListReadsItAgainAndClearsTheHistory()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        gantt.Shift("1", 1);
+        GanttChangedEventArgs? last = null;
+        gantt.Changed += (_, e) => last = e;
+
+        project.Jobs.Clear();
+
+        Assert.Empty(gantt.Snapshot.Tasks);
+        Assert.True(last!.IsReset);
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void RefreshTakesTheChangesOfPlainObjectsWithoutHistory()
+    {
+        var plan = new PlainPlan { Tasks = [Plain(1, Nov(2), Nov(3)), Plain(2, Nov(4), Nov(5)), Plain(3, Nov(4), Nov(4))] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(plan).Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End));
+        gantt.Shift("3", 1);
+        plan.Tasks[0].End = Nov(4);
+        plan.Tasks[0].Id = 11;
+        plan.Tasks.RemoveAt(1);
+        plan.Tasks.Add(Plain(9, Nov(6), Nov(6)));
+
+        Assert.Equal(["1", "2", "3"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        binding.Refresh();
+
+        Assert.Equal(["11", "3", "9"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal(Nov(4), gantt.Find("11")!.Finish);
+        gantt.Undo();
+        Assert.Equal(Nov(4), gantt.Find("3")!.Start);
+        Assert.Equal(["11", "3", "9"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void RefreshWithAReplacedListReadsItAgain()
+    {
+        var plan = new PlainPlan { Tasks = [Plain(1, Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(plan).Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End));
+        gantt.Shift("1", 1);
+        plan.Tasks = [Plain(5, Nov(9), Nov(9))];
+
+        binding.Refresh();
+
+        Assert.Equal(["5"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void TheWritesOfTheGanttAreNotTakenBack()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var changed = 0;
+        gantt.Changed += (_, _) => changed++;
+
+        gantt.SetDates("1", Nov(4), Nov(5));
+        gantt.Undo();
+
+        Assert.Equal(2, changed);
+        Assert.False(gantt.CanUndo);
+        Assert.Equal(At(Nov(2)), project.Jobs[0].Begin);
+    }
+
+    [Fact]
+    public void DependenciesFollowTheirList()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5)), Item(3, "c", Nov(4), Nov(4))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        project.Steps.Add(new Step { From = 1, To = 3 });
+        Assert.Equal(("1", "3"), (gantt.Snapshot.Dependencies[0].PredecessorId, gantt.Snapshot.Dependencies[0].SuccessorId));
+        project.Steps[0].Lag = 2;
+        Assert.True(gantt.Find("3")!.Start > Nov(4));
+        Assert.Equal(gantt.Find("3")!.Start, DateOnly.FromDateTime(project.Jobs[2].Begin));
+        project.Steps[0].From = 2;
+        Assert.Equal(("2", 2), (gantt.Snapshot.Dependencies[0].PredecessorId, gantt.Snapshot.Dependencies[0].Lag.Value));
+        Assert.Single(project.Steps);
+        project.Steps.RemoveAt(0);
+
+        Assert.Empty(gantt.Snapshot.Dependencies);
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public void ResourcesAndAssignmentsFollowTheirLists()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))],
+            Members = [new Member { Id = 1, Name = "A" }],
+            Duties = [new Duty { JobId = 1, MemberId = 1 }]
+        };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        project.Members.Add(new Member { Id = 2, Name = "B" });
+        project.Duties.Add(new Duty { JobId = 1, MemberId = 2 });
+        Assert.Equal(["1", "2"], gantt.Find("1")!.ResourceIds);
+        project.Members[0].Name = "Ann";
+        project.Members[1].Id = 20;
+        Assert.Equal(("Ann", 20), (gantt.Snapshot.Resources[0].Name, project.Duties[1].MemberId));
+        Assert.Equal(["1", "20"], gantt.Find("1")!.ResourceIds);
+        project.Duties[0].JobId = 2;
+        Assert.Equal(["20"], gantt.Find("1")!.ResourceIds);
+        Assert.Equal(["1"], gantt.Find("2")!.ResourceIds);
+        project.Members.RemoveAt(0);
+        project.Members.Insert(0, new Member { Id = 3, Name = "C" });
+
+        Assert.Equal(["3", "20"], gantt.Snapshot.Resources.Select(static x => x.Id));
+        Assert.Empty(gantt.Find("2")!.ResourceIds);
+        Assert.Single(project.Duties);
+    }
+
+    [Fact]
+    public void TheAssignmentsOfARemovedTaskLeaveWithItAndAnUnknownTaskIsRefused()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))],
+            Members = [new Member { Id = 1, Name = "A" }],
+            Duties = [new Duty { JobId = 2, MemberId = 1 }]
+        };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs.RemoveAt(1);
+            project.Duties.Add(new Duty { JobId = 1, MemberId = 1 });
+        }
+
+        Assert.Equal(["1"], gantt.Find("1")!.ResourceIds);
+        Assert.Equal([1], project.Duties.Select(static x => x.JobId));
+        Assert.Throws<GanttException>(() => project.Duties.Add(new Duty { JobId = 9, MemberId = 1 }));
+    }
+
+    [Fact]
+    public void AReadOnlyObservableListFollowsTheCollectionBehindIt()
+    {
+        var inner = new ObservableCollection<Job>([Item(1, "a", Nov(2), Nov(3))]);
+        var view = new Viewer { Jobs = new ReadOnlyObservableCollection<Job>(inner) };
+        var gantt = new Gantt();
+        gantt.Bind(view).Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End));
+
+        GanttException? refused = null;
+        void TryAdd(object? sender, GanttChangedEventArgs e)
+        {
+            gantt.Changed -= TryAdd;
+            refused = Assert.Throws<GanttException>(() => gantt.Add(Task("4", Nov(4), Nov(4))));
+        }
+
+        gantt.Changed += TryAdd;
+        inner.Add(Item(2, "b", Nov(4), Nov(5)));
+        Assert.NotNull(refused);
+        Assert.Throws<GanttException>(() => gantt.Add(Task("3", Nov(4), Nov(4))));
+        inner.RemoveAt(0);
+
+        Assert.Equal(["2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void RemovingAGroupFromAReadOnlyListWhileItsSubtasksStayIsRefused()
+    {
+        var inner = new ObservableCollection<Job>([Item(1, "g", Nov(2), Nov(3)), Item(2, "a", Nov(2), Nov(3), 1)]);
+        var view = new Viewer { Jobs = new ReadOnlyObservableCollection<Job>(inner) };
+        var gantt = new Gantt();
+        gantt.Bind(view).Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.ParentId));
+
+        Assert.Throws<GanttException>(() => inner.RemoveAt(0));
+
+        Assert.Equal(["1", "2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void AChangeMadeInsideChangedIsTakenAfterIt()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var changed = 0;
+        gantt.Changed += (_, _) =>
+        {
+            changed++;
+            if (project.Jobs[1].Title == "b")
+            {
+                project.Jobs[1].Title = "y";
+            }
+        };
+
+        project.Jobs[0].Title = "x";
+
+        Assert.Equal(("x", "y", 2), (gantt.Find("1")!.Name, gantt.Find("2")!.Name, changed));
+    }
+
+    [Fact]
+    public void DisposingStopsTheIntake()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        var binding = BindAll(gantt, project);
+
+        binding.Dispose();
+        project.Jobs[0].Title = "x";
+        project.Jobs.Add(Item(2, "b", Nov(4), Nov(5)));
+        project.Jobs = [];
+
+        Assert.Equal(["a"], gantt.Snapshot.Tasks.Select(static x => x.Name));
+    }
+
+    [Fact]
+    public void AListCannotBeBoundInsideBeginUpdate()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(project);
+
+        using (gantt.BeginUpdate())
+        {
+            Assert.Throws<InvalidOperationException>(() => binding.Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End)));
+        }
+
+        Assert.Empty(gantt.Snapshot.Tasks);
+    }
+
+    private static DateTime At(DateOnly date) => date.ToDateTime(TimeOnly.MinValue);
+
+    private static Job Item(int id, string title, DateOnly begin, DateOnly end, int? parent = null, int order = 0) =>
+        new() { Id = id, Title = title, Begin = At(begin), End = At(end), ParentId = parent, Order = order };
+
+    private static PlainTask Plain(int id, DateOnly begin, DateOnly end) => new() { Id = id, Begin = begin, End = end };
+
+    private static GanttBinding<Project> BindAll(Gantt gantt, Project project, bool order = false) =>
+        gantt.Bind(project)
+            .Resources(static x => x.Members, static r => r.Id(static x => x.Id).Name(static x => x.Name))
+            .Tasks(static x => x.Jobs, t =>
+            {
+                t.Id(static x => x.Id).Name(static x => x.Title).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.ParentId);
+                if (order)
+                {
+                    t.Order(static x => x.Order);
+                }
+            })
+            .Dependencies(static x => x.Steps, static d => d.Predecessor(static x => x.From).Successor(static x => x.To).Lag(static x => x.Lag))
+            .Assignments(static x => x.Duties, static a => a.Task(static x => x.JobId).Resource(static x => x.MemberId));
+
+    private abstract class Notifier : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        protected void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value))
+            {
+                return;
+            }
+
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+
+    private sealed class Project : Notifier
+    {
+        public ObservableCollection<Job> Jobs { get; set => Set(ref field, value); } = [];
+
+        public ObservableCollection<Step> Steps { get; set => Set(ref field, value); } = [];
+
+        public ObservableCollection<Member> Members { get; set => Set(ref field, value); } = [];
+
+        public ObservableCollection<Duty> Duties { get; set => Set(ref field, value); } = [];
+    }
+
+    private sealed class Job : Notifier
+    {
+        public int Id { get; set => Set(ref field, value); }
+
+        public string Title { get; set => Set(ref field, value); } = string.Empty;
+
+        public DateTime Begin { get; set => Set(ref field, value); }
+
+        public DateTime End { get; set => Set(ref field, value); }
+
+        public int? ParentId { get; set => Set(ref field, value); }
+
+        public int Order { get; set => Set(ref field, value); }
+
+        public string? Memo { get; set => Set(ref field, value); }
+    }
+
+    private sealed class Step : Notifier
+    {
+        public int From { get; set => Set(ref field, value); }
+
+        public int To { get; set => Set(ref field, value); }
+
+        public int Lag { get; set => Set(ref field, value); }
+    }
+
+    private sealed class Member : Notifier
+    {
+        public int Id { get; set => Set(ref field, value); }
+
+        public string Name { get; set => Set(ref field, value); } = string.Empty;
+    }
+
+    private sealed class Duty : Notifier
+    {
+        public int JobId { get; set => Set(ref field, value); }
+
+        public int MemberId { get; set => Set(ref field, value); }
+    }
+
+    private sealed class Board
+    {
+        public ObservableCollection<Card> Cards { get; set; } = [];
+    }
+
+    private sealed class Card : Notifier
+    {
+        public string? Key { get; set => Set(ref field, value); }
+
+        public DateOnly Begin { get; set => Set(ref field, value); }
+
+        public DateOnly End { get; set => Set(ref field, value); }
+    }
+
+    private sealed class Viewer
+    {
+        public required ReadOnlyObservableCollection<Job> Jobs { get; init; }
+    }
+
+    private sealed class PlainPlan
+    {
+        public List<PlainTask> Tasks { get; set; } = [];
+    }
+
+    private sealed class PlainTask
+    {
+        public int Id { get; set; }
+
+        public DateOnly Begin { get; set; }
+
+        public DateOnly End { get; set; }
+    }
+}

@@ -5,7 +5,7 @@ import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll,
-    reorderBoundary, reorderLevel, runAt, workingSteps, shiftDates, indicatorSide,
+    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, indicatorSide,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, nextIndex, filterItems, currentItem,
     canDrawAt
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
@@ -246,6 +246,22 @@ test('the drop line snaps to the nearest row boundary between the first and the 
     assert.equal(reorderBoundary(51, 20, 0, 10), 3);
     assert.equal(reorderBoundary(-30, 20, 1, 10), 1);
     assert.equal(reorderBoundary(500, 20, 0, 10), 10);
+});
+
+test('the fill range runs from the selection to the row under the pointer, only up or down', () => {
+    const source = { top: 3, bottom: 4 };
+    assert.deepEqual(fillTarget(source, 7, 0, 20), { top: 5, bottom: 7, down: true });
+    assert.deepEqual(fillTarget(source, 1, 0, 20), { top: 1, bottom: 2, down: false });
+    assert.equal(fillTarget(source, 3, 0, 20), null);
+    assert.equal(fillTarget(source, 4, 0, 20), null);
+});
+
+test('the fill range stops at the first task row and at the limit below', () => {
+    const source = { top: 3, bottom: 4 };
+    assert.deepEqual(fillTarget(source, -5, 1, 20), { top: 1, bottom: 2, down: false });
+    assert.deepEqual(fillTarget(source, 99, 0, 20), { top: 5, bottom: 20, down: true });
+    assert.equal(fillTarget(source, 9, 0, 4), null);
+    assert.equal(fillTarget({ top: 1, bottom: 1 }, 0, 1, 20), null);
 });
 
 test('the drop line takes the level of the row above and goes one level in below an expanded group', () => {

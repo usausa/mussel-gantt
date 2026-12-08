@@ -1,5 +1,6 @@
 namespace MusselGantt;
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -30,6 +31,9 @@ public sealed partial class MusselGanttView
 
     [Parameter]
     public Func<GanttTask, GanttTaskPermissions>? TaskPermissions { get; set; }
+
+    [Parameter]
+    public Func<GanttTaskCorrectionContext, GanttTask>? TaskCorrector { get; set; }
 
     [Parameter]
     public EventCallback<GanttSelection> SelectionChanged { get; set; }
@@ -230,7 +234,8 @@ public sealed partial class MusselGanttView
         bool own,
         Func<CommitPlan> plan,
         Func<GanttChangedEventArgs, Task<GanttReason?>> before,
-        Func<GanttChangedEventArgs, Task> after)
+        Func<GanttChangedEventArgs, Task> after,
+        Func<Task<GanttReason?>>? prepare = null)
     {
         if (selection is not null)
         {
@@ -251,7 +256,8 @@ public sealed partial class MusselGanttView
                 return new ScriptCommitResult(false, Gantt.Snapshot.Version, null, rejections);
             }
 
-            var current = plan();
+            var refused = prepare is null ? null : await HandleAsync(turn, prepare).ConfigureAwait(true);
+            var current = refused is not null ? new CommitPlan(refused, null, null) : plan();
             if ((current.Rejection is null) && current.Preview!.HasChanges)
             {
                 var start = Gantt.Snapshot;
@@ -304,7 +310,7 @@ public sealed partial class MusselGanttView
         return MusselGanttOptions.Fill(format.Length > 0 ? format : "{0}", pushed.ToString(CultureInfo.InvariantCulture));
     }
 
-    private CommitPlan Plan(GanttReason? reason, Action<SnapshotEditor> edit, string? createdId = null, DateOnly? date = null)
+    private CommitPlan Plan(GanttReason? reason, Action<SnapshotEditor> edit, string? createdId = null, DateOnly? date = null, GanttOperation? correction = null)
     {
         if (reason is not null)
         {
@@ -313,11 +319,25 @@ public sealed partial class MusselGanttView
 
         try
         {
-            return new CommitPlan(null, Gantt.Preview(edit), createdId);
+            var source = Gantt.Snapshot;
+            var preview = Gantt.Preview(editor =>
+            {
+                edit(editor);
+                Correct(editor, correction, source);
+            });
+            return preview.Refusal is { } refusal ? new CommitPlan(refusal, null, null) : new CommitPlan(null, preview, createdId);
         }
-        catch (GanttException)
+        catch (GanttException ex)
         {
-            return new CommitPlan(date is { } value ? new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [DateText(value)] } : Reason(GanttReasonKind.Changed), null, null);
+            return new CommitPlan(ex.Reason ?? (date is { } value ? new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [DateText(value)] } : Reason(GanttReasonKind.Changed)), null, null);
+        }
+    }
+
+    private void Correct(SnapshotEditor editor, GanttOperation? operation, GanttSnapshot source)
+    {
+        if ((operation is { } kind) && (TaskCorrector is { } corrector))
+        {
+            editor.Correct(source, (before, after) => corrector(new GanttTaskCorrectionContext(kind, before, after, source)));
         }
     }
 
@@ -391,6 +411,41 @@ public sealed partial class MusselGanttView
 
         await SetSelectionAsync(pruned).ConfigureAwait(true);
         await PushSelectionAsync().ConfigureAwait(true);
+    }
+
+    private async Task RenameAsync(ImmutableArray<GanttIdChange> renamed)
+    {
+        var map = renamed.ToDictionary(static x => x.OldId, static x => x.NewId, StringComparer.Ordinal);
+        string Map(string id) => map.GetValueOrDefault(id, id);
+        var row = Selection.ActiveTaskId is { } previous ? layout.IndexOf(previous) : -1;
+        var collapsedChanged = collapsed.Any(map.ContainsKey);
+        if (collapsedChanged)
+        {
+            collapsed = ImmutableHashSet.CreateRange(StringComparer.Ordinal, collapsed.Select(Map));
+        }
+
+        if (filtered is not null)
+        {
+            filtered = new HashSet<string>(filtered.Select(Map), StringComparer.Ordinal);
+        }
+
+        if (rowAnchor is not null)
+        {
+            rowAnchor = Map(rowAnchor);
+        }
+
+        var selection = Selection with
+        {
+            TaskIds = [.. Selection.TaskIds.Select(Map)],
+            Dependencies = [.. Selection.Dependencies.Select(x => new GanttDependencyKey(Map(x.PredecessorId), Map(x.SuccessorId)))],
+            ActiveTaskId = Selection.ActiveTaskId is { } active ? Map(active) : null
+        };
+        await SetSelectionAsync(selection).ConfigureAwait(true);
+        await PushSelectionAsync(row).ConfigureAwait(true);
+        if (collapsedChanged)
+        {
+            await NotifyAsync(CollapsedIdsChanged, collapsed).ConfigureAwait(true);
+        }
     }
 
     private Task PushSelectionAsync(int row = -1) =>

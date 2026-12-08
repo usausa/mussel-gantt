@@ -56,7 +56,8 @@ public enum GanttOperation
     Paste,
     Cell,
     Command,
-    Reorder
+    Reorder,
+    Fill
 }
 
 public enum GanttValidationMode
@@ -108,4 +109,23 @@ public sealed record GanttMarker
     public string Text { get; init; } = string.Empty;
 
     public string? Color { get; init; }
+}
+
+public sealed class GanttTaskCorrectionContext
+{
+    internal GanttTaskCorrectionContext(GanttOperation operation, GanttTask? before, GanttTask after, GanttSnapshot snapshot)
+    {
+        Operation = operation;
+        Before = before;
+        After = after;
+        Snapshot = snapshot;
+    }
+
+    public GanttOperation Operation { get; }
+
+    public GanttTask? Before { get; }
+
+    public GanttTask After { get; }
+
+    public GanttSnapshot Snapshot { get; }
 }

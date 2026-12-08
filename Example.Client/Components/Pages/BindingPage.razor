@@ -1,0 +1,60 @@
+@page "/binding"
+
+<PageTitle>アプリとの連携 - MusselGantt</PageTitle>
+
+<div class="gantt-page with-tools">
+    <div class="page-tools">
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="save" OnClick="Save">保存</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="change" OnClick="ChangeFromOutside">外から変える</MudButton>
+        <MudSwitch T="bool" @bind-Value="monday" Label="月曜に寄せる" Color="Color.Primary" Size="Size.Small" data-action="monday" />
+    </div>
+    <div class="gantt-host">
+        <MusselGanttView Gantt="gantt" TaskCorrector="Corrector" />
+    </div>
+    <div class="app-values">
+        <table class="app-table" data-values="items">
+            <thead>
+                <tr><th>ID</th><th>名前</th><th>開始</th><th>終了</th><th>親</th><th>順</th><th>進捗</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var item in plan.Items)
+                {
+                    <tr><td>@item.Id</td><td>@item.Title</td><td>@Day(item.Begin)</td><td>@Day(item.End)</td><td>@item.ParentId</td><td>@item.Order</td><td>@item.Progress</td></tr>
+                }
+            </tbody>
+        </table>
+        <table class="app-table" data-values="links">
+            <thead>
+                <tr><th>先行</th><th>後続</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var link in plan.Links)
+                {
+                    <tr><td>@link.From</td><td>@link.To</td></tr>
+                }
+            </tbody>
+        </table>
+        <table class="app-table" data-values="workers">
+            <thead>
+                <tr><th>ID</th><th>名前</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var worker in plan.Workers)
+                {
+                    <tr><td>@worker.Id</td><td>@worker.Name</td></tr>
+                }
+            </tbody>
+        </table>
+        <table class="app-table" data-values="assignments">
+            <thead>
+                <tr><th>タスク</th><th>リソース</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var assignment in plan.Assignments)
+                {
+                    <tr><td>@assignment.ItemId</td><td>@assignment.WorkerId</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

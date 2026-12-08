@@ -1,6 +1,7 @@
 namespace MusselGantt;
 
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization.Metadata;
 
 using MusselGantt.Internal;
@@ -22,6 +23,8 @@ public sealed class Gantt
     private GanttChangeOrigin updateOrigin;
 
     private MusselGanttOptions? registeredOptions;
+
+    private BindingHub? binding;
 
     public Gantt()
         : this(GanttSnapshot.Empty)
@@ -57,6 +60,24 @@ public sealed class Gantt
     internal MusselGanttOptions EffectiveOptions => Options ?? registeredOptions ?? MusselGanttOptions.Default;
 
     public GanttTask? Find(string id) => Snapshot.Find(id);
+
+    public GanttBinding<T> Bind<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(T source)
+        where T : class
+    {
+        if (binding is not null)
+        {
+            throw new InvalidOperationException("The Gantt chart is already bound.");
+        }
+
+        if (updateDepth > 0)
+        {
+            throw new InvalidOperationException("The Gantt chart cannot be bound inside BeginUpdate.");
+        }
+
+        var result = new GanttBinding<T>(this, source);
+        binding = result.Hub;
+        return result;
+    }
 
     public void Add(GanttTask task, string? beforeId = null, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.AddTask(task, beforeId));
@@ -121,6 +142,76 @@ public sealed class Gantt
     public void DeleteResources(IEnumerable<string> resourceIds, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.DeleteResources(resourceIds));
 
+    public void RenameTask(string id, string newId)
+    {
+        RequireOutsideUpdate();
+        if (!Snapshot.Contains(id))
+        {
+            throw new GanttException($"The task '{id}' does not exist.");
+        }
+
+        if (String.IsNullOrEmpty(newId))
+        {
+            throw new GanttException("The ID of a task is empty.");
+        }
+
+        if (String.Equals(id, newId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (Snapshot.Contains(newId))
+        {
+            throw new GanttException($"The task '{newId}' already exists.");
+        }
+
+        if (binding?.CheckTaskId(newId) is { } refusal)
+        {
+            throw new GanttException(refusal.Message);
+        }
+
+        Rename(
+            snapshot => SnapshotRename.Task(snapshot, id, newId),
+            changes => changes.Renamed(x => SnapshotRename.Map(x, id, newId), static x => x),
+            [new GanttIdChange(id, newId)],
+            []);
+    }
+
+    public void RenameResource(string id, string newId)
+    {
+        RequireOutsideUpdate();
+        if (Snapshot.FindResource(id) is null)
+        {
+            throw new GanttException($"The resource '{id}' does not exist.");
+        }
+
+        if (String.IsNullOrEmpty(newId))
+        {
+            throw new GanttException("The ID of a resource is empty.");
+        }
+
+        if (String.Equals(id, newId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (Snapshot.FindResource(newId) is not null)
+        {
+            throw new GanttException($"The resource '{newId}' already exists.");
+        }
+
+        if (binding?.CheckResourceId(newId) is { } refusal)
+        {
+            throw new GanttException(refusal.Message);
+        }
+
+        Rename(
+            snapshot => SnapshotRename.Resource(snapshot, id, newId),
+            changes => changes.Renamed(static x => x, x => SnapshotRename.Map(x, id, newId)),
+            [],
+            [new GanttIdChange(id, newId)]);
+    }
+
     public void SetCalendar(GanttCalendar calendar, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetCalendar(calendar));
 
@@ -158,6 +249,35 @@ public sealed class Gantt
 
     internal void UseRegisteredOptions(MusselGanttOptions? registered) => registeredOptions ??= registered;
 
+    internal bool IsUpdating => updateDepth > 0;
+
+    internal bool CanChangeTasks => binding?.CanChangeTasks ?? true;
+
+    internal bool CanChangeDependencies => binding?.CanChangeDependencies ?? true;
+
+    internal string NewTaskId() => binding?.NewTaskId() ?? GanttIds.Create();
+
+    internal string NewResourceId() => binding?.NewResourceId() ?? GanttIds.Create();
+
+    internal void Unbind(BindingHub hub)
+    {
+        if (ReferenceEquals(binding, hub))
+        {
+            binding = null;
+        }
+    }
+
+    internal void Reload(GanttSnapshot snapshot)
+    {
+        var before = Snapshot;
+        Snapshot = snapshot;
+        history.Clear();
+        MarkSaved();
+        var args = new GanttChangedEventArgs(before, Snapshot, GanttChangeOrigin.Load, null, new ChangeSet()) { IsReset = true };
+        binding?.Write(args);
+        Changed?.Invoke(this, args);
+    }
+
     internal IReadOnlyCollection<string>? UndoStep()
     {
         if (!CanUndo)
@@ -193,14 +313,20 @@ public sealed class Gantt
             return;
         }
 
+        var after = editor.Build((updateDepth > 0 ? updateBefore!.Version : before.Version) + 1);
+        if (binding?.Check(before, after, editor.Changes) is { } refusal)
+        {
+            throw new GanttException(refusal.Message);
+        }
+
         if (updateDepth > 0)
         {
-            Snapshot = editor.Build(updateBefore!.Version + 1);
+            Snapshot = after;
             updateChanges!.Merge(editor.Changes);
             return;
         }
 
-        Commit(before, editor.Build(before.Version + 1), editor.Changes, origin, options);
+        Commit(before, after, editor.Changes, origin, options);
     }
 
     internal GanttPreview Preview(Action<SnapshotEditor> edit)
@@ -209,7 +335,13 @@ public sealed class Gantt
         var editor = new SnapshotEditor(before, DataType);
         edit(editor);
         editor.Complete();
-        return new GanttPreview(before, editor.Changes.HasChanges ? editor.Build(before.Version + 1) : before, editor.Changes, editor.PushedCount);
+        if (!editor.Changes.HasChanges)
+        {
+            return new GanttPreview(before, before, editor.Changes, editor.PushedCount);
+        }
+
+        var after = editor.Build(before.Version + 1);
+        return new GanttPreview(before, after, editor.Changes, editor.PushedCount) { Refusal = binding?.Check(before, after, editor.Changes)?.Reason };
     }
 
     internal bool Apply(GanttPreview preview, GanttWriteOptions? options, GanttChangeOrigin origin)
@@ -222,6 +354,11 @@ public sealed class Gantt
         if (!preview.Changes.HasChanges)
         {
             return true;
+        }
+
+        if (binding?.Check(preview.Before, preview.After, preview.Changes) is { } refusal)
+        {
+            throw new GanttException(refusal.Message);
         }
 
         if (updateDepth > 0)
@@ -257,6 +394,12 @@ public sealed class Gantt
             return;
         }
 
+        CommitUpdate();
+        binding?.Sync();
+    }
+
+    private void CommitUpdate()
+    {
         var before = updateBefore!;
         var changes = updateChanges!;
         var options = updateOptions;
@@ -282,7 +425,29 @@ public sealed class Gantt
     {
         Snapshot = after;
         history.Add(before, after, changes, options?.History ?? GanttHistoryMode.Record, DataType);
-        Changed?.Invoke(this, changes.ToArgs(before, after, origin, options?.Tag));
+        var args = changes.ToArgs(before, after, origin, options?.Tag);
+        binding?.Write(args);
+        Changed?.Invoke(this, args);
+    }
+
+    private void RequireOutsideUpdate()
+    {
+        if (updateDepth > 0)
+        {
+            throw new InvalidOperationException("An ID cannot be renamed inside BeginUpdate.");
+        }
+    }
+
+    private void Rename(Func<GanttSnapshot, GanttSnapshot?> snapshot, Func<ChangeSet, ChangeSet> changes, ImmutableArray<GanttIdChange> tasks, ImmutableArray<GanttIdChange> resources)
+    {
+        var before = Snapshot;
+        var after = snapshot(before)!.WithVersion(before.Version + 1);
+        Snapshot = after;
+        history.Rename(snapshot, changes);
+        saved = snapshot(saved) ?? saved;
+        var args = new GanttChangedEventArgs(before, after, GanttChangeOrigin.Api, null, new ChangeSet()) { RenamedTasks = tasks, RenamedResources = resources };
+        binding?.Write(args);
+        Changed?.Invoke(this, args);
     }
 
     private void Restore(GanttSnapshot target, ChangeSet recorded, GanttChangeOrigin origin)
@@ -290,11 +455,18 @@ public sealed class Gantt
         var before = Snapshot;
         var after = target.WithVersion(before.Version + 1);
         Snapshot = after;
-        Changed?.Invoke(this, ChangeSet.Restored(before, after, recorded).ToArgs(before, after, origin, null));
+        var args = ChangeSet.Restored(before, after, recorded).ToArgs(before, after, origin, null);
+        binding?.Write(args);
+        Changed?.Invoke(this, args);
     }
 
     private ImmutableArray<GanttIssue> Reset(GanttJsonDocument document, GanttWriteOptions? options)
     {
+        if (binding is not null)
+        {
+            throw new InvalidOperationException("A bound Gantt chart cannot load JSON. Dispose the binding first.");
+        }
+
         var (snapshot, issues) = GanttJsonFormat.Read(document, DataType, Snapshot.Version + 1);
         var before = Snapshot;
         Snapshot = snapshot;

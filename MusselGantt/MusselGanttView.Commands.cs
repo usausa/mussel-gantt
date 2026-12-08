@@ -55,15 +55,15 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.Redo, ["Ctrl+Y", "Ctrl+Shift+Z"], _ => !ReadOnly && Gantt.CanRedo, _ => RestoreAsync(false));
         Add(registry, GanttCommands.Cut, ["Ctrl+X"], x => x.Selection.WholeRows && CanDelete(x), CutAsync);
         Add(registry, GanttCommands.Copy, ["Ctrl+C"], x => x.Selection.WholeRows && Any(x), CopyAsync);
-        Add(registry, GanttCommands.Paste, ["Ctrl+V"], _ => !ReadOnly && (clip is not null), PasteAsync);
-        Add(registry, GanttCommands.InsertTask, ["Insert"], _ => !ReadOnly && CanInsert(), InsertAsync);
+        Add(registry, GanttCommands.Paste, ["Ctrl+V"], _ => !ReadOnly && (clip is not null) && Gantt.CanChangeTasks, PasteAsync);
+        Add(registry, GanttCommands.InsertTask, ["Insert"], _ => !ReadOnly && Gantt.CanChangeTasks && CanInsert(), InsertAsync);
         Add(registry, GanttCommands.Delete, ["Delete", "Ctrl+Delete"], CanDelete, DeleteAsync);
         Add(registry, GanttCommands.Indent, ["Alt+Shift+ArrowRight"], x => CanArrange(x, CanIndent), x => ArrangeAsync(x, static (e, id) => e.Indent(id), CanIndent, false));
         Add(registry, GanttCommands.Outdent, ["Alt+Shift+ArrowLeft"], x => CanArrange(x, CanOutdent), x => ArrangeAsync(x, static (e, id) => e.Outdent(id), CanOutdent, true));
         Add(registry, GanttCommands.MoveUp, ["Alt+Shift+ArrowUp"], x => CanArrange(x, CanMoveUp), x => ArrangeAsync(x, static (e, id) => e.MoveUp(id), CanMoveUp, false));
         Add(registry, GanttCommands.MoveDown, ["Alt+Shift+ArrowDown"], x => CanArrange(x, CanMoveDown), x => ArrangeAsync(x, static (e, id) => e.MoveDown(id), CanMoveDown, true));
-        Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
-        Add(registry, GanttCommands.Unlink, ["Ctrl+Shift+F2"], x => !ReadOnly && Any(x) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), UnlinkAsync);
+        Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && Gantt.CanChangeDependencies && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
+        Add(registry, GanttCommands.Unlink, ["Ctrl+Shift+F2"], x => !ReadOnly && Gantt.CanChangeDependencies && Any(x) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), UnlinkAsync);
         Add(registry, GanttCommands.SetAuto, ["Ctrl+Shift+A"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Auto), x => HasMode(x, GanttTaskMode.Auto));
         Add(registry, GanttCommands.SetManual, ["Ctrl+Shift+M"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Manual), x => HasMode(x, GanttTaskMode.Manual));
         Add(registry, GanttCommands.Expand, ["Alt+Shift+Plus"], x => Groups(x).Any(collapsed.Contains), x => ToggleGroupsAsync(Groups(x), false));
@@ -169,6 +169,11 @@ public sealed partial class MusselGanttView
     {
         var selection = context.Selection;
         if (ReadOnly || ((selection.TaskIds.Count == 0) && (selection.Dependencies.Count == 0)))
+        {
+            return false;
+        }
+
+        if (((selection.TaskIds.Count > 0) && !Gantt.CanChangeTasks) || ((selection.Dependencies.Count > 0) && !Gantt.CanChangeDependencies))
         {
             return false;
         }
@@ -418,7 +423,7 @@ public sealed partial class MusselGanttView
                             editor.SetDates(id, task.Start, finish);
                         }
                     }
-                });
+                }, correction: operation);
             },
             async changes =>
             {
@@ -496,21 +501,61 @@ public sealed partial class MusselGanttView
         var anchor = before is null ? null : current.Find(before);
         var above = anchor is null ? LastShownTask(current) : ShownTaskAbove(current, anchor.Id);
         var start = current.AddWorkingDays(above?.Start ?? anchor?.Start ?? today, 0);
+        string id;
+        try
+        {
+            id = Gantt.NewTaskId();
+        }
+        catch (GanttException ex) when (ex.Reason is { } reason)
+        {
+            await RejectCommandAsync(reason).ConfigureAwait(true);
+            return;
+        }
+
         var task = new GanttTask
         {
-            Id = GanttIds.Create(),
+            Id = id,
             Name = string.Empty,
             Start = start,
             Finish = start,
             ParentId = anchor is not null ? anchor.ParentId : above?.ParentId
         };
-        await WriteAsync(editor => editor.AddTask(task, anchor?.Id)).ConfigureAwait(true);
+        GanttReason? refusal = null;
+        await WriteCoreAsync(() =>
+        {
+            var source = Gantt.Snapshot;
+            try
+            {
+                Gantt.Write(null, GanttChangeOrigin.User, editor =>
+                {
+                    editor.AddTask(task, anchor?.Id);
+                    Correct(editor, GanttOperation.Command, source);
+                });
+            }
+            catch (GanttException ex) when (ex.Reason is not null)
+            {
+                refusal = ex.Reason;
+            }
+        }).ConfigureAwait(true);
+        if (refusal is not null)
+        {
+            await RejectCommandAsync(refusal).ConfigureAwait(true);
+            return;
+        }
+
         if (Gantt.Snapshot.Contains(task.Id))
         {
             Prepare();
             await SetSelectionAsync(new GanttSelection { TaskIds = [task.Id], ActiveTaskId = task.Id, ActiveColumnId = NameColumnId() }).ConfigureAwait(true);
             await PushSelectionAsync().ConfigureAwait(true);
         }
+    }
+
+    private async Task RejectCommandAsync(GanttReason reason)
+    {
+        var localized = Gantt.EffectiveOptions.Localize(reason);
+        await CommitRejected.InvokeAsync(new GanttCommitRejectedEventArgs(GanttOperation.Command, localized)).ConfigureAwait(true);
+        await ShowRejectionAsync(new ScriptCommitResult(false, Gantt.Snapshot.Version, localized.Message, rejections)).ConfigureAwait(true);
     }
 
     private string? NameColumnId() => viewColumns.Shown.FirstOrDefault(static x => x.Kind == GanttColumnKind.Name)?.Id;
@@ -587,7 +632,8 @@ public sealed partial class MusselGanttView
             false,
             () => Plan(
                 (parentId is not null) && !Allows(parentId, GanttTaskPermissions.Other) ? Reason(GanttReasonKind.NotAllowed) : null,
-                editor => added = TaskClipboard.Paste(editor, source, parentId, before)),
+                editor => added = TaskClipboard.Paste(editor, source, parentId, before, Gantt.NewTaskId),
+                correction: GanttOperation.Paste),
             async changes =>
             {
                 var args = new GanttPastingEventArgs([.. added!.Select(id => changes.After.Find(id)!)], changes);

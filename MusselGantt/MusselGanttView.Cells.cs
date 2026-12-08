@@ -26,7 +26,7 @@ public sealed partial class MusselGanttView
             return Task.FromResult(new ScriptCommitResult(false, Gantt.Snapshot.Version, null, rejections));
         }
 
-        return CommitCellsAsync([new CellWrite(taskId, 0, column, text)], startVersion, true, rejectionsSeen, selection);
+        return CommitCellsAsync([new CellWrite(taskId, 0, column, text)], startVersion, true, true, rejectionsSeen, selection);
     }
 
     internal Task<ScriptCommitResult> PasteCellsAsync(int row, string columnId, string[][] values, int rejectionsSeen, GanttSelection? selection)
@@ -56,7 +56,7 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return CommitCellsAsync(writes, null, false, rejectionsSeen, selection);
+        return CommitCellsAsync(writes, null, false, true, rejectionsSeen, selection);
     }
 
     internal Task<ScriptCommitResult> FillCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, string? text, int rejectionsSeen, GanttSelection? selection)
@@ -78,7 +78,7 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return CommitCellsAsync(writes, null, false, rejectionsSeen, selection);
+        return CommitCellsAsync(writes, null, false, true, rejectionsSeen, selection);
     }
 
     internal Task<ScriptCommitResult> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rejectionsSeen, GanttSelection? selection)
@@ -92,7 +92,7 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return CommitCellsAsync(writes, null, false, rejectionsSeen, selection);
+        return CommitCellsAsync(writes, null, false, false, rejectionsSeen, selection);
     }
 
     internal string CopyCells(int fromRow, int toRow, string fromColumn, string toColumn)
@@ -183,40 +183,38 @@ public sealed partial class MusselGanttView
     private string CellEditText((string Id, int Row) target, GanttColumn column)
     {
         var task = snapshot.Tasks[target.Row];
-        return column.Kind switch
+        return WritableText(snapshot, task, column.Kind) ?? column.Kind switch
         {
             GanttColumnKind.Number => TextFormats.Number(snapshot, task.Id, Numbering),
-            GanttColumnKind.Name => task.Name,
-            GanttColumnKind.Duration => DurationText(snapshot.DurationAt(target.Row)),
-            GanttColumnKind.Start => EditDate(task.Start),
-            GanttColumnKind.Finish => EditDate(task.Finish),
-            GanttColumnKind.Predecessors => TextFormats.Predecessors(snapshot, task.Id, Numbering, language),
-            GanttColumnKind.Resources => TextFormats.Resources(snapshot, task, language),
-            GanttColumnKind.Progress => task.Progress.ToString(CultureInfo.InvariantCulture),
-            GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
-            GanttColumnKind.Notes => task.Notes ?? string.Empty,
             GanttColumnKind.Slack => CriticalPathOf().Path.GetSlack(task.Id) is { } days ? DurationText(days) : string.Empty,
             GanttColumnKind.BaselineStart => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDate(baseline.Start) : string.Empty,
             GanttColumnKind.BaselineFinish => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDate(baseline.Finish) : string.Empty,
             GanttColumnKind.StartVariance => ComparisonOf()?.GetVariance(task.Id) is { } variance ? TextFormats.Variance(variance.Start, language) : string.Empty,
             GanttColumnKind.FinishVariance => ComparisonOf()?.GetVariance(task.Id) is { } variance ? TextFormats.Variance(variance.Finish, language) : string.Empty,
-            GanttColumnKind.Deadline => task.Deadline is { } deadline ? EditDate(deadline) : string.Empty,
             _ => string.Empty
         };
     }
 
-    private async Task<ScriptCommitResult> CommitCellsAsync(IReadOnlyList<CellWrite> writes, long? startVersion, bool strict, int rejectionsSeen, GanttSelection? selection)
-    {
-        if (writes.Count == 0)
-        {
-            return new ScriptCommitResult(true, Gantt.Snapshot.Version, null, rejections);
-        }
+    private Task<ScriptCommitResult> CommitCellsAsync(IReadOnlyList<CellWrite> writes, long? startVersion, bool strict, bool correct, int rejectionsSeen, GanttSelection? selection) =>
+        writes.Count == 0
+            ? Task.FromResult(new ScriptCommitResult(true, Gantt.Snapshot.Version, null, rejections))
+            : CommitCellsAsync(GanttOperation.Cell, () => writes, startVersion, strict, correct, rejectionsSeen, selection);
 
+    private async Task<ScriptCommitResult> CommitCellsAsync(
+        GanttOperation operation,
+        Func<IReadOnlyList<CellWrite>?> writes,
+        long? startVersion,
+        bool strict,
+        bool correct,
+        int rejectionsSeen,
+        GanttSelection? selection,
+        Func<Task<GanttReason?>>? prepare = null)
+    {
         List<GanttCellInput> applied = [];
         var unread = 0;
         string? created = null;
         var result = await CommitAsync(
-            GanttOperation.Cell,
+            operation,
             rejectionsSeen,
             selection,
             true,
@@ -224,16 +222,19 @@ public sealed partial class MusselGanttView
             {
                 applied = [];
                 unread = 0;
-                var plan = PlanCells(writes, startVersion, strict, applied, out unread, out created);
-                return plan;
+                created = null;
+                return writes() is { } list
+                    ? PlanCells(list, startVersion, strict, correct ? operation : null, applied, out unread, out created)
+                    : new CommitPlan(Reason(GanttReasonKind.Changed), null, null);
             },
             async changes =>
             {
-                var args = new GanttCellCommittingEventArgs(applied, changes);
+                var args = new GanttCellCommittingEventArgs(operation, applied, changes);
                 await CellCommitting.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            changes => CellCommitted.InvokeAsync(new GanttCellCommittedEventArgs(applied, changes))).ConfigureAwait(true);
+            changes => CellCommitted.InvokeAsync(new GanttCellCommittedEventArgs(operation, applied, changes)),
+            prepare).ConfigureAwait(true);
         if (result.Accepted && (unread > 0))
         {
             var format = Gantt.EffectiveOptions.Text(CultureInfo.CurrentUICulture, static x => x.UnreadCellsFormat);
@@ -243,7 +244,7 @@ public sealed partial class MusselGanttView
         return result with { Id = created };
     }
 
-    private CommitPlan PlanCells(IReadOnlyList<CellWrite> writes, long? startVersion, bool strict, List<GanttCellInput> applied, out int unread, out string? created)
+    private CommitPlan PlanCells(IReadOnlyList<CellWrite> writes, long? startVersion, bool strict, GanttOperation? correction, List<GanttCellInput> applied, out int unread, out string? created)
     {
         unread = 0;
         created = null;
@@ -290,9 +291,9 @@ public sealed partial class MusselGanttView
                         {
                             reason = WriteCell(editor, task, write.Column.Kind, write.Text, current, names, row.Key.TaskId is null);
                         }
-                        catch (GanttException)
+                        catch (GanttException ex)
                         {
-                            reason = new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [write.Text.Trim()] };
+                            reason = ex.Reason ?? new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [write.Text.Trim()] };
                         }
 
                         if (reason is not null)
@@ -310,17 +311,19 @@ public sealed partial class MusselGanttView
                         applied.Add(new GanttCellInput(id, write.Column.Id, write.Text));
                     }
                 }
+
+                Correct(editor, correction, current);
             });
         }
-        catch (GanttException)
+        catch (GanttException ex)
         {
-            return new CommitPlan(new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [writes[0].Text.Trim()] }, null, null);
+            return new CommitPlan(ex.Reason ?? new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [writes[0].Text.Trim()] }, null, null);
         }
 
         unread = skipped;
-        if (refused is not null)
+        if ((refused ?? preview.Refusal) is { } refusal)
         {
-            return new CommitPlan(refused, null, null);
+            return new CommitPlan(refusal, null, null);
         }
 
         created = made.Count > 0 ? made[0] : null;
@@ -339,7 +342,7 @@ public sealed partial class MusselGanttView
     {
         var above = made.Count > 0 ? editor.Find(made[^1]) : LastShownTask(current);
         var start = current.AddWorkingDays(above?.Start ?? today, 0);
-        var task = new GanttTask { Id = GanttIds.Create(), Name = string.Empty, Start = start, Finish = start, ParentId = above?.ParentId };
+        var task = new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = start, Finish = start, ParentId = above?.ParentId };
         editor.AddTask(task, null);
         made.Add(task.Id);
         return task.Id;
@@ -499,7 +502,7 @@ public sealed partial class MusselGanttView
                 id = current.Resources.FirstOrDefault(x => String.Equals(TextReading.ToHalfwidth(x.Name).ToUpperInvariant(), key, StringComparison.Ordinal))?.Id;
                 if (id is null)
                 {
-                    id = GanttIds.Create();
+                    id = Gantt.NewResourceId();
                     editor.AddResource(new GanttResource { Id = id, Name = name }, null);
                 }
 

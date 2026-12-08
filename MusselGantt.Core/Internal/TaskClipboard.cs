@@ -27,12 +27,12 @@ internal static class TaskClipboard
         return new TaskClip(tasks.ToImmutable(), dependencies, roots.ToImmutableHashSet(StringComparer.Ordinal));
     }
 
-    public static List<string> Paste(SnapshotEditor editor, TaskClip clip, string? parentId, string? beforeId)
+    public static List<string> Paste(SnapshotEditor editor, TaskClip clip, string? parentId, string? beforeId, Func<string> newId)
     {
         var ids = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var task in clip.Tasks)
         {
-            ids[task.Id] = GanttIds.Create();
+            ids[task.Id] = newId();
         }
 
         var added = new List<string>(clip.Tasks.Length);

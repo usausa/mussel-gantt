@@ -65,7 +65,7 @@ public sealed class EditTests
 
         var clip = TaskClipboard.Copy(gantt.Snapshot, ["a", "g", "missing"]);
         List<string>? added = null;
-        gantt.Write(null, GanttChangeOrigin.User, editor => added = TaskClipboard.Paste(editor, clip, null, "c"));
+        gantt.Write(null, GanttChangeOrigin.User, editor => added = TaskClipboard.Paste(editor, clip, null, "c", gantt.NewTaskId));
 
         Assert.Equal(["g", "a", "b"], clip.Tasks.Select(static x => x.Id));
         Assert.Equal(["g"], clip.Roots);
@@ -90,7 +90,7 @@ public sealed class EditTests
         gantt.DeleteResources(["r"]);
 
         List<string>? added = null;
-        gantt.Write(null, GanttChangeOrigin.User, editor => added = TaskClipboard.Paste(editor, clip, null, null));
+        gantt.Write(null, GanttChangeOrigin.User, editor => added = TaskClipboard.Paste(editor, clip, null, null, gantt.NewTaskId));
 
         Assert.Empty(gantt.Find(added![0])!.ResourceIds);
     }

@@ -74,12 +74,23 @@ public sealed partial class MusselGanttView
             true,
             () =>
             {
-                task = NewTask(start, finish, calendarDays);
+                GanttReason? refusal = null;
+                try
+                {
+                    task = NewTask(start, finish, calendarDays);
+                }
+                catch (GanttException ex) when (ex.Reason is not null)
+                {
+                    task = null;
+                    refusal = ex.Reason;
+                }
+
                 return Plan(
-                    ReadOnly || (task is null) ? Reason(GanttReasonKind.NotAllowed) : null,
+                    refusal ?? (ReadOnly || (task is null) ? Reason(GanttReasonKind.NotAllowed) : null),
                     editor => editor.AddTask(task!, null),
                     task?.Id,
-                    DateOnly.FromDayNumber(Math.Clamp(start, 0, DateOnly.MaxValue.DayNumber)));
+                    DateOnly.FromDayNumber(Math.Clamp(start, 0, DateOnly.MaxValue.DayNumber)),
+                    GanttOperation.AddTask);
             },
             async changes =>
             {
@@ -312,7 +323,7 @@ public sealed partial class MusselGanttView
                     editor.Shift(root, steps);
                 }
             }
-        }, date: date);
+        }, date: date, correction: GanttOperation.Move);
     }
 
     private CommitPlan PlanTask(GanttOperation operation, string id, int value, long startVersion)
@@ -337,9 +348,9 @@ public sealed partial class MusselGanttView
         var date = DateOnly.FromDayNumber(Math.Clamp(value, 0, DateOnly.MaxValue.DayNumber));
         return operation switch
         {
-            GanttOperation.Progress => Plan(value is < 0 or > 100 ? Reason(GanttReasonKind.OutOfRange) : null, editor => editor.SetProgress(id, value)),
-            GanttOperation.Start => Plan(date > task.Finish ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, date, task.Finish), date: date),
-            _ => Plan(date < task.Start ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, task.Start, date), date: date)
+            GanttOperation.Progress => Plan(value is < 0 or > 100 ? Reason(GanttReasonKind.OutOfRange) : null, editor => editor.SetProgress(id, value), correction: operation),
+            GanttOperation.Start => Plan(date > task.Finish ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, date, task.Finish), date: date, correction: operation),
+            _ => Plan(date < task.Start ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, task.Start, date), date: date, correction: operation)
         };
     }
 
@@ -384,7 +395,7 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return new GanttTask { Id = GanttIds.Create(), Name = string.Empty, Start = first, Finish = last, ParentId = LastShownTask(current)?.ParentId };
+        return new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = first, Finish = last, ParentId = LastShownTask(current)?.ParentId };
     }
 
     private GanttReason? CheckConnect(GanttDependency dependency, GanttDependencyKey? replacing, long startVersion)

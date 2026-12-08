@@ -594,6 +594,38 @@ internal sealed class SnapshotEditor
 
     public void Reschedule() => pushAll = true;
 
+    public void Correct(GanttSnapshot source, Func<GanttTask?, GanttTask, GanttTask> correct)
+    {
+        string[] ids = [.. Changes.Tasks.Added, .. Changes.Tasks.Updated.Keys];
+        foreach (var id in ids)
+        {
+            var task = tasks[id];
+            var corrected = correct(source.Find(id), task);
+            if (!String.Equals(corrected.Id, task.Id, StringComparison.Ordinal) || !String.Equals(corrected.ParentId, task.ParentId, StringComparison.Ordinal))
+            {
+                throw new GanttException($"The ID and the parent of the task '{id}' cannot be corrected.") { Reason = new GanttReason(GanttReasonKind.NotAllowed) };
+            }
+
+            if (IsGroup(id))
+            {
+                corrected = corrected with { Start = task.Start, Finish = task.Finish, Progress = task.Progress };
+            }
+            else if (corrected.Finish < corrected.Start)
+            {
+                throw new GanttException(FinishBeforeStart(id).Message) { Reason = new GanttReason(GanttReasonKind.FinishBeforeStart) };
+            }
+
+            try
+            {
+                ReplaceTask(corrected);
+            }
+            catch (GanttException ex)
+            {
+                throw new GanttException(ex.Message, ex) { Reason = new GanttReason(GanttReasonKind.NotAllowed) };
+            }
+        }
+    }
+
     public void Complete()
     {
         if (!pushAll && (pushFrom.Count == 0) && (regroup.Count == 0))

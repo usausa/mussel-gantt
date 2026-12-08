@@ -17,7 +17,7 @@ internal sealed class ScriptStamps
     public void Record(GanttChangedEventArgs change)
     {
         var version = change.After.Version;
-        if (change.IsReset)
+        if (change.IsReset || (change.RenamedTasks.Length > 0) || (change.RenamedResources.Length > 0))
         {
             tasks.Clear();
             dependencies.Clear();

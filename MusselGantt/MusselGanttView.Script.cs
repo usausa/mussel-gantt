@@ -218,7 +218,7 @@ public sealed partial class MusselGanttView
     {
         try
         {
-            var state = new ScriptState(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline, ValidationMode == GanttValidationMode.Revert, (int)FirstDayOfWeek);
+            var state = new ScriptState(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline, ValidationMode == GanttValidationMode.Revert, (int)FirstDayOfWeek, FillHandleEnabled && !ReadOnly, !ReadOnly && Gantt.CanChangeTasks, ShowTotalRow);
             if (state != sentState)
             {
                 sentState = state;

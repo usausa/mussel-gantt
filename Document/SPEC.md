@@ -36,13 +36,16 @@ The names of the public API, with the lists of parameters, types and theme varia
 | View (`MusselGanttView`) | The component that shows and edits the table and the timeline. It can be read-only |
 | Filter | A function of the app that tells which tasks the view shows. It changes nothing in the model |
 | Commit | Writing the result of an operation to the model, with events before and after |
+| Corrector | A function of the app that corrects a task an operation changed, before pushes are computed |
+| Fill handle | The small square at the bottom right of the selected cells. Dragging it up or down fills the cells it passes |
+| Binding | Connecting the model to lists of the app's own objects. Changes are written to the objects, and changes of the objects are taken in |
 | Snapshot | The state of the model at one time. The model never changes in place: each change makes a new snapshot, and undo goes back to an earlier one |
 
 | Interaction state | Meaning | Entered by |
 |---|---|---|
 | Idle | No operation | Loading, commit, undo, Esc |
 | Pressed | Pressed, but not moved past the threshold. Neither the model nor the display changes | Pressing a bar, a handle, a line, the background or the number of a selected row |
-| Dragging | The browser moves a preview: a move, a change of the start, the finish or the progress, a new dependency, a reconnection, or moving rows | Moving past the threshold |
+| Dragging | The browser moves a preview: a move, a change of the start, the finish or the progress, a new dependency, a reconnection, moving rows, or the fill handle | Moving past the threshold (the fill handle at once) |
 | Awaiting commit | The commit is sent and the view waits for C#. Only with `Wait`; with `Optimistic` the view returns to idle at once | Release |
 | Cell editing | A cell of the table is edited in place | Double-click, F2, typing a character |
 | Creating a dependency | In the two-click way of creating, the source end is chosen and the view waits for the target end | A click on a round handle at an end |
@@ -53,7 +56,7 @@ Esc or a lost pointer capture during a drag returns to idle without changing the
 
 | Package | Contents | References |
 |---|---|---|
-| `MusselGantt.Core` | The Gantt model, scheduling (pushes, parent roll-ups, working days, cycle detection), the duration and predecessor formats, undo, JSON reading and writing, languages. No UI | .NET standard libraries only (dates and numbers are read by the same rules as MusselSheet, kept in the core) |
+| `MusselGantt.Core` | The Gantt model, scheduling (pushes, parent roll-ups, working days, cycle detection), the duration and predecessor formats, undo, binding to app objects, JSON reading and writing, languages. No UI | .NET standard libraries only (dates and numbers are read by the same rules as MusselSheet, kept in the core) |
 | `MusselGantt` | The view component, the command registry, JS and CSS | `MusselGantt.Core` (the same version), `Microsoft.AspNetCore.Components.Web` |
 
 With `MusselGantt.Core` alone, a server, a worker or a command-line tool can create, compute and save schedules. Both packages use the namespace `MusselGantt`.
@@ -150,7 +153,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendar, the st
 ### Snapshots and changes
 
 - `Gantt.Snapshot` is the current snapshot (`GanttSnapshot`). It is immutable and can be read from any thread. Each change makes a new snapshot that shares the unchanged elements with the previous one. Its number (`Version`) grows by 1 with each change
-- Only the methods of `Gantt` change a Gantt: add, delete and replace tasks, dependencies and resources, change dates and progress, change parents and the order, and change the calendar and the status date. `Replace` takes an element made with `with`
+- Only the methods of `Gantt` change a Gantt: add, delete and replace tasks, dependencies and resources, change dates and progress, change parents and the order, rename IDs, and change the calendar and the status date. `Replace` takes an element made with `with`. A binding writes through the same methods (Binding to app objects)
 - Writing to a `Gantt` is not thread-safe. A Gantt passed to a view is written from the synchronization context of the view (`InvokeAsync`)
 - One call is one change. Dependent changes (pushed successors, the descendants and dependencies of deleted tasks, the assignments of deleted resources) are in the same change. The changes inside `BeginUpdate` become one change when the outermost scope ends
 - Writing checks the following, and throws without changing the snapshot when one fails
@@ -356,7 +359,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - An empty row shows below the last row. Typing in it adds a new task at the end of the parent of the last shown row
 - A new task is automatic, with a duration of 1. Its start is the start of the task in the row above, otherwise in the row below, otherwise today
 - Delete deletes the tasks of the selected rows with their descendants (Model). No confirmation dialog opens, and undo brings them back
-- A read-only view shows no empty row and takes no adding or deleting
+- A read-only view shows no empty row and takes no adding or deleting. Neither does a view of a Gantt bound to a read-only list of tasks (Binding to app objects)
 
 ### Dragging rows
 
@@ -465,8 +468,28 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 - In one row, the start, finish and duration are applied in that order (the duration wins last)
 - Cells that cannot be read are skipped, and a message gives the count
 - Ctrl+D copies the edit text of the first row to the other rows (as in MusselSheet). Ctrl+Enter fills the selected cells with the typed text
-- There is no Ctrl+R and no fill handle (the fill handle is planned for the next version)
+- There is no Ctrl+R
 - A paste, Ctrl+D and Ctrl+Enter are each one change, pushes included
+
+### Fill handle
+
+- While cells are selected and nothing is being edited, a small square shows at the bottom right of the selection (as in MusselSheet). Dragging it up or down shows the frame of the cells to fill, and the release fills them. It moves only up and down, so a fill never crosses columns of different kinds. Dropping inside the selection does nothing, Esc cancels, and the table scrolls near its top and bottom edges (40 px). Added in 1.4.0
+- Ctrl or Alt at the release swaps copying and the series, in the columns that have a series. With touch the handle has a larger target and can be dragged at once, and there is no swap
+- Only the rows shown are filled. Cells that cannot be typed into (the dates and progress of groups, for example) are skipped, and values that cannot be read are skipped and counted, as with a paste. In a row, the start, the finish and the duration are applied in that order
+- Dragging below the last row adds tasks. While dragging, the extra rows show as empty rows in the frame, and the release adds that many tasks at the end, under the parent of the last row, and fills them (`Step 3` → `Step 4` …). At most 1,000 rows are added at once. A read-only view and a Gantt bound to a read-only list of tasks stop at the last row
+- Columns without a value from the fill get the values of a new task (Adding and deleting rows)
+
+| Column | One cell | Several cells | Ctrl or Alt |
+|---|---|---|---|
+| Name, notes | The last number in the text goes up by 1, keeping its digits (`Step 1` → `Step 2`, `Step 01` → `Step 02`). Text without a number repeats | With the same text around the numbers, their step (or the least-squares line). Otherwise the cells repeat, and each number goes up by 1 per round | Copy |
+| Duration, progress | Copy | Their step (or the least-squares line), rounded to whole numbers. Values out of range (a duration of 0 to 9,999, progress of 0 to 100) are skipped | +1 for one cell, copy for several |
+| Start, finish, deadline | +1 working day | Their step in working days (or the least-squares line). By months when the cells are on the same day of the month and the months step evenly | Copy |
+| Predecessors | By rows: a predecessor one row up points one row up from each row, keeping its type and lag, in the numbers of the number column. Several rows repeat their pattern. Rows outside the table, the row itself and its ancestors are skipped, and a row without predecessors clears them | Same | Copy |
+| Resources, mode | Repeat | Repeat | — |
+
+- `Filling` comes first, with the source tasks, the target tasks, the number of added rows, the columns and whether Ctrl or Alt was held. It can give the values instead (the names of weekdays, for example) or cancel. Then the fill runs as a cell commit: reading, the corrector, pushes and roll-ups, `CellCommitting` with the operation `Fill`, writing, and `CellCommitted` (Commit and validation)
+- The filled values and the added rows show with the rendering of C#, as with a paste. A fill is one undo step
+- `FillHandleEnabled` turns the handle off. There is no double-click on the handle: the rule of MusselSheet that stops at the rows with values does not work when every row has values
 
 ### Commit and rejection
 
@@ -694,7 +717,7 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - A click or a tap on a bar selects its task (Selection, commands and keys)
 - A double-click on a bar runs the "Task information" command (Table input)
 
-Changing parents by dragging across rows, asking the app during a drag whether it is allowed, a hook that receives values and corrects them, movable ranges per task, and drops from outside are added later, when needed.
+Changing parents by dragging across rows, asking the app during a drag whether it is allowed, movable ranges per task, and drops from outside are added later, when needed. The app corrects the dates of a commit with the corrector (Commit and validation).
 
 ## 🔗 Dependency lines
 
@@ -945,21 +968,23 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 |---|---|---|
 | 1 | For an operation that sends a version, nothing has changed what it writes (the dates and progress of tasks, dependencies, cell values, and for dragging rows the tasks, their parents and order) since that version. Earlier commits of the same view do not count, but commands and undo of the same view do | Outdated |
 | 2 | The text is read, and the rules of the model and the per-task permissions (Dragging bars) are checked | Unreadable, against the rules, turned off |
-| 3 | Pushes and group roll-ups are computed (Scheduling) | A date out of range |
-| 4 | The before event (`…ing`). It gets what will be written (the values before and after, pushed successors and roll-ups included). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
-| 5 | The model is written. Dependent changes are in the same change | — |
-| 6 | The after event (`…ed`) and `Gantt.Changed` | — |
+| 3 | The corrector of the app corrects the tasks the operation changed, and the corrected tasks pass the rules again (Correcting tasks) | A finish before the start, not allowed |
+| 4 | Pushes and group roll-ups are computed (Scheduling) | A date out of range |
+| 5 | The before event (`…ing`). It gets what will be written (the values before and after, pushed successors and roll-ups included). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
+| 6 | The model is written. Dependent changes are in the same change | — |
+| 7 | The after event (`…ed`) and `Gantt.Changed` | — |
 
 - When a commit is rejected, the commits sent before JS received that answer are rejected too, without a reason (as in MusselDiagram)
-- When the Gantt changes while step 4 is awaited, steps 1 to 3 run again before writing
-- Checks that wait (asking a server, for example) belong in step 4
+- When the Gantt changes while step 5 is awaited, steps 1 to 4 run again before writing
+- Checks that wait (asking a server, for example) belong in step 5
+- A fill raises `Filling` before step 1 (Table input)
 
 ### Events
 
 | Operation | Before | After |
 |---|---|---|
 | Dragging bars and keys (move, start, finish, progress) | `TaskChanging` | `TaskChanged` |
-| Cell commits (pastes, the ranges of Ctrl+D and Ctrl+Enter, and input into the empty row included) | `CellCommitting` | `CellCommitted` |
+| Cell commits (pastes, the ranges of Ctrl+D and Ctrl+Enter, fills, and input into the empty row included) | `CellCommitting` | `CellCommitted` |
 | Adding a task by dragging on the empty row | `TaskAdding` | `TaskAdded` |
 | Creating a dependency (by dragging or by two clicks) | `Connecting` | `Connected` |
 | Reconnecting | `Reconnecting` | `Reconnected` |
@@ -969,9 +994,20 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 | Dragging rows | `TaskReordering` | `TaskReordered` |
 
 - The before events carry what will be written, and the after events what was written and the snapshot. Tasks and dependencies deleted along with it are included
+- The cell events carry the operation: `Fill` for fills, otherwise `Cell`
 - The insert, indent, outdent, move up and down, link, unlink, automatic and manual, and reschedule commands raise no before or after events, but still pass the rules. To stop them, disable the command (Selection, commands and keys)
 - Undo and redo pass neither the rules nor the before and after events (Undo)
 - An exception from a handler reaches `ErrorBoundary`, as with an ordinary Blazor event, and JS gets a failure
+
+### Correcting tasks
+
+- `TaskCorrector` of the view is a synchronous function. It gets the operation, the task before (`null` for a new task), the task after the operation and the snapshot, and returns the task to use, made with `with`. It is the `Corrector` of MusselSheet, returning a task instead of a value. Added in 1.4.0
+- It is called for each task the operation changes directly: dragging bars (move, start, finish, progress), the keys and commands that move tasks or change their finish, cell commits (pastes, Ctrl+D, Ctrl+Enter and input into the empty row included), fills, and new tasks (drawn on the empty row, the insert command and pasted tasks). The operation tells them apart (`Command` for the insert command, `Fill` for fills). The order of the calls is not fixed
+- It is not called for pushed successors and group roll-ups, moving rows, indenting, outdenting, moving up and down, automatic and manual, linking and unlinking, the dependency dialog, deleting (clearing cells with Delete included, as in MusselSheet), undo and redo, writes of the app and what a binding takes in, loading, and rescheduling
+- Pushes and roll-ups are computed from the corrected tasks, so the before event, what is written and the undo step all have the corrected values, and `Gantt.Changed` comes once. Since the start and the finish come back together, a corrector can move a task and keep its duration. It gets the operation and the task before, so it can correct in the direction the task moved (so that Alt+→ is not stuck)
+- A changed ID or parent refuses the operation. The corrected task passes the rules again: a finish before the start is refused as such, and other breaks (the dates of a milestone, progress out of range, a color, resources) as not allowed. The corrector is called for groups too, to correct their names and notes, but their corrected dates and progress are not used, since they come from the children
+- When the Gantt changes while the before event is awaited, the operation is computed again (Commit flow), so the corrector can be called more than once for the same task in one operation
+- The provisional display stays until the rendering of C# arrives, and a corrected task then moves to the corrected place once. Nothing is asked during a drag
 
 ### Waiting
 
@@ -1032,6 +1068,7 @@ The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes t
 - A `Skip` change is not undone. It is applied to the snapshots of every step in the history too, and steps that no longer change anything are removed (as in MusselDiagram)
 - An added task is added to the snapshots that have its parent. A deleted task is removed from every snapshot, with its descendants and the dependencies attached to them. A changed task or dependency is changed, in what changed only, in the snapshots that have it
 - When a dependency no longer fits in a snapshot the change was applied to, pushing does not run again in that snapshot. When undo or redo brings that snapshot back, it shows as a violation
+- Renaming the ID of a task or a resource (`RenameTask`, `RenameResource`) is not recorded. The ID is renamed in the snapshots of every step too, so undo and redo go on with the new ID. `Gantt.Changed` reports the pairs of old and new IDs (`RenamedTasks`, `RenamedResources`)
 
 ### Undo and redo
 
@@ -1043,6 +1080,45 @@ The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes t
 - During input and edit in a cell, Ctrl+Z and Ctrl+Y undo and redo inside the editor (as in MusselSheet)
 
 Names for steps and saving the history are added later, when needed. To go back to what was saved (discarding changes), the app loads the saved JSON.
+
+## 🔌 Binding to app objects
+
+An app that keeps its schedule in its own classes (for a database, for example) can bind the model to them, instead of converting back and forth (as `Sheet.Bind` of MusselSheet). The model stays the source of truth: views edit the model, and the binding writes the changes to the objects. Added in 1.4.0.
+
+### Binding
+
+- `Gantt.Bind(source)` binds an object of the app. `Tasks`, `Dependencies`, `Resources` and `Assignments` bind its lists (each one is optional), with an expression for each property of the items (`x => x.Title`). The expressions are properties only
+- Tasks bind the ID, name, kind, start, finish, deadline, progress, mode, parent, order, notes and color. Dependencies bind the predecessor, successor, type, lag and lag unit. Resources bind the ID, name and color. Assignments are a list of pairs of a task and a resource, and the order of the resources of a task is the order of the list
+- IDs are strings, `int`, `long` or `Guid`, and the ID of a task is the text of the value. The parent is the nullable type of the same kind (`null` is the top level). Dates are `DateOnly` or `DateTime`. For other types, the app adds a property that converts them
+- The calendar and the status date are not bound. The app sets them with `SetCalendar` and `SetStatusDate`
+- Binding a list reads all of it: the contents are replaced, the history is cleared, and the Gantt counts as saved (`Gantt.Changed` with `Load`). Group roll-ups and pushes computed on reading are written back to the items
+- A Gantt has one binding at a time, and cannot be bound inside `BeginUpdate`. `Dispose` ends the binding. While bound, loading JSON throws, since the text IDs of JSON cannot go into integer IDs
+- It works with Native AOT: the type parameters carry `DynamicallyAccessedMembers`, and the properties are read and written through delegates
+
+### Hierarchy and order
+
+- Tasks are a flat list with the ID of the parent. With the order property bound, siblings are sorted by it, from 0 within each parent (as `parentIndex` of Bryntum). Moving a task rewrites only the numbers of the siblings of its old and new parent, and does not move the items in the list. Numbers that overlap or skip are read in their order (equal numbers in the order of the list) and kept until that parent changes next
+- Without the order property, siblings are in the order of the list, and moving rows, indenting, outdenting and new tasks move the items in the list too. A move inside the list (`ObservableCollection.Move`) is then taken in as a move among siblings. Moves inside the list of resources are not taken in
+
+### New items and IDs
+
+- New items are made by `Create` of the list, or by the constructor without parameters. A new ID is 16 hexadecimal digits for strings and a new `Guid` for `Guid`. For integers the app sets the ID in `Create` (a temporary negative number, for example). An item without an ID or with an ID in use is refused as not allowed
+- When the app changes the ID of an item (after saving, for example), the task or resource is renamed, and the parents of its children, the ends of dependencies, the assignments and the IDs in the undo history follow. `RenameTask` and `RenameResource` do the same without a binding
+- Deleting removes the items from the lists, with the descendants, dependencies and assignments that go along. Undo puts the same items back at the same places
+- A read-only list (`ReadOnlyCollection`, for example) cannot add or remove items. The view shows no empty row and disables the commands that add or delete tasks, and the methods that would add or delete throw. Changes of the list under a `ReadOnlyObservableCollection` are still taken in
+
+### Writing back
+
+- Each change of the model is written to the bound properties right away, before `Gantt.Changed`: operations of the user, methods, and undo and redo, with pushed successors, group roll-ups, and the descendants, dependencies and assignments deleted along with it. Notifications caused by its own writes are ignored
+- Dependencies, resources and assignments change in the view too (drawing lines, the predecessor and resource cells, a new resource from an unknown name), so they are written back too
+
+### Taking in changes of the app
+
+- Changes of the objects come in through `INotifyPropertyChanged` and `INotifyCollectionChanged`, and through `Refresh()` for plain objects. They count as writes of the app: pushes are computed and written back to the other items, and they are not recorded in the undo history (`Skip`, like updates from a server)
+- Values that depend on each other, such as the start and the finish, are changed inside `BeginUpdate`, and are taken in together when the outermost scope ends. Values that break the rules throw, as with the methods
+- Replacing or resetting a list reads everything again and clears the history
+- Removing the item of a parent removes the child tasks and their items too, and the assignments of the tasks removed in the same intake. Values the app changes inside `Changed` are taken in right after. ID changes are applied before the other changes
+- To go back to what was saved, the app reads its data again and calls `Refresh()`
 
 ## 💾 Saving and export
 

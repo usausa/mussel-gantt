@@ -123,6 +123,7 @@
 .mussel-gantt-grid {
     position: relative;
     display: grid;
+    padding-bottom: var(--mussel-gantt-fill-space, 0);
 }
 
 .mussel-gantt-corner {
@@ -1066,6 +1067,40 @@ rect.mussel-gantt-baseline-bar {
     background-color: var(--mussel-gantt-violation);
 }
 
+.mussel-gantt-fill-handle {
+    position: fixed;
+    z-index: 7;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    background-color: var(--mussel-gantt-selection);
+    border: 1px solid var(--mussel-gantt-background);
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.mussel-gantt-fill-handle.mussel-gantt-fill-touch::before {
+    position: absolute;
+    inset: -12px;
+    content: "";
+}
+
+.mussel-gantt-fill-range {
+    position: fixed;
+    z-index: 6;
+    box-sizing: border-box;
+    border: 1px dashed var(--mussel-gantt-muted-text);
+    pointer-events: none;
+}
+
+.mussel-gantt-fill-rows {
+    position: absolute;
+    right: 0;
+    left: 0;
+    background-color: var(--mussel-gantt-background);
+    background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--mussel-gantt-line) calc(100% - 1px));
+}
+
 .mussel-gantt-float {
     position: absolute;
     top: 0;
@@ -1638,7 +1673,8 @@ rect.mussel-gantt-baseline-bar {
 
     .mussel-gantt-toggle::before,
     .mussel-gantt-drop::before,
-    .mussel-gantt-reorder-line {
+    .mussel-gantt-reorder-line,
+    .mussel-gantt-fill-handle {
         forced-color-adjust: none;
     }
 

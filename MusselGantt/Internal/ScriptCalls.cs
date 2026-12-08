@@ -100,7 +100,7 @@ internal sealed record ScriptOptions
     public required double DefaultDayWidth { get; init; }
 }
 
-internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies, bool Revert, int WeekStart);
+internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies, bool Revert, int WeekStart, bool Fill, bool Adds, bool Total);
 
 internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? Id = null, string? Notice = null);
 

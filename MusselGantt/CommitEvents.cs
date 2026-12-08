@@ -337,11 +337,14 @@ public sealed record GanttCellInput(string TaskId, string ColumnId, string Text)
 
 public sealed class GanttCellCommittingEventArgs : EventArgs
 {
-    internal GanttCellCommittingEventArgs(IReadOnlyList<GanttCellInput> cells, GanttChangedEventArgs changes)
+    internal GanttCellCommittingEventArgs(GanttOperation operation, IReadOnlyList<GanttCellInput> cells, GanttChangedEventArgs changes)
     {
+        Operation = operation;
         Cells = cells;
         Changes = changes;
     }
+
+    public GanttOperation Operation { get; }
 
     public IReadOnlyList<GanttCellInput> Cells { get; }
 
@@ -354,13 +357,44 @@ public sealed class GanttCellCommittingEventArgs : EventArgs
 
 public sealed class GanttCellCommittedEventArgs : EventArgs
 {
-    internal GanttCellCommittedEventArgs(IReadOnlyList<GanttCellInput> cells, GanttChangedEventArgs changes)
+    internal GanttCellCommittedEventArgs(GanttOperation operation, IReadOnlyList<GanttCellInput> cells, GanttChangedEventArgs changes)
     {
+        Operation = operation;
         Cells = cells;
         Changes = changes;
     }
 
+    public GanttOperation Operation { get; }
+
     public IReadOnlyList<GanttCellInput> Cells { get; }
 
     public GanttChangedEventArgs Changes { get; }
+}
+
+public sealed class GanttFillingEventArgs : EventArgs
+{
+    internal GanttFillingEventArgs(IReadOnlyList<string> sourceTaskIds, IReadOnlyList<string> targetTaskIds, int addedRowCount, IReadOnlyList<string> columnIds, bool toggled)
+    {
+        SourceTaskIds = sourceTaskIds;
+        TargetTaskIds = targetTaskIds;
+        AddedRowCount = addedRowCount;
+        ColumnIds = columnIds;
+        Toggled = toggled;
+    }
+
+    public IReadOnlyList<string> SourceTaskIds { get; }
+
+    public IReadOnlyList<string> TargetTaskIds { get; }
+
+    public int AddedRowCount { get; }
+
+    public IReadOnlyList<string> ColumnIds { get; }
+
+    public bool Toggled { get; }
+
+    public IReadOnlyList<IReadOnlyList<string?>>? Values { get; set; }
+
+    public bool Cancel { get; set; }
+
+    public string? Reason { get; set; }
 }

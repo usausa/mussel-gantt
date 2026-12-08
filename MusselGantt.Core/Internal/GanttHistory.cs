@@ -43,6 +43,50 @@ internal sealed class GanttHistory
         }
     }
 
+    public void Rename(Func<GanttSnapshot, GanttSnapshot?> snapshot, Func<ChangeSet, ChangeSet> changes)
+    {
+        var renamed = new Dictionary<GanttSnapshot, GanttSnapshot?>(ReferenceEqualityComparer.Instance);
+        var undoSteps = RenameSteps(undo);
+        var redoSteps = RenameSteps(redo);
+        if ((undoSteps is null) || (redoSteps is null))
+        {
+            Clear();
+            return;
+        }
+
+        undo.Clear();
+        undo.AddRange(undoSteps);
+        redo.Clear();
+        redo.AddRange(redoSteps);
+
+        List<HistoryStep>? RenameSteps(List<HistoryStep> steps)
+        {
+            var result = new List<HistoryStep>(steps.Count);
+            foreach (var step in steps)
+            {
+                if ((Map(step.Before) is not { } before) || (Map(step.After) is not { } after))
+                {
+                    return null;
+                }
+
+                result.Add(new HistoryStep(before, after, changes(step.Changes)));
+            }
+
+            return result;
+        }
+
+        GanttSnapshot? Map(GanttSnapshot source)
+        {
+            if (!renamed.TryGetValue(source, out var result))
+            {
+                result = snapshot(source);
+                renamed[source] = result;
+            }
+
+            return result;
+        }
+    }
+
     public HistoryStep Undo()
     {
         var step = undo[^1];

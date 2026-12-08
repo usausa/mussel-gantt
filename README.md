@@ -68,13 +68,13 @@ The `Example` project shows the main features on Server and WebAssembly: a basic
 
 | Category | Detail |
 |---|---|
-| **Model** | Tasks with deadlines, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, JSON with versions, and comparison with a kept snapshot as a baseline |
+| **Model** | Tasks with deadlines, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, JSON with versions, comparison with a kept snapshot as a baseline, and binding to lists of objects of the app, written back at once and following their notifications |
 | **Scheduling** | Pushing successors, group totals, automatic and manual tasks, violations, cycle checks, delays against the status date or today, the critical path with slack, variances from a baseline, and missed deadlines |
-| **Table input** | Typing as in MusselSheet, with dates, durations, predecessors, resources and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, and IME |
+| **Table input** | Typing as in MusselSheet, with dates, durations, predecessors, resources and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, the fill handle continuing numbers, dates and predecessors down the rows, and IME |
 | **Rows** | Collapsing groups, filtering by a function of the app with the ancestors kept, and dragging the numbers of selected rows to reorder them |
 | **Timeline** | Dragging bars to move them, also several selected ones together, to change the start, the finish and the progress, drawing new tasks, drawing and reconnecting dependencies, and indicators at the edges for bars out of view |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, and a context menu |
-| **Commit** | Optimistic or waiting commits, rules, events before and after each change that the app can cancel, and reasons for refusals |
+| **Commit** | Optimistic or waiting commits, rules, a function of the app that corrects tasks before they push others, events before and after each change that the app can cancel, and reasons for refusals |
 | **Export** | SVG, PNG and JPEG, with the table and every shown row |
 | **Accessibility** | Keyboard operation through the table, a tree grid for screen readers, announced results and forced colors (high contrast) |
 | **Touch** | Pan, pinch zoom and long press to drag |

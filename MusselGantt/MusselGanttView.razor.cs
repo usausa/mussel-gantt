@@ -620,7 +620,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             missedFormat = options.Text(uiCulture, static x => x.MissedDeadlineFormat);
         }
 
-        var empty = !ReadOnly;
+        var empty = !ReadOnly && Gantt.CanChangeTasks;
         if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, collapsed) || !ReferenceEquals(built.Filtered, filtered) || (built.Total != ShowTotalRow) || (built.Empty != empty))
         {
             layoutKey = (current, collapsed, filtered, ShowTotalRow, empty);
@@ -873,6 +873,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             if ((e.Origin == GanttChangeOrigin.Load) && ReferenceEquals(sender, subscribed))
             {
                 ApplyFilter(e.After);
+            }
+
+            if ((e.RenamedTasks.Length > 0) && ReferenceEquals(sender, subscribed))
+            {
+                await RenameAsync(e.RenamedTasks).ConfigureAwait(true);
             }
 
             StateHasChanged();

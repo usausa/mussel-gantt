@@ -87,6 +87,10 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         ScriptJson.ToElement(await Run(() => view.FillCellsAsync(fromRow, toRow, fromColumn, toColumn, text, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
+    public async Task<JsonElement> FillAsync(int fromRow, int toRow, string fromColumn, string toColumn, int targetRow, bool toggled, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.FillAsync(fromRow, toRow, fromColumn, toColumn, targetRow, toggled, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
     public async Task<JsonElement> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rejectionsSeen, JsonElement? selection) =>
         ScriptJson.ToElement(await Run(() => view.ClearCellsAsync(fromRow, toRow, fromColumn, toColumn, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 

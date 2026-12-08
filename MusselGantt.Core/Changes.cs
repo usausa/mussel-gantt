@@ -11,6 +11,8 @@ public sealed record GanttWriteOptions
     public GanttHistoryMode History { get; init; }
 }
 
+public readonly record struct GanttIdChange(string OldId, string NewId);
+
 public sealed class GanttChangedEventArgs : EventArgs
 {
     private readonly ImmutableDictionary<string, GanttChangeParts> taskParts;
@@ -73,6 +75,10 @@ public sealed class GanttChangedEventArgs : EventArgs
 
     public bool IsReset { get; init; }
 
+    public ImmutableArray<GanttIdChange> RenamedTasks { get; init; } = [];
+
+    public ImmutableArray<GanttIdChange> RenamedResources { get; init; } = [];
+
     public GanttChangeParts GetTaskChanges(string id) => taskParts.GetValueOrDefault(id);
 
     public GanttChangeParts GetDependencyChanges(GanttDependencyKey key) => dependencyParts.GetValueOrDefault(key);
@@ -95,4 +101,6 @@ public sealed class GanttException : Exception
         : base(message, innerException)
     {
     }
+
+    internal GanttReason? Reason { get; init; }
 }

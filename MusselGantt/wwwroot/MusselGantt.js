@@ -7,6 +7,7 @@ const TouchSlop = 8;
 const LongPress = 400;
 const EdgeZone = 40;
 const EdgeStep = 16;
+const MaxFillRows = 1000;
 const ReasonDuration = 3000;
 const NoBreakSpace = String.fromCharCode(0xA0);
 const ExportProperties = [
@@ -642,6 +643,18 @@ export function reorderBoundary(offset, rowHeight, first, last) {
     return Math.max(first, Math.min(last, Math.round(offset / rowHeight)));
 }
 
+export function fillTarget(source, row, first, limit) {
+    if ((row > source.bottom) && (limit > source.bottom)) {
+        return { top: source.bottom + 1, bottom: Math.min(row, limit), down: true };
+    }
+
+    if ((row < source.top) && (first < source.top)) {
+        return { top: Math.max(row, first), bottom: source.top - 1, down: false };
+    }
+
+    return null;
+}
+
 export function reorderLevel(level, expanded) {
     return Math.max(0, level - 1) + (expanded ? 1 : 0);
 }
@@ -1162,6 +1175,7 @@ class GanttView {
         }
 
         this.drawOverlay();
+        this.placeFill();
     }
 
     setCalendar(info) {
@@ -1258,6 +1272,9 @@ class GanttView {
                 this.placeSink();
                 this.placeReorders();
                 this.placeIndicators();
+                if (this.drag?.kind === 'fill') {
+                    this.placeFillFrame(this.drag);
+                }
             });
         }
 
@@ -1367,6 +1384,9 @@ class GanttView {
         this.drawOverlay();
         this.placeSink();
         this.request();
+        if (this.drag?.kind === 'fill') {
+            this.placeFillFrame(this.drag);
+        }
     }
 
     layout() {
@@ -1693,7 +1713,7 @@ class GanttView {
             return { kind: 'link', ...link };
         }
 
-        if ((row === d.rows - 1) && !this.state.readOnly && !bar) {
+        if ((row === d.rows - 1) && this.state.adds && !bar) {
             return { kind: 'empty', row };
         }
 
@@ -2788,6 +2808,10 @@ class GanttView {
                 this.moveReorder(drag, e);
                 this.edge(e, true, false);
                 break;
+            case 'fill':
+                this.moveFill(drag, e);
+                this.edge(e, true, false);
+                break;
             default:
                 break;
         }
@@ -2851,6 +2875,8 @@ class GanttView {
             this.endNewTask(drag, e);
         } else if (drag.kind === 'row') {
             this.endReorder(drag, e);
+        } else if (drag.kind === 'fill') {
+            this.endFill(drag, e);
         } else {
             this.endConnect(drag, e);
         }
@@ -2861,6 +2887,11 @@ class GanttView {
         this.drag = null;
         this.root.classList.remove('mussel-gantt-dragging-root', 'mussel-gantt-reordering', 'mussel-gantt-refusing');
         drag?.tag?.remove();
+        drag?.frame?.remove();
+        if ((drag?.kind === 'fill') && !drag.keep) {
+            this.clearFillSpace();
+        }
+
         this.layers?.targets?.replaceChildren();
         this.layers?.temp?.replaceChildren();
         this.drawOverlay();
@@ -3229,6 +3260,156 @@ class GanttView {
         line.style.width = `${Math.max(0, Math.round(right - left))}px`;
     }
 
+    fillable() {
+        const s = this.selection;
+        return this.state.fill && this.editable() && (this.editState === 'ready') && Boolean(s.active) && !s.rows && !this.linking;
+    }
+
+    placeFill() {
+        const b = this.fillable() ? this.rangeBounds() : null;
+        const cell = b ? this.cellAt(b.bottom, b.columns[b.right]) : null;
+        const table = this.part('table');
+        const rect = cell?.getBoundingClientRect();
+        const view = this.scroller.getBoundingClientRect();
+        const top = this.part('corner')?.getBoundingClientRect().bottom ?? view.top;
+        const area = table?.getBoundingClientRect();
+        const shown = rect && area && (rect.bottom > top) && (rect.bottom <= view.top + this.scroller.clientHeight) && (rect.right > area.left) && (rect.right <= Math.min(area.right, view.left + this.scroller.clientWidth) + 1);
+        if (!shown) {
+            if (this.fillHandle) {
+                this.fillHandle.hidden = true;
+            }
+
+            return;
+        }
+
+        if (!this.fillHandle) {
+            const handle = html('div', 'mussel-gantt-fill-handle');
+            handle.setAttribute('aria-hidden', 'true');
+            handle.addEventListener('pointerdown', e => this.beginFill(e));
+            this.float().append(handle);
+            this.fillHandle = handle;
+        }
+
+        this.fillHandle.hidden = false;
+        this.fillHandle.classList.toggle('mussel-gantt-fill-touch', this.pointerType === 'touch');
+        this.fillHandle.style.left = `${Math.round(rect.right - 4)}px`;
+        this.fillHandle.style.top = `${Math.round(rect.bottom - 4)}px`;
+    }
+
+    beginFill(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const source = this.rangeBounds();
+        if (!source || !this.fillable() || this.drag || ((e.pointerType === 'mouse') && (e.button !== 0))) {
+            return;
+        }
+
+        this.pointerType = e.pointerType || 'mouse';
+        this.focus();
+        this.hideReason();
+        const touch = this.pointerType !== 'mouse';
+        this.startPress(e, touch, { kind: 'fill' }, true);
+        clearTimeout(this.press.timer);
+        this.press.armed = true;
+        this.press.moved = true;
+        this.drag = { kind: 'fill', press: this.press, source, touch, target: null, frame: null, keep: false };
+        this.root.classList.add('mussel-gantt-dragging-root');
+    }
+
+    moveFill(drag, e) {
+        const table = this.part('table');
+        if (!table) {
+            return;
+        }
+
+        const d = this.data();
+        const row = Math.floor((e.clientY - table.getBoundingClientRect().top) / d.rowHeight);
+        const last = this.lastTaskRow();
+        drag.target = fillTarget(drag.source, row, this.state.total ? 1 : 0, this.state.adds ? last + MaxFillRows : last);
+        this.placeFillFrame(drag);
+    }
+
+    placeFillFrame(drag) {
+        const table = this.part('table');
+        const target = drag.target;
+        const d = this.data();
+        if (this.state.adds) {
+            const visible = Math.ceil(this.scroller.clientHeight / d.rowHeight);
+            const extra = Math.max(0, (target?.bottom ?? 0) + 1 - d.rows);
+            const room = Math.min(extra + visible, this.lastTaskRow() + MaxFillRows + 1 - d.rows);
+            this.scroller.style.setProperty('--mussel-gantt-fill-space', `${Math.max(0, room) * d.rowHeight}px`);
+        }
+
+        if (!target || !table) {
+            drag.frame?.remove();
+            drag.frame = null;
+            return;
+        }
+
+        if (!drag.frame) {
+            drag.frame = html('div', 'mussel-gantt-fill-range');
+            drag.frame.append(html('div', 'mussel-gantt-fill-rows'));
+            this.float().append(drag.frame);
+        }
+
+        const columns = drag.source.columns;
+        const head = col => this.root.querySelector(`.mussel-gantt-corner .mussel-gantt-colhead[data-col="${CSS.escape(col)}"]`)?.getBoundingClientRect();
+        const first = head(columns[drag.source.left]);
+        const end = head(columns[drag.source.right]);
+        const area = table.getBoundingClientRect();
+        const view = this.scroller.getBoundingClientRect();
+        const left = first?.left ?? area.left;
+        const right = end?.right ?? area.right;
+        const top = area.top + (target.top * d.rowHeight);
+        const height = (target.bottom + 1 - target.top) * d.rowHeight;
+        const clipTop = Math.max(0, (this.part('corner')?.getBoundingClientRect().bottom ?? view.top) - top);
+        const clipBottom = Math.max(0, top + height - (view.top + this.scroller.clientHeight));
+        const clipLeft = Math.max(0, area.left - left);
+        const clipRight = Math.max(0, right - Math.min(area.right, view.left + this.scroller.clientWidth));
+        const style = drag.frame.style;
+        style.left = `${Math.round(left)}px`;
+        style.top = `${Math.round(top)}px`;
+        style.width = `${Math.round(right - left)}px`;
+        style.height = `${Math.round(height)}px`;
+        style.clipPath = `inset(${Math.round(clipTop)}px ${Math.round(clipRight)}px ${Math.round(clipBottom)}px ${Math.round(clipLeft)}px)`;
+        const rows = drag.frame.firstChild;
+        const from = Math.max(target.top, d.rows);
+        rows.hidden = target.bottom < from;
+        rows.style.top = `${(from - target.top) * d.rowHeight}px`;
+        rows.style.height = `${Math.max(0, target.bottom + 1 - from) * d.rowHeight}px`;
+        rows.style.backgroundSize = `100% ${d.rowHeight}px`;
+    }
+
+    endFill(drag, e) {
+        const target = drag.target;
+        drag.keep = Boolean(target);
+        this.finishDrag();
+        this.placeFill();
+        if (!target) {
+            return;
+        }
+
+        const s = drag.source;
+        const entry = this.entry([], [], { x: e.clientX, y: e.clientY });
+        entry.sticky = true;
+        entry.space = true;
+        entry.rendered = () => this.selectFilled(s, target);
+        this.commit(entry, () => this.dotnet.invokeMethodAsync('FillAsync', s.top, s.bottom, s.columns[s.left], s.columns[s.right], target.down ? target.bottom : target.top, !drag.touch && (e.ctrlKey || e.altKey), this.rejections, this.selectionPayload()));
+    }
+
+    selectFilled(source, target) {
+        const s = this.selection;
+        if (s.rows || !s.active) {
+            return;
+        }
+
+        this.setSelection({ ...s, tasks: new Set(s.tasks), excluded: new Set(s.excluded), links: new Set(s.links), from: Math.min(source.top, target.top), to: Math.max(source.bottom, target.bottom), anchor: s.anchor ?? s.active });
+    }
+
+    clearFillSpace() {
+        this.scroller.style.removeProperty('--mussel-gantt-fill-space');
+    }
+
     placeReorders() {
         if ((this.drag?.kind === 'row') && this.pointer) {
             this.moveReorder(this.drag, { clientX: this.pointer.x, clientY: this.pointer.y });
@@ -3411,6 +3592,10 @@ class GanttView {
     }
 
     cleanEntry(entry) {
+        if (entry.space && (this.drag?.kind !== 'fill')) {
+            this.clearFillSpace();
+        }
+
         for (const ghost of entry.ghosts) {
             ghost.remove();
         }
@@ -3428,6 +3613,7 @@ class GanttView {
                 kept.push(entry);
             } else {
                 this.cleanEntry(entry);
+                entry.rendered?.();
             }
         }
 
@@ -4195,9 +4381,11 @@ class GanttView {
             sink.style.left = '-10000px';
             sink.style.top = '0px';
             this.placeDrop(null);
+            this.placeFill();
             return;
         }
 
+        this.placeFill();
         const rect = cell.getBoundingClientRect();
         sink.style.left = `${Math.round(rect.left)}px`;
         sink.style.top = `${Math.round(rect.top)}px`;
@@ -4758,7 +4946,7 @@ class GanttView {
     }
 
     lastTaskRow() {
-        return Math.max(0, this.state.readOnly ? this.data().rows - 1 : this.data().rows - 2);
+        return Math.max(0, this.state.adds ? this.data().rows - 2 : this.data().rows - 1);
     }
 
     rangeBounds() {

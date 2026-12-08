@@ -59,9 +59,11 @@ internal static class TextFormats
         _ => "FS"
     };
 
-    public static string Predecessors(GanttSnapshot snapshot, string taskId, GanttNumbering numbering, GanttLanguage language)
+    public static string Predecessors(GanttSnapshot snapshot, string taskId, GanttNumbering numbering, GanttLanguage language) =>
+        Predecessors(snapshot, snapshot.PredecessorsOf(taskId), numbering, language);
+
+    public static string Predecessors(GanttSnapshot snapshot, IReadOnlyList<GanttDependency> list, GanttNumbering numbering, GanttLanguage language)
     {
-        var list = snapshot.PredecessorsOf(taskId);
         if (list.Count == 0)
         {
             return string.Empty;

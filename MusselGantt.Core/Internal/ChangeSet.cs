@@ -91,6 +91,24 @@ internal sealed class ElementChanges<TKey>
     }
 
     public ImmutableDictionary<TKey, GanttChangeParts> Parts() => Updated.ToImmutableDictionary(Comparer);
+
+    public void MergeMapped(ElementChanges<TKey> source, Func<TKey, TKey> map)
+    {
+        foreach (var key in source.Deleted)
+        {
+            MarkDeleted(map(key));
+        }
+
+        foreach (var key in source.Added)
+        {
+            MarkAdded(map(key));
+        }
+
+        foreach (var (key, parts) in source.Updated)
+        {
+            MarkUpdated(map(key), parts);
+        }
+    }
 }
 
 internal sealed class ChangeSet
@@ -126,6 +144,18 @@ internal sealed class ChangeSet
         var copy = new ChangeSet();
         copy.Merge(this);
         return copy;
+    }
+
+    public ChangeSet Renamed(Func<string, string> task, Func<string, string> resource)
+    {
+        var result = new ChangeSet();
+        result.Targets.UnionWith(Targets.Select(task));
+        result.Tasks.MergeMapped(Tasks, task);
+        result.Dependencies.MergeMapped(Dependencies, x => new GanttDependencyKey(task(x.PredecessorId), task(x.SuccessorId)));
+        result.Resources.MergeMapped(Resources, resource);
+        result.CalendarChanged = CalendarChanged;
+        result.StatusDateChanged = StatusDateChanged;
+        return result;
     }
 
     public void Merge(ChangeSet next)
