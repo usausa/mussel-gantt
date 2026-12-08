@@ -23,6 +23,10 @@ internal static class Geometry
 
     public const double DeadlineHalf = 4;
 
+    public const double ConstraintTick = 4;
+
+    public const double ConstraintInset = 3;
+
     public static double MarkHalf(double rowHeight, double barHeight) => rowHeight * barHeight / 2;
 
     public static bool MarkerShown(GanttMarker marker, DateOnly first, DateOnly last)

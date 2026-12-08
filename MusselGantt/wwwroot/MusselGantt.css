@@ -36,6 +36,7 @@
     --mussel-gantt-critical-path: #bc4c00;
     --mussel-gantt-baseline: #8c959f;
     --mussel-gantt-deadline: #1f883d;
+    --mussel-gantt-constraint: #57606a;
     --mussel-gantt-indicator: var(--mussel-gantt-muted-text);
     --mussel-gantt-indicator-size: 8px;
     --mussel-gantt-selection: #1a73e8;
@@ -88,6 +89,7 @@
     --mussel-gantt-critical-path: #db6d28;
     --mussel-gantt-baseline: #8e8c86;
     --mussel-gantt-deadline: #56d364;
+    --mussel-gantt-constraint: #c3c2b7;
     --mussel-gantt-link: #a8a69f;
     --mussel-gantt-selection: #6ea8fe;
     --mussel-gantt-float-background: #2b2b29;
@@ -648,6 +650,17 @@ rect.mussel-gantt-baseline-bar {
     fill: var(--mussel-gantt-violation);
 }
 
+.mussel-gantt-constraint {
+    fill: none;
+    stroke: var(--mussel-gantt-constraint);
+    stroke-width: 1.5;
+    pointer-events: none;
+}
+
+.mussel-gantt-constraint-bad {
+    stroke: var(--mussel-gantt-violation);
+}
+
 .mussel-gantt-label {
     pointer-events: none;
 }
@@ -958,6 +971,38 @@ rect.mussel-gantt-baseline-bar {
     stroke-dasharray: 4 2;
 }
 
+.mussel-gantt-tentative .mussel-gantt-rest,
+.mussel-gantt-tentative .mussel-gantt-diamond {
+    stroke: var(--mussel-gantt-selection);
+    stroke-width: 1.5;
+}
+
+.mussel-gantt-task.mussel-gantt-origin {
+    opacity: 0.3;
+    pointer-events: none;
+}
+
+.mussel-gantt-cell.mussel-gantt-tentative {
+    font-weight: 600;
+    text-decoration: underline 2px var(--mussel-gantt-selection);
+    text-underline-offset: 3px;
+}
+
+.mussel-gantt-indicator-tentative::before {
+    background-color: var(--mussel-gantt-selection);
+}
+
+.mussel-gantt-previewing .mussel-gantt-ghost,
+.mussel-gantt-previewing .mussel-gantt-pending-cell {
+    display: none;
+}
+
+.mussel-gantt-previewing .mussel-gantt-task.mussel-gantt-dragging,
+.mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-dragging,
+.mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-reconnecting {
+    opacity: 1;
+}
+
 .mussel-gantt-connector,
 .mussel-gantt-link-handle {
     fill: var(--mussel-gantt-background);
@@ -1113,7 +1158,8 @@ rect.mussel-gantt-baseline-bar {
 .mussel-gantt-tag,
 .mussel-gantt-reason,
 .mussel-gantt-menu,
-.mussel-gantt-dialog {
+.mussel-gantt-dialog,
+.mussel-gantt-preview {
     position: fixed;
     z-index: 1000;
     box-sizing: border-box;
@@ -1260,6 +1306,41 @@ rect.mussel-gantt-baseline-bar {
 
 .mussel-gantt-dialog-space {
     flex: 1;
+}
+
+.mussel-gantt-preview {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 6px 8px;
+}
+
+.mussel-gantt-preview-buttons {
+    display: flex;
+    gap: 6px;
+}
+
+.mussel-gantt-preview-buttons button {
+    box-sizing: border-box;
+    min-width: 64px;
+    min-height: 24px;
+    padding: 2px 6px;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background-color: var(--mussel-gantt-background);
+    border: 1px solid var(--mussel-gantt-line);
+    border-radius: 0;
+}
+
+.mussel-gantt-preview-buttons button:disabled {
+    color: var(--mussel-gantt-muted-text);
+    cursor: default;
+}
+
+.mussel-gantt-preview-buttons button:focus-visible {
+    outline: 2px solid var(--mussel-gantt-selection);
+    outline-offset: -1px;
 }
 
 .mussel-gantt-notice {
@@ -1559,6 +1640,7 @@ rect.mussel-gantt-baseline-bar {
         --mussel-gantt-critical-path: CanvasText;
         --mussel-gantt-baseline: GrayText;
         --mussel-gantt-deadline: CanvasText;
+        --mussel-gantt-constraint: CanvasText;
         --mussel-gantt-selection: Highlight;
         --mussel-gantt-saturday: GrayText;
         --mussel-gantt-sunday: GrayText;
@@ -1647,6 +1729,10 @@ rect.mussel-gantt-baseline-bar {
 
     .mussel-gantt-missed .mussel-gantt-deadline-mark {
         fill: CanvasText;
+    }
+
+    .mussel-gantt-constraint-bad {
+        stroke-width: 3;
     }
 
     .mussel-gantt-link-remove circle {

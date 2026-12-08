@@ -14,7 +14,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ReadOnly` | `bool` | `false` | Takes no editing operations and shows no empty row. Selection, copy, filtering, scrolling, zooming and export still work |
 | `CommitMode` | `GanttCommitMode` | `Optimistic` | `Optimistic` shows the result without waiting for C#; `Wait` shows it as pending until the answer |
 | `ValidationMode` | `GanttValidationMode` | `Stay` | A refused cell with `Wait`: `Stay` keeps the editor open with the reason, `Revert` goes back to the old value and moves. With `Optimistic` both go back to the old value |
-| `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates`, `Progress`, `Dependencies` and `Other` (name, resources, mode, notes and deadline), or `All` and `None`. `null` allows everything |
+| `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates`, `Progress`, `Dependencies`, `Other` (name, resources, mode, notes and deadline) and `Constraints` (the constraint type and date), or `All` and `None`. `null` allows everything |
 | `TaskCorrector` | `Func<GanttTaskCorrectionContext, GanttTask>?` | `null` | Corrects each task an operation changes directly, before pushes and roll-ups. It gets `Operation`, `Before` (`null` for a new task), `After` and `Snapshot`, and returns the task to use, made with `with`. A changed `Id` or `ParentId` refuses the operation, and the corrected dates and progress of groups are not used |
 | `FillHandleEnabled` | `bool` | `true` | The fill handle at the bottom right of the selected cells |
 | `Layout` | `GanttLayout` | `Both` | `Both`, `Table` or `Timeline` |
@@ -48,6 +48,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `MultipleCriticalPaths` | `bool` | `false` | Late dates count from the end of each chain instead of the project finish |
 | `Baseline` | `GanttSnapshot?` | `null` | A kept snapshot to compare with: thin bars of its dates over the bars, a line in tooltips, and the baseline and variance columns |
 | `ShowBaseline` | `bool` | `true` | Shows the baseline that is passed |
+| `ShowChangePreview` | `bool` | `false` | The change preview: a commit of the view that changes the dates of other tasks or adds violations is drawn in place, and waits for Confirm (Enter) or Cancel (Esc) before the before event |
 | `TooltipText` | `Func<GanttTask, string?>?` | `null` | Replaces the tooltip of a bar; `null` from the function keeps the built-in text |
 | `TaskClass` | `Func<GanttTask, string?>?` | `null` | CSS class names, separated by spaces, for the bar and the table row of a task. The view adds state classes too (Theme) |
 | `ColorMode` | `GanttColorMode` | `Group` | `Group`, `Task` or `Resource` |
@@ -70,6 +71,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ShowTaskPathChanged` | `bool` | The `TaskPath` command turned the task path on or off |
 | `ShowCriticalPathChanged` | `bool` | The `CriticalPath` command turned the critical path on or off |
 | `ShowBaselineChanged` | `bool` | The `Baseline` command showed or hid the baseline |
+| `ShowChangePreviewChanged` | `bool` | The `ChangePreview` command turned the change preview on or off |
 | `BaselineSaved` | `GanttSnapshot` | The `SaveBaseline` command handed over the current snapshot to keep as a baseline |
 | `ElementClicked`, `ElementDoubleClicked` | `GanttElementPointerEventArgs` | `Kind` (`GanttElementKind`: `Bar`, `Dependency`, `Row` or `Background`), `TaskId`, `Dependency`, `Date`, `ShiftKey`, `CtrlKey`, `AltKey` and `MetaKey` |
 | `MenuItemClicked` | `GanttMenuItemClickedEventArgs` | `Name` and `Selection`, for the items of `GanttMenuOptions.Items` |
@@ -83,9 +85,9 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `DependencyCommitting`, `DependencyCommitted` | `GanttDependencyCommittingEventArgs`, `GanttDependencyCommittedEventArgs` | `OldDependency` and `NewDependency`, for the dependency dialog |
 | `Deleting`, `Deleted` | `GanttDeletingEventArgs`, `GanttDeletedEventArgs` | `TaskIds` and `Dependencies`, including what goes along, for delete and cut |
 | `Pasting`, `Pasted` | `GanttPastingEventArgs`, `GanttPastedEventArgs` | `Tasks`, for pasting copied tasks |
-| `CommitRejected` | `GanttCommitRejectedEventArgs` | `Operation` and `Reason` (`GanttReason`) |
+| `CommitRejected` | `GanttCommitRejectedEventArgs` | `Operation` and `Reason` (`GanttReason`). Not raised when the change preview is canceled |
 
-The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules have passed. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
+The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules have passed, and after the change preview is confirmed when it shows. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
 `GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell`, `Command`, `Reorder` or `Fill`.
 
 ### Members
@@ -119,10 +121,11 @@ The arguments of the before events (`…ing`) have `Changes`, the change about t
 | `BaselineStart`, `BaselineFinish` | 120 | No |
 | `StartVariance`, `FinishVariance` | 80 | No |
 | `Deadline` | 120 | No |
+| `Constraint`, `ConstraintDate` | 150, 120 | No |
 
 ### Menus
 
-`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
+`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `ChangePreview`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
 
 ## ⌨️ Commands
 
@@ -150,7 +153,7 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `Indent`, `Outdent` | Alt+Shift+Right, Alt+Shift+Left | Indent and outdent. Disabled while the filter hides tasks |
 | `MoveUp`, `MoveDown` | Alt+Shift+Up, Alt+Shift+Down | Swaps with the sibling before or after. Disabled while the filter hides tasks |
 | `Link`, `Unlink` | Ctrl+F2, Ctrl+Shift+F2 | Links the selected tasks in order. `Unlink` removes every dependency of one selected task, or the dependencies between several |
-| `SetAuto`, `SetManual` | Ctrl+Shift+A, Ctrl+Shift+M | Scheduling mode |
+| `SetAuto`, `SetManual` | Ctrl+Shift+A, Ctrl+Shift+M | Scheduling mode. As soon as possible is chosen in the mode column |
 | `Expand`, `Collapse` | Alt+Shift+Plus, Alt+Shift+Minus | The selected groups |
 | `ExpandAll`, `CollapseAll`, `ExpandToLevel` | Alt+Shift+`*` on the numeric keypad, none, none | `ExpandToLevel` takes a level from 1 to 9 |
 | `TaskInformation` | Shift+F2 | Enabled only when the app sets its execution |
@@ -164,6 +167,7 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `CriticalPath` | none | Turns the critical path on and off. Checked while it is on, and in the task menu |
 | `Baseline` | none | Shows and hides the baseline. Enabled while a baseline is passed, checked while it is shown, and in the task menu while a baseline is passed |
 | `SaveBaseline` | none | Raises `BaselineSaved` with the current snapshot. Disabled in a read-only view |
+| `ChangePreview` | none | Turns the change preview on and off. Checked while it is on, in the task menu, and disabled in a read-only view |
 | `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 | Applies `TaskFilter` again, and removes it. Enabled while a filter is set, and not in the menu |
 | `EditDependency`, `HideColumn`, `ShowColumn` | none | Menu only. `EditDependency` opens the dependency dialog; the column commands take a column ID |
 
@@ -195,7 +199,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved` |
 
 Every writing method takes an optional `GanttWriteOptions`: `Tag` (any object, given back in `Changed`) and `History` (`GanttHistoryMode`: `Record`, `Skip` or `Merge`). `BeginUpdate` takes it too, and the outermost scope decides.  
-A write that breaks the model (a duplicate ID, a missing parent or end, a cycle, a milestone with children, a finish before the start, a dependency between a task and its ancestor or descendant, an FF or SF dependency to a group, a lag outside −9,999 to 9,999, a date outside `DateOnly`) throws `GanttException` and leaves the snapshot as it was.  
+A write that breaks the model (a duplicate ID, a missing parent or end, a cycle, a milestone with children, a finish before the start, a dependency between a task and its ancestor or descendant, an FF or SF dependency to a group, a lag outside −9,999 to 9,999, a date outside `DateOnly`, a new or changed constraint on a group) throws `GanttException` and leaves the snapshot as it was. So does a write that moves the fixed end of a task with `MustStartOn` or `MustFinishOn`, or the start of a task that starts as soon as possible with a dependency or a lower constraint to follow.  
 
 `GanttChangedEventArgs`:  
 
@@ -207,7 +211,7 @@ A write that breaks the model (a duplicate ID, a missing parent or end, a cycle,
 | `AddedTasks`, `DeletedTasks`, `UpdatedTasks` | Task IDs; empty with `IsReset` |
 | `AddedDependencies`, `DeletedDependencies`, `UpdatedDependencies` | `GanttDependencyKey` values |
 | `AddedResources`, `DeletedResources`, `UpdatedResources` | Resource IDs |
-| `GetTaskChanges(id)`, `GetDependencyChanges(key)`, `GetResourceChanges(id)` | `GanttChangeParts` flags of an updated item: `Name`, `Dates`, `Progress`, `Mode`, `Kind`, `Parent`, `Order`, `Notes`, `Color`, `Assignments`, `Data`, `Deadline`, `Type` and `Lag` |
+| `GetTaskChanges(id)`, `GetDependencyChanges(key)`, `GetResourceChanges(id)` | `GanttChangeParts` flags of an updated item: `Name`, `Dates`, `Progress`, `Mode`, `Kind`, `Parent`, `Order`, `Notes`, `Color`, `Assignments`, `Data`, `Deadline`, `Constraint`, `Type` and `Lag` |
 | `CalendarChanged`, `StatusDateChanged` | Whether they changed |
 | `RenamedTasks`, `RenamedResources` | `GanttIdChange` values (`OldId` and `NewId`) of a rename |
 | `IsReset` | Everything changed (loading) |
@@ -218,13 +222,14 @@ A write that breaks the model (a duplicate ID, a missing parent or end, a cycle,
 
 | Method | Item binding | Properties |
 |---|---|---|
-| `Tasks(x => x.List, t => …)` | `GanttTaskBinding<TItem>` | `Id`, `Name`, `Kind`, `Start`, `Finish`, `Deadline`, `Progress`, `Mode`, `Parent`, `Order`, `Notes` and `Color`. `Id`, `Start` and `Finish` are required |
+| `Tasks(x => x.List, t => …)` | `GanttTaskBinding<TItem>` | `Id`, `Name`, `Kind`, `Start`, `Finish`, `Deadline`, `Progress`, `Mode`, `Constraint`, `Parent`, `Order`, `Notes` and `Color`. `Id`, `Start` and `Finish` are required |
 | `Dependencies(x => x.List, d => …)` | `GanttDependencyBinding<TItem>` | `Predecessor`, `Successor`, `Type`, `Lag` and `LagUnit`. `Predecessor` and `Successor` are required |
 | `Resources(x => x.List, r => …)` | `GanttResourceBinding<TItem>` | `Id`, `Name` and `Color`. `Id` is required |
 | `Assignments(x => x.List, a => …)` | `GanttAssignmentBinding<TItem>` | `Task` and `Resource`, both required |
 
 - A missing required property throws `InvalidOperationException`. The lists are `IList<TItem>`. Each item binding has `Create` (`Func<TItem>?`), which makes new items; `null` uses the constructor without parameters
 - IDs and their references are `string`, `int`, `long` or `Guid` (`Parent` is nullable). Dates are `DateOnly` or `DateTime` (`Deadline` is nullable)
+- `Constraint(type, date)` binds a `GanttConstraintType?` and a nullable date. An item with only one of them has no constraint, and is not written back until the constraint changes
 - `T` and `TItem` carry `DynamicallyAccessedMembers` for trimming and Native AOT
 
 ## 📸 GanttSnapshot
@@ -245,7 +250,7 @@ An immutable state of the gantt, readable from any thread.
 | `Violations`, `GetTaskViolations(taskId)` | `GanttViolation` values |
 | `GetScheduleStatus(taskId, asOf)`, `GetScheduleStatus(asOf)`, `GetLateTasks(asOf)` | Progress at the end of the date `asOf` as `GanttScheduleStatus`, for a task or a group and for the whole schedule, and the late tasks in table order |
 | `GetTaskPath(taskId)` | `GanttTaskPath`: `Predecessors`, `DrivingPredecessors`, `Successors` and `DrivenSuccessors` in table order, `Dependencies` of the path and `DrivingDependencies`, the ones without slack. Empty for an unknown ID |
-| `GetCriticalPath(slackLimit, multipleCriticalPaths)` | `GanttCriticalPath`: `Tasks`, the critical tasks and groups in table order, `Dependencies`, the critical ones, `GetSlack(taskId)`, the total slack in working days (`null` for completed tasks and unknown IDs, the smallest slack of the descendants for groups), and `GetLateFinish(taskId)` (`null` for groups) |
+| `GetCriticalPath(slackLimit, multipleCriticalPaths)` | `GanttCriticalPath`: `Tasks`, the critical tasks and groups in table order, `Dependencies`, the critical ones, `GetSlack(taskId)`, the total slack in working days (`null` for completed tasks and unknown IDs, the smallest slack of the descendants for groups), and `GetLateFinish(taskId)` (`null` for groups). Deadlines and upper and fixed constraints make the late finish earlier |
 | `GetMissedDeadlines()` | The tasks whose finish is after their deadline, in table order |
 | `CompareWith(baseline)` | `GanttBaselineComparison`: `GetBaseline(taskId)`, the task as it is in `baseline` (a group with the dates from its children there), and `GetVariance(taskId)`, a `GanttVariance` (`Start`, `Finish` and `Duration`) in working days, later being positive. The start and the finish count by the current calendar, and the duration is the difference of the durations in the two snapshots. `null` for a task missing from either |
 | `FindResource(id)`, `GetAssignedResources(taskId)`, `GetAssignedTasks(resourceId)` | Resources |
@@ -263,8 +268,9 @@ All are records, changed with `with`.
 | `Kind` | `GanttTaskKind` | `Task` or `Milestone` |
 | `Start`, `Finish` | `DateOnly` | Required; a group takes them from its descendants |
 | `Deadline` | `DateOnly?` | The date to finish by. It moves nothing, and a group has its own |
+| `Constraint` | `GanttConstraint?` | A date the task keeps. A task that becomes a group keeps it, but it does nothing there |
 | `Progress` | `int` | 0 to 100 |
-| `Mode` | `GanttTaskMode` | `Auto` (pushed) or `Manual` |
+| `Mode` | `GanttTaskMode` | `Auto` (pushed), `Manual` or `AsSoonAsPossible` (pushed, and back to the earliest date its dependencies and lower constraints allow) |
 | `ParentId` | `string?` | `null` for the top level |
 | `Notes`, `Color` | `string?` | A CSS color of the task and its descendants |
 | `ResourceIds` | `ImmutableArray<string>` | The assigned resources in order |
@@ -274,6 +280,7 @@ All are records, changed with `with`.
 |---|---|
 | `GanttDependency` | `PredecessorId`, `SuccessorId`, `Type` (`GanttDependencyType`: `FinishToStart`, `StartToStart`, `FinishToFinish` or `StartToFinish`), `Lag` and `Key` |
 | `GanttLag` | `Value` and `Unit` (`GanttLagUnit`: `WorkingDays` or `CalendarDays`) |
+| `GanttConstraint` | `Type` (`GanttConstraintType`: `StartNoEarlierThan`, `StartNoLaterThan`, `FinishNoEarlierThan`, `FinishNoLaterThan`, `MustStartOn` or `MustFinishOn`) and `Date` |
 | `GanttDependencyKey` | `PredecessorId` and `SuccessorId` |
 | `GanttResource` | `Id`, `Name` and `Color` |
 | `GanttCalendar` | `NonWorkingDays` (Saturday and Sunday by default) and `Days`; `GanttCalendar.Default` |
@@ -281,9 +288,9 @@ All are records, changed with `with`.
 
 ## 🔎 Issues, reasons and violations
 
-`GanttIssue` comes from loading: `Severity` (`GanttIssueSeverity`: `Error` or `Warning`), `Kind` (`GanttIssueKind`: `DuplicateId`, `InvalidParent`, `MilestoneWithChildren`, `MissingDates`, `InvalidFinish`, `InvalidProgress`, `InvalidDependency`, `DuplicateDependency`, `GroupSuccessor`, `Cycle`, `LagOutOfRange`, `InvalidAssignment`, `InvalidCalendar`, `InvalidColor`, `UnreadableData` or `InvalidDeadline`), `Message`, `TaskId`, `Dependency`, `ResourceId` and `Arguments`.  
-`GanttReason` comes with a refused commit and an export that is too large: `Kind` (`GanttReasonKind`: `Unreadable`, `OutOfRange`, `MissingTask`, `SelfOrFamily`, `Duplicate`, `Cycle`, `GroupSuccessor`, `FinishBeforeStart`, `Changed`, `Canceled`, `NotAllowed`, `TooLarge` or `App`), `Message` and `Arguments`. `App` carries the reason the app gave.  
-`GanttViolation` is a dependency that a task does not keep: `Dependency`, `TaskId`, `End` (`GanttTaskEnd`: `Start` or `Finish`) and `Required`, the date the dependency asks for.  
+`GanttIssue` comes from loading: `Severity` (`GanttIssueSeverity`: `Error` or `Warning`), `Kind` (`GanttIssueKind`: `DuplicateId`, `InvalidParent`, `MilestoneWithChildren`, `MissingDates`, `InvalidFinish`, `InvalidProgress`, `InvalidDependency`, `DuplicateDependency`, `GroupSuccessor`, `Cycle`, `LagOutOfRange`, `InvalidAssignment`, `InvalidCalendar`, `InvalidColor`, `UnreadableData`, `InvalidDeadline` or `InvalidConstraint`), `Message`, `TaskId`, `Dependency`, `ResourceId` and `Arguments`.  
+`GanttReason` comes with a refused commit and an export that is too large: `Kind` (`GanttReasonKind`: `Unreadable`, `OutOfRange`, `MissingTask`, `SelfOrFamily`, `Duplicate`, `Cycle`, `GroupSuccessor`, `FinishBeforeStart`, `Changed`, `Canceled`, `NotAllowed`, `TooLarge`, `App`, `FixedByConstraint` or `FixedByMode`), `Message` and `Arguments`. `App` carries the reason the app gave. `FixedByConstraint` and `FixedByMode` refuse moving a date that a fixed constraint or as soon as possible decides.  
+`GanttViolation` is a dependency or a constraint that a task does not keep: `TaskId`, `End` (`GanttTaskEnd`: `Start` or `Finish`), `Required`, the date the dependency or the constraint asks for, and `Dependency` or `Constraint`, the one that is broken (the other is `null`).  
 `GanttScheduleStatus` is progress at the end of a date: `State` (`GanttScheduleState`: `OnSchedule`, `Late` or `Ahead`), `ExpectedProgress` (the working days from the start to the date over the duration, rounded down to a whole percent), `Days` (the working days between the progress point and the end of the date, which keep growing after the finish) and `Reason` (`GanttLateReason`: `Start`, `Progress` or `Finish`, only when late).
 
 ## 💾 JSON
@@ -293,8 +300,8 @@ All are records, changed with `with`.
 | Item | Contents |
 |---|---|
 | `format` | `"mussel-gantt"` |
-| `version` | `2`. Version 1, written before 1.2.0, is read too |
-| `tasks` | `id`, `name`, `kind` (`"milestone"`), `start`, `finish`, `deadline`, `progress`, `mode` (`"manual"`), `parent`, `notes`, `color`, `resources` (IDs) and `data`, in table order. Groups have no dates or progress |
+| `version` | `3`. Versions 1 and 2, written before 1.2.0 and 1.5.0, are read too |
+| `tasks` | `id`, `name`, `kind` (`"milestone"`), `start`, `finish`, `deadline`, `progress`, `mode` (`"manual"` or `"asSoonAsPossible"`), `constraint` (`type`, such as `"startNoEarlierThan"` or `"mustFinishOn"`, and `date`), `parent`, `notes`, `color`, `resources` (IDs) and `data`, in table order. Groups have no dates or progress |
 | `dependencies` | `predecessor`, `successor`, `type` (`"SS"`, `"FF"` or `"SF"`; FS is not written), `lag` and `unit` (`"ed"` for calendar days) |
 | `resources` | `id`, `name` and `color` |
 | `calendar` | `nonWorkingDays` (English day names) and `days` (`date`, `kind` (`"nonWorking"` or `"working"`), `name` and `color`) |
@@ -328,16 +335,17 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `GanttTexts` | Description |
 |---|---|
 | `Reasons` | The text for each `GanttReasonKind`, filled with its arguments |
-| `Issues`, `Violations` | Format strings for each `GanttIssueKind`, and for each end of a violation |
+| `Issues`, `Violations`, `ConstraintViolations` | Format strings for each `GanttIssueKind`, for each end of a dependency violation, and for each type of a constraint violation (`{0}` the date, `{1}` the name of the type) |
 | `LateReasons`, `LateFormat` | The name of each `GanttLateReason`, and the format that adds the working days late to it (`{0} ({1})`) |
 | `BaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish {2})`: the dates and the finish variance), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
-| `Commands`, `Columns`, `DependencyTypes`, `Modes` | Display names by command name, by column kind, by dependency type and by mode |
+| `Commands`, `Columns`, `DependencyTypes`, `Modes`, `ConstraintTypes` | Display names by command name, by column kind, by dependency type, by mode and by constraint type |
 | `TotalRowName` | The name of the total row |
 | `WorkingDayUnit`, `CalendarDayUnit` | The units of durations and lags, written and read |
 | `ListSeparator`, `ListSeparators` | The separator written between predecessors and resources, and the ones read |
 | `DateForms`, `Eras`, `EraFirstYear`, `Readings`, `DateReadings` | How the table reads dates, in the same shape as the language data of MusselSheet: the forms of a date (`yyyy年M月d日`, `ggge年M月d日` and so on), the eras, the text of an era's first year, and the characters read as others in every value and in dates |
 | `DateWithDayFormat`, `YearFormat`, `YearMonthFormat`, `MonthFormat`, `QuarterFormat`, `WeekFormat` | Dates in the table and the time scale |
 | `DependencyTitle`, `PredecessorLabel`, `SuccessorLabel`, `TypeLabel`, `LagLabel`, `DeleteText`, `OkText`, `CancelText` | The dependency dialog |
+| `ChangePreviewFormat`, `NewViolationsFormat`, `ConfirmText` | The change preview: the count of tasks that move (`{0} task(s) will move.`), the count of new violations (`{0} new violation(s).`) and the confirm button. The cancel button uses `CancelText` |
 | `ShowColumnFormat`, `TodayText`, `UnreadCellsFormat`, `PushedTasksFormat`, `CellInputLabel` | The column menu, the calendar popup, the count of cells a paste could not read, the count of pushed tasks read aloud, and the name of the cell editor |
 
 `GanttEra(Name, ShortName, Initial, Start)` is an era, and `FirstYear` its number for the start year (1 by default). In a form, `ggg`, `gg` and `g` are the name, short name and initial of an era, and `e` and `ee` the year of the era. `EraFirstYear` is the text read as the first year of an era (`元`). `GanttCharacterMap(from, to)` pairs characters by position and takes ranges such as `a-z`; a single character in `to` takes all of `from`.  
@@ -377,9 +385,10 @@ These are for the gantt only. Set them on `.mussel-gantt` or on a `class` given 
 | `--mussel-gantt-path-predecessor`, `--mussel-gantt-path-successor`, `--mussel-gantt-path-dim` | The lines of the task path toward and away from the task, and the opacity of what is off the path (0.3) |
 | `--mussel-gantt-critical-path` | The line under critical bars and the critical dependency lines. Slack lines mix it with the background |
 | `--mussel-gantt-baseline`, `--mussel-gantt-deadline` | Baseline bars (gray), and deadlines (green; the triangle of a missed one uses `--mussel-gantt-violation`) |
-| `--mussel-gantt-selection`, `--mussel-gantt-selection-mix` | The selection |
+| `--mussel-gantt-constraint` | Constraint marks (gray; a violated one uses `--mussel-gantt-violation`) |
+| `--mussel-gantt-selection`, `--mussel-gantt-selection-mix` | The selection, and the moved tasks and cells of the change preview |
 | `--mussel-gantt-indicator`, `--mussel-gantt-indicator-size` | The off-screen indicators: their color (`--mussel-gantt-muted-text`) and size (8px) |
-| `--mussel-gantt-float-background`, `--mussel-gantt-float-shadow` | Popups, menus, the dialog and reasons |
+| `--mussel-gantt-float-background`, `--mussel-gantt-float-shadow` | Popups, menus, the dialog, reasons and the change preview |
 
 Classes from `TaskClass` and the state classes are on the bars, their baselines and the table rows. Set on such a class, `--mussel-gantt-baseline` changes the baseline of one task, and `--mussel-gantt-fill`, `--mussel-gantt-rest-mix`, `--mussel-gantt-frame-width`, `--mussel-gantt-frame-dash`, `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius` change one bar (milestones and one-day circles keep the height of the view), and `--mussel-gantt-text` and `--mussel-gantt-row-background` change one row with its bar label and its cells in exports.
 
@@ -398,11 +407,13 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | `mussel-gantt-path-predecessor`, `mussel-gantt-path-successor`, `mussel-gantt-path-slack`, `mussel-gantt-off-path` | Lines of the task path, its lines with slack, and the bars and lines off the path |
 | `mussel-gantt-critical-mark`, `mussel-gantt-link-critical`, `mussel-gantt-slack`, `mussel-gantt-slack-end` | The line under critical bars, critical dependency lines, and the slack line and its end |
 | `mussel-gantt-baseline` (with `data-id`), `mussel-gantt-deadline` with `mussel-gantt-missed` | The baseline of a task, and the deadline mark in a bar, missed or not |
+| `mussel-gantt-constraint`, with `mussel-gantt-constraint-bad` | The constraint mark in a bar, and a violated one |
+| `mussel-gantt-previewing`, `mussel-gantt-tentative`, `mussel-gantt-origins`, `mussel-gantt-origin`, `mussel-gantt-indicator-tentative` | The change preview: on the root while it shows, on the bars and cells that change, the layer of the old shapes and each old shape, and the off-screen indicators of moved tasks |
 | `mussel-gantt-today`, `mussel-gantt-status` | The lines of today and the status date |
 | `mussel-gantt-marker-line`, `mussel-gantt-marker-flag`, `mussel-gantt-period`, `mussel-gantt-period-flag` | Date markers and their labels, and periods and their labels |
 | `mussel-gantt-late`, `mussel-gantt-diamond-late`, `mussel-gantt-late-mark`, `mussel-gantt-progress-line` | The stripes of late bars, circles and milestones, the "!" in progress cells, and the progress line |
 | `mussel-gantt-indicator` with `data-side` | An off-screen indicator, with `left` or `right` while it shows |
-| `mussel-gantt-reason`, `mussel-gantt-popup`, `mussel-gantt-menu`, `mussel-gantt-dialog` | Floating parts |
+| `mussel-gantt-reason`, `mussel-gantt-popup`, `mussel-gantt-menu`, `mussel-gantt-dialog`, `mussel-gantt-preview` | Floating parts. The band of the change preview holds `mussel-gantt-preview-text` and `mussel-gantt-preview-buttons` with `mussel-gantt-preview-confirm` and `mussel-gantt-preview-cancel` |
 
 ## ⚠️ Limits
 
@@ -418,4 +429,4 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 
 ## 🚧 Not supported yet
 
-Constraints, scheduling from the finish, sorting and grouping rows, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.
+As late as possible, scheduling from the finish, sorting and grouping rows, MS Project files (MSPDI), PDF export and printing, and focus on bars and lines.

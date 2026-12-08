@@ -8,7 +8,7 @@ internal sealed class ElementChanges<TKey>
     private const GanttChangeParts AllParts =
         GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Name | GanttChangeParts.Kind | GanttChangeParts.Mode |
         GanttChangeParts.Parent | GanttChangeParts.Order | GanttChangeParts.Notes | GanttChangeParts.Color | GanttChangeParts.Assignments |
-        GanttChangeParts.Data | GanttChangeParts.Type | GanttChangeParts.Lag | GanttChangeParts.Deadline;
+        GanttChangeParts.Data | GanttChangeParts.Type | GanttChangeParts.Lag | GanttChangeParts.Deadline | GanttChangeParts.Constraint;
 
     private readonly HashSet<TKey> addedKeys;
 

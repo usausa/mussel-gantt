@@ -17,7 +17,9 @@ public static class JapaneseTexts
             [GanttReasonKind.Changed] = "予定が変わりました。もう一度行ってください",
             [GanttReasonKind.Canceled] = "変更できませんでした",
             [GanttReasonKind.NotAllowed] = "このタスクは、この変更ができません",
-            [GanttReasonKind.TooLarge] = "画像が大きすぎて、ブラウザーで描けません"
+            [GanttReasonKind.TooLarge] = "画像が大きすぎて、ブラウザーで描けません",
+            [GanttReasonKind.FixedByConstraint] = "このタスクのこの日付は、制約で決まっています",
+            [GanttReasonKind.FixedByMode] = "できるだけ早く始めるタスクなので、開始は動かせません"
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
@@ -36,7 +38,8 @@ public static class JapaneseTexts
             [GanttIssueKind.InvalidCalendar] = "暦に稼働の曜日がないか、同じ日付が 2 回ありました",
             [GanttIssueKind.InvalidColor] = "色「{0}」を使えないので、外しました",
             [GanttIssueKind.UnreadableData] = "タスク「{0}」のデータを、データの型として読めません",
-            [GanttIssueKind.InvalidDeadline] = "タスク「{0}」の期限を読めないので、外しました"
+            [GanttIssueKind.InvalidDeadline] = "タスク「{0}」の期限を読めないので、外しました",
+            [GanttIssueKind.InvalidConstraint] = "タスク「{0}」の制約を読めないので、外しました"
         },
         Columns = new Dictionary<GanttColumnKind, string>
         {
@@ -55,12 +58,23 @@ public static class JapaneseTexts
             [GanttColumnKind.BaselineFinish] = "ベースライン終了日",
             [GanttColumnKind.StartVariance] = "開始のずれ",
             [GanttColumnKind.FinishVariance] = "終了のずれ",
-            [GanttColumnKind.Deadline] = "期限"
+            [GanttColumnKind.Deadline] = "期限",
+            [GanttColumnKind.Constraint] = "制約タイプ",
+            [GanttColumnKind.ConstraintDate] = "制約日"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
             [GanttTaskEnd.Start] = "開始が {0} より前です({1})",
             [GanttTaskEnd.Finish] = "終了が {0} より前です({1})"
+        },
+        ConstraintViolations = new Dictionary<GanttConstraintType, string>
+        {
+            [GanttConstraintType.StartNoEarlierThan] = "開始が {0} より前です({1})",
+            [GanttConstraintType.StartNoLaterThan] = "開始が {0} より後です({1})",
+            [GanttConstraintType.FinishNoEarlierThan] = "終了が {0} より前です({1})",
+            [GanttConstraintType.FinishNoLaterThan] = "終了が {0} より後です({1})",
+            [GanttConstraintType.MustStartOn] = "開始が {0} ではありません({1})",
+            [GanttConstraintType.MustFinishOn] = "終了が {0} ではありません({1})"
         },
         LateReasons = new Dictionary<GanttLateReason, string>
         {
@@ -112,13 +126,24 @@ public static class JapaneseTexts
             ["CriticalPath"] = "クリティカルパス",
             ["Baseline"] = "ベースライン",
             ["SaveBaseline"] = "ベースラインを保存",
+            ["ChangePreview"] = "変更の下見",
             ["ReapplyFilter"] = "絞り込みを当て直す",
             ["ClearFilter"] = "絞り込みを外す"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
             [GanttTaskMode.Auto] = "自動スケジュール",
-            [GanttTaskMode.Manual] = "手動スケジュール"
+            [GanttTaskMode.Manual] = "手動スケジュール",
+            [GanttTaskMode.AsSoonAsPossible] = "できるだけ早く"
+        },
+        ConstraintTypes = new Dictionary<GanttConstraintType, string>
+        {
+            [GanttConstraintType.StartNoEarlierThan] = "指定日以後に開始",
+            [GanttConstraintType.StartNoLaterThan] = "指定日までに開始",
+            [GanttConstraintType.FinishNoEarlierThan] = "指定日以後に終了",
+            [GanttConstraintType.FinishNoLaterThan] = "指定日までに終了",
+            [GanttConstraintType.MustStartOn] = "指定日に開始",
+            [GanttConstraintType.MustFinishOn] = "指定日に終了"
         },
         DependencyTypes = new Dictionary<GanttDependencyType, string>
         {
@@ -130,6 +155,8 @@ public static class JapaneseTexts
         ShowColumnFormat = "「{0}」を出す",
         TodayText = "今日",
         PushedTasksFormat = "{0} 件のタスクを押し出しました",
+        ChangePreviewFormat = "{0} 件のタスクが動きます",
+        NewViolationsFormat = "違反が {0} 件増えます",
         LateFormat = "{0}({1})",
         BaselineFormat = "ベースライン: {0} – {1}(終了 {2})",
         MissedDeadlineFormat = "{0}({1}過ぎる)",
@@ -143,6 +170,7 @@ public static class JapaneseTexts
         DeleteText = "削除",
         OkText = "OK",
         CancelText = "キャンセル",
+        ConfirmText = "確定",
         TotalRowName = "全体",
         WorkingDayUnit = "日",
         CalendarDayUnit = "暦日",

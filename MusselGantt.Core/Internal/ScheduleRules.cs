@@ -84,11 +84,20 @@ internal static class ScheduleRules
             return Max(startBound, finishBound);
         }
 
+        return Max(startBound, StartFor(work, task, bound));
+    }
+
+    public static DateOnly StartFor(WorkCalendar work, GanttTask task, DateOnly finish)
+    {
+        if (task.Kind == GanttTaskKind.Milestone)
+        {
+            return finish;
+        }
+
         var duration = work.Count(task.Start, task.Finish);
-        var fromFinish = duration > 0
-            ? work.StartFor(bound, duration)
-            : Dates.AddDays(bound, -(task.Finish.DayNumber - task.Start.DayNumber));
-        return Max(startBound, fromFinish);
+        return duration > 0
+            ? work.StartFor(finish, duration)
+            : Dates.AddDays(finish, -(task.Finish.DayNumber - task.Start.DayNumber));
     }
 
     public static DateOnly? Max(DateOnly? x, DateOnly? y)

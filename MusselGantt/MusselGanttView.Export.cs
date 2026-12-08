@@ -20,8 +20,6 @@ public sealed partial class MusselGanttView
 
     private const double MeterWidth = 36;
 
-    private const string PinPath = "M5 1h6l-1 5 3 3v1H9v5l-1 1-1-1v-5H3V9l3-3z";
-
     private readonly List<ExportFrame> exportFrames = [];
 
     private readonly List<TaskCompletionSource> exportRenders = [];
@@ -194,11 +192,9 @@ public sealed partial class MusselGanttView
                 right = Math.Max(right, data.BaseRight);
             }
 
-            if (data.DeadlineX is { } deadline)
-            {
-                left = Math.Min(left, deadline - Geometry.DeadlineHalf);
-                right = Math.Max(right, deadline + Geometry.DeadlineHalf);
-            }
+            var (reachLeft, reachRight) = Reach(data);
+            left = Math.Min(left, reachLeft);
+            right = Math.Max(right, reachRight);
         }
 
         return (Math.Max(0, (int)Math.Floor(left / Axis.DayWidth) - 1), Math.Min(Axis.DayCount - 1, (int)Math.Ceiling(right / Axis.DayWidth)));
@@ -429,12 +425,12 @@ public sealed partial class MusselGanttView
                 AddExportProgress(builder, data, left, right, middle);
                 break;
             case GanttColumnKind.Mode:
-                if (data.Manual)
+                if (data.Manual || data.Asap)
                 {
                     builder.OpenElement(218, "path");
                     builder.AddAttribute(219, "class", "mussel-gantt-export-mark");
                     builder.AddAttribute(220, "transform", $"translate({Svg.Number(left + ExportPadding)} {Svg.Number(middle - 7)}) scale(0.875)");
-                    builder.AddAttribute(221, "d", PinPath);
+                    builder.AddAttribute(221, "d", data.Manual ? ModeMarks.Pin : ModeMarks.Asap);
                     builder.CloseElement();
                 }
 
@@ -459,6 +455,12 @@ public sealed partial class MusselGanttView
                 break;
             case GanttColumnKind.Deadline:
                 AddExportDate(builder, data.Deadline, data.DeadlineIssue is not null, left, middle);
+                break;
+            case GanttColumnKind.Constraint:
+                AddExportText(builder, 270, "mussel-gantt-export-text", left + ExportPadding, middle, data.Constraint);
+                break;
+            case GanttColumnKind.ConstraintDate:
+                AddExportDate(builder, data.ConstraintDate, false, left, middle);
                 break;
         }
     }

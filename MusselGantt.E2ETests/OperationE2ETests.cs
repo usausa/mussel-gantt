@@ -364,11 +364,11 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await sample.MenuItem("クリティカルパス").ClickAsync();
 
         await Expect(sample.Bar("api").Locator("rect.mussel-gantt-critical-mark")).ToHaveCountAsync(1);
-        await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link-critical[data-from='review'][data-to='api']")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link-critical[data-from='review'][data-to='pages']")).ToHaveCountAsync(1);
         await Expect(sample.Page.Locator(".mussel-gantt-bars rect.mussel-gantt-slack")).ToHaveCountAsync(0);
 
         await sample.Cell("api", "Duration").ClickAsync();
-        await sample.Keyboard.TypeAsync("5");
+        await sample.Keyboard.TypeAsync("4");
         await sample.Keyboard.PressAsync("Enter");
 
         await Expect(sample.Bar("api").Locator("rect.mussel-gantt-slack")).ToHaveCountAsync(1);

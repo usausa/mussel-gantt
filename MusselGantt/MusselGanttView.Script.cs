@@ -276,6 +276,7 @@ public sealed partial class MusselGanttView
             Reasons = reasons,
             DependencyTypes = [.. Enum.GetValues<GanttDependencyType>().Select(x => options.DependencyTypeName(x, uiCulture))],
             Modes = [.. Enum.GetValues<GanttTaskMode>().Select(x => options.ModeName(x, uiCulture))],
+            ConstraintTypes = [.. Enum.GetValues<GanttConstraintType>().Select(x => options.ConstraintTypeName(x, uiCulture))],
             YearMonth = language.YearMonthFormat,
             ListSeparator = language.ListSeparator,
             ListSeparators = language.ListSeparators,
@@ -288,7 +289,8 @@ public sealed partial class MusselGanttView
             LagLabel = options.Text(uiCulture, static x => x.LagLabel),
             DeleteText = options.Text(uiCulture, static x => x.DeleteText),
             OkText = options.Text(uiCulture, static x => x.OkText),
-            CancelText = options.Text(uiCulture, static x => x.CancelText)
+            CancelText = options.Text(uiCulture, static x => x.CancelText),
+            ConfirmText = options.Text(uiCulture, static x => x.ConfirmText)
         };
     }
 

@@ -59,6 +59,10 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     private BoundSlot<TItem, GanttTaskMode>? mode;
 
+    private BoundSlot<TItem, GanttConstraintType?>? constraintType;
+
+    private BoundSlot<TItem, DateOnly?>? constraintDate;
+
     private BoundId<TItem>? parent;
 
     private BoundSlot<TItem, int>? order;
@@ -114,6 +118,20 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     public GanttTaskBinding<TItem> Mode(Expression<Func<TItem, GanttTaskMode>> property) => Set(out mode, BoundSlot<TItem, GanttTaskMode>.Of(property));
 
+    public GanttTaskBinding<TItem> Constraint(Expression<Func<TItem, GanttConstraintType?>> type, Expression<Func<TItem, DateOnly?>> date)
+    {
+        constraintType = BoundSlot<TItem, GanttConstraintType?>.Of(type);
+        constraintDate = BoundSlot<TItem, DateOnly?>.Of(date);
+        return this;
+    }
+
+    public GanttTaskBinding<TItem> Constraint(Expression<Func<TItem, GanttConstraintType?>> type, Expression<Func<TItem, DateTime?>> date)
+    {
+        constraintType = BoundSlot<TItem, GanttConstraintType?>.Of(type);
+        constraintDate = BoundSlot<TItem, DateOnly?>.Of(date, BoundDates.ToDate, BoundDates.ToDateTime);
+        return this;
+    }
+
     public GanttTaskBinding<TItem> Parent(Expression<Func<TItem, string?>> property) => Set(out parent, BoundId<TItem>.Of(property));
 
     public GanttTaskBinding<TItem> Parent(Expression<Func<TItem, int?>> property) => Set(out parent, BoundId<TItem>.Of(property));
@@ -136,7 +154,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
 
         BindingItems.RequireConstructor(Create);
-        string?[] bound = [id.Name, name?.Name, kind?.Name, start.Name, finish.Name, deadline?.Name, progress?.Name, mode?.Name, parent?.Name, order?.Name, notes?.Name, color?.Name];
+        string?[] bound = [id.Name, name?.Name, kind?.Name, start.Name, finish.Name, deadline?.Name, progress?.Name, mode?.Name, constraintType?.Name, constraintDate?.Name, parent?.Name, order?.Name, notes?.Name, color?.Name];
         names.UnionWith(bound.OfType<string>());
     }
 
@@ -735,6 +753,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             Deadline = deadline is null ? task.Deadline : deadline.Read(item),
             Progress = progress?.Read(item) ?? task.Progress,
             Mode = mode?.Read(item) ?? task.Mode,
+            Constraint = constraintType is null ? task.Constraint : ReadConstraint(item),
             ParentId = parent is null ? task.ParentId : parent.Read(item),
             Notes = notes is null ? task.Notes : notes.Read(item),
             Color = color is null ? task.Color : color.Read(item)
@@ -751,10 +770,19 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         deadline?.Write(item, task.Deadline);
         progress?.Write(item, task.Progress);
         mode?.Write(item, task.Mode);
+        if ((constraintType is not null) && (ReadConstraint(item) != task.Constraint))
+        {
+            constraintType.Write(item, task.Constraint?.Type);
+            constraintDate!.Write(item, task.Constraint?.Date);
+        }
+
         parent?.Write(item, task.ParentId);
         notes?.Write(item, task.Notes);
         color?.Write(item, task.Color);
     }
+
+    private GanttConstraint? ReadConstraint(TItem item) =>
+        (constraintType!.Read(item) is { } type) && (constraintDate!.Read(item) is { } date) ? new GanttConstraint(type, date) : null;
 
     private (HashSet<string> Parents, bool TopLevel) TouchedParents(GanttChangedEventArgs e)
     {

@@ -84,6 +84,8 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
 
     public bool Manual { get; init; }
 
+    public bool Asap { get; init; }
+
     public string Notes { get; init; } = string.Empty;
 
     public string Slack { get; init; } = string.Empty;
@@ -103,6 +105,14 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public int DeadlineDay { get; init; }
 
     public string? DeadlineIssue { get; init; }
+
+    public string Constraint { get; init; } = string.Empty;
+
+    public string ConstraintDate { get; init; } = string.Empty;
+
+    public string ConstraintDateEdit { get; init; } = string.Empty;
+
+    public int ConstraintDay { get; init; }
 
     public string? StartIssue { get; init; }
 
@@ -130,7 +140,18 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
 
     public int SetSize { get; init; }
 
+    public TentativeCells Tentative { get; init; }
+
     public string Classes { get; init; } = string.Empty;
+}
+
+[Flags]
+internal enum TentativeCells
+{
+    None = 0,
+    Start = 1,
+    Finish = 2,
+    Duration = 4
 }
 
 internal enum BarShape
@@ -186,5 +207,22 @@ internal sealed record BarRowData(string Id, BarShape Shape, double Left, double
 
     public bool DeadlineMissed { get; init; }
 
+    public double? ConstraintX { get; init; }
+
+    public ConstraintSide ConstraintSide { get; init; }
+
+    public bool ConstraintBad { get; init; }
+
+    public bool Tentative { get; init; }
+
+    public BarRowData? Origin { get; init; }
+
     public string Classes { get; init; } = string.Empty;
+}
+
+internal enum ConstraintSide
+{
+    Lower,
+    Upper,
+    Fixed
 }

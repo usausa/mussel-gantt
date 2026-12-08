@@ -37,7 +37,9 @@ public sealed record GanttColumn
         new() { Kind = GanttColumnKind.BaselineFinish, Width = 120, Visible = false },
         new() { Kind = GanttColumnKind.StartVariance, Width = 80, Visible = false },
         new() { Kind = GanttColumnKind.FinishVariance, Width = 80, Visible = false },
-        new() { Kind = GanttColumnKind.Deadline, Width = 120, Visible = false }
+        new() { Kind = GanttColumnKind.Deadline, Width = 120, Visible = false },
+        new() { Kind = GanttColumnKind.Constraint, Width = 150, Visible = false },
+        new() { Kind = GanttColumnKind.ConstraintDate, Width = 120, Visible = false }
     ];
 
     public string Id => Key ?? Kind.ToString();

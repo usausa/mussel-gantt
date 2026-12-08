@@ -79,6 +79,11 @@ internal static class SnapshotContent
             parts |= GanttChangeParts.Mode;
         }
 
+        if (x.Constraint != y.Constraint)
+        {
+            parts |= GanttChangeParts.Constraint;
+        }
+
         if (!String.Equals(x.ParentId, y.ParentId, StringComparison.Ordinal))
         {
             parts |= GanttChangeParts.Parent;

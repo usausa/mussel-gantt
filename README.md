@@ -60,21 +60,21 @@ The `Example` project shows the main features on Server and WebAssembly: a basic
 |---|---|
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-gantt-*` for the gantt, and the dark `mussel-dark` |
 | Colors | By group, by task or by resource, with automatic colors from a palette, a legend made by the app, and styles chosen by classes from a function and task states |
-| Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks, stripes on late tasks, labels beside them, a baseline over each bar and deadlines |
+| Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks, stripes on late tasks, labels beside them, a baseline over each bar, deadlines and constraint marks |
 | Timeline | Two levels of scale from years to days, non-working days, today, the status date, the progress line, date markers and periods, the task path, and the critical path with slack |
-| Table | Columns that can be resized, hidden and frozen, row or WBS numbers, indentation, a total row, and columns of slack, baseline dates, variances and deadlines |
+| Table | Columns that can be resized, hidden and frozen, row or WBS numbers, indentation, a total row, and columns of slack, baseline dates, variances, deadlines and constraints |
 
 ## ✅ Supported features
 
 | Category | Detail |
 |---|---|
-| **Model** | Tasks with deadlines, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, JSON with versions, comparison with a kept snapshot as a baseline, and binding to lists of objects of the app, written back at once and following their notifications |
-| **Scheduling** | Pushing successors, group totals, automatic and manual tasks, violations, cycle checks, delays against the status date or today, the critical path with slack, variances from a baseline, and missed deadlines |
+| **Model** | Tasks with deadlines and constraints, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, JSON with versions, comparison with a kept snapshot as a baseline, and binding to lists of objects of the app, written back at once and following their notifications |
+| **Scheduling** | Pushing successors, group totals, automatic and manual tasks, tasks that start as soon as possible, date constraints that push, stop pushes or fix a date, violations, cycle checks, delays against the status date or today, the critical path with slack, variances from a baseline, and missed deadlines |
 | **Table input** | Typing as in MusselSheet, with dates, durations, predecessors, resources and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, the fill handle continuing numbers, dates and predecessors down the rows, and IME |
 | **Rows** | Collapsing groups, filtering by a function of the app with the ancestors kept, and dragging the numbers of selected rows to reorder them |
 | **Timeline** | Dragging bars to move them, also several selected ones together, to change the start, the finish and the progress, drawing new tasks, drawing and reconnecting dependencies, and indicators at the edges for bars out of view |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, and a context menu |
-| **Commit** | Optimistic or waiting commits, rules, a function of the app that corrects tasks before they push others, events before and after each change that the app can cancel, and reasons for refusals |
+| **Commit** | Optimistic or waiting commits, rules, a function of the app that corrects tasks before they push others, a preview of the tasks a change will move that waits for the user, events before and after each change that the app can cancel, and reasons for refusals |
 | **Export** | SVG, PNG and JPEG, with the table and every shown row |
 | **Accessibility** | Keyboard operation through the table, a tree grid for screen readers, announced results and forced colors (high contrast) |
 | **Touch** | Pan, pinch zoom and long press to drag |

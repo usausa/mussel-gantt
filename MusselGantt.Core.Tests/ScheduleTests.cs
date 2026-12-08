@@ -281,7 +281,7 @@ public sealed class ScheduleTests
 
         var violation = Assert.Single(gantt.Snapshot.Violations);
         Assert.Equal("a", violation.TaskId);
-        Assert.Equal(new GanttDependencyKey("p", "g"), violation.Dependency.Key);
+        Assert.Equal(new GanttDependencyKey("p", "g"), violation.Dependency!.Key);
     }
 
     [Fact]
@@ -308,10 +308,10 @@ public sealed class ScheduleTests
 
         foreach (var dependency in snapshot.Dependencies)
         {
-            Assert.Equal(snapshot.Violations.Any(x => x.Dependency.Key == dependency.Key), snapshot.IsViolated(dependency.Key));
+            Assert.Equal(snapshot.Violations.Any(x => x.Dependency?.Key == dependency.Key), snapshot.IsViolated(dependency.Key));
         }
 
-        Assert.Equal(["a:pg", "b:pb", "b:pg", "b:qh", "s:as", "s:qs"], snapshot.Violations.Select(static x => $"{x.TaskId}:{x.Dependency.PredecessorId}{x.Dependency.SuccessorId}").Order(StringComparer.Ordinal));
+        Assert.Equal(["a:pg", "b:pb", "b:pg", "b:qh", "s:as", "s:qs"], snapshot.Violations.Select(static x => $"{x.TaskId}:{x.Dependency!.PredecessorId}{x.Dependency.SuccessorId}").Order(StringComparer.Ordinal));
     }
 
     [Fact]

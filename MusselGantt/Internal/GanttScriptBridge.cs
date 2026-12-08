@@ -117,6 +117,15 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         ScriptJson.ToElement(await Run(() => view.CommitReorderAsync(aboveId, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
+    public void AnswerPreview(bool confirmed)
+    {
+        if (!view.IsDisposed)
+        {
+            view.AnswerPreview(confirmed);
+        }
+    }
+
+    [JSInvokable]
     public Task ExecuteCommandAsync(string name, string? argument, JsonElement? selection) =>
         view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.ExecuteFromScriptAsync(name, view.SelectionOf(selection), argument));
 

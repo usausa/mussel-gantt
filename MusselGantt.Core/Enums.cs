@@ -9,7 +9,18 @@ public enum GanttTaskKind
 public enum GanttTaskMode
 {
     Auto,
-    Manual
+    Manual,
+    AsSoonAsPossible
+}
+
+public enum GanttConstraintType
+{
+    StartNoEarlierThan,
+    StartNoLaterThan,
+    FinishNoEarlierThan,
+    FinishNoLaterThan,
+    MustStartOn,
+    MustFinishOn
 }
 
 public enum GanttTaskStatus
@@ -86,7 +97,8 @@ public enum GanttChangeParts
     Data = 1024,
     Type = 2048,
     Lag = 4096,
-    Deadline = 8192
+    Deadline = 8192,
+    Constraint = 16384
 }
 
 public enum GanttHistoryMode
@@ -135,5 +147,7 @@ public enum GanttColumnKind
     BaselineFinish,
     StartVariance,
     FinishVariance,
-    Deadline
+    Deadline,
+    Constraint,
+    ConstraintDate
 }

@@ -142,6 +142,7 @@ internal sealed class GanttHistory
                 Deadline = Pick(from.Deadline, to.Deadline, current.Deadline),
                 Progress = group ? current.Progress : Pick(from.Progress, to.Progress, current.Progress),
                 Mode = Pick(from.Mode, to.Mode, current.Mode),
+                Constraint = Pick(from.Constraint, to.Constraint, current.Constraint),
                 Notes = Pick(from.Notes, to.Notes, current.Notes),
                 Color = Pick(from.Color, to.Color, current.Color),
                 ResourceIds = SnapshotContent.SameIds(from.ResourceIds, to.ResourceIds) ? current.ResourceIds : [.. to.ResourceIds.Where(editor.HasResource)],

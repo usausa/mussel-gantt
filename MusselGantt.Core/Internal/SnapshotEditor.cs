@@ -7,7 +7,7 @@ using System.Text.Json.Serialization.Metadata;
 internal sealed class SnapshotEditor
 {
     private const GanttChangeParts PushParts =
-        GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Mode | GanttChangeParts.Kind | GanttChangeParts.Parent;
+        GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Mode | GanttChangeParts.Kind | GanttChangeParts.Parent | GanttChangeParts.Constraint;
 
     private readonly Dictionary<string, GanttTask> tasks;
 
@@ -28,6 +28,10 @@ internal sealed class SnapshotEditor
     private readonly HashSet<string> regroup = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> pushed = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, (GanttTask Original, GanttTask Written)> written = new(StringComparer.Ordinal);
+
+    private readonly HashSet<string> compacted = new(StringComparer.Ordinal);
 
     private readonly JsonTypeInfo? dataType;
 
@@ -124,12 +128,22 @@ internal sealed class SnapshotEditor
             throw MilestoneParent(task.Id);
         }
 
+        if (group && (task.Constraint is not null) && (task.Constraint != original.Constraint))
+        {
+            throw GroupConstraint(task.Id);
+        }
+
         CheckTask(task, group);
         var moved = !String.Equals(task.ParentId, original.ParentId, StringComparison.Ordinal) && Relocate(task.Id, task.ParentId, null);
         var parts = SnapshotContent.PartsOf(original, task) | (moved ? GanttChangeParts.Order : GanttChangeParts.None);
         if (parts == GanttChangeParts.None)
         {
             return;
+        }
+
+        if (!group && ((parts & GanttChangeParts.Dates) != GanttChangeParts.None))
+        {
+            Remember(original, task);
         }
 
         tasks[task.Id] = task;
@@ -187,6 +201,10 @@ internal sealed class SnapshotEditor
             dependencies.Remove(dependency);
             dependencyByKey.Remove(dependency.Key);
             Changes.Dependencies.MarkDeleted(dependency.Key);
+            if (!removed.Contains(dependency.SuccessorId))
+            {
+                pushFrom.Add(dependency.SuccessorId);
+            }
         }
     }
 
@@ -417,6 +435,7 @@ internal sealed class SnapshotEditor
 
         dependencies.Remove(dependency);
         Changes.Dependencies.MarkDeleted(key);
+        pushFrom.Add(key.SuccessorId);
     }
 
     public void ReplaceDependency(GanttDependency dependency)
@@ -566,7 +585,7 @@ internal sealed class SnapshotEditor
         var after = Work;
         foreach (var task in tasks.Values.ToArray())
         {
-            if ((task.Mode != GanttTaskMode.Auto) || (task.Kind != GanttTaskKind.Task) || IsGroup(task.Id))
+            if ((task.Mode == GanttTaskMode.Manual) || (task.Kind != GanttTaskKind.Task) || IsGroup(task.Id))
             {
                 continue;
             }
@@ -694,6 +713,7 @@ internal sealed class SnapshotEditor
         pushFrom.Clear();
         regroup.Clear();
         pushAll = false;
+        CheckWritten();
     }
 
     public GanttSnapshot Build(long version)
@@ -786,6 +806,8 @@ internal sealed class SnapshotEditor
 
     private static GanttException GroupValues(string id) => new($"The dates and progress of the group '{id}' come from its children.");
 
+    private static GanttException GroupConstraint(string id) => new($"The group '{id}' cannot take a constraint.");
+
     private static GanttException FinishBeforeStart(string id) => new($"The task '{id}' would finish before it starts.");
 
     private static GanttException Cycle() => new("The dependencies would make a cycle.");
@@ -872,9 +894,9 @@ internal sealed class SnapshotEditor
 
     private void CheckTask(GanttTask task, bool group)
     {
-        if (!Enum.IsDefined(task.Kind) || !Enum.IsDefined(task.Mode))
+        if (!Enum.IsDefined(task.Kind) || !Enum.IsDefined(task.Mode) || ((task.Constraint is { } constraint) && !Enum.IsDefined(constraint.Type)))
         {
-            throw new GanttException($"The kind or mode of the task '{task.Id}' is not defined.");
+            throw new GanttException($"The kind, mode or constraint type of the task '{task.Id}' is not defined.");
         }
 
         if (!group)
@@ -1058,15 +1080,51 @@ internal sealed class SnapshotEditor
             return;
         }
 
+        if ((parts & GanttChangeParts.Dates) != GanttChangeParts.None)
+        {
+            Remember(original, updated);
+        }
+
         tasks[updated.Id] = updated;
         Changes.Tasks.MarkUpdated(updated.Id, parts);
         pushFrom.Add(updated.Id);
     }
 
+    private void Remember(GanttTask original, GanttTask updated) =>
+        written[updated.Id] = (written.TryGetValue(updated.Id, out var entry) ? entry.Original : original, updated);
+
+    private void CheckWritten()
+    {
+        foreach (var (id, (original, updated)) in written)
+        {
+            if (!tasks.TryGetValue(id, out var task))
+            {
+                continue;
+            }
+
+            var startMoved = (updated.Start != original.Start) && (task.Start != updated.Start);
+            var finishMoved = (updated.Finish != original.Finish) && (task.Finish != updated.Finish);
+            var reason = updated.Constraint?.Type switch
+            {
+                GanttConstraintType.MustStartOn when startMoved => GanttReasonKind.FixedByConstraint,
+                GanttConstraintType.MustFinishOn when finishMoved => GanttReasonKind.FixedByConstraint,
+                _ when startMoved && compacted.Contains(id) => GanttReasonKind.FixedByMode,
+                _ => (GanttReasonKind?)null
+            };
+            if (reason is { } kind)
+            {
+                throw new GanttException($"The task '{id}' cannot be moved because of its {(kind == GanttReasonKind.FixedByMode ? "mode" : "constraint")}.") { Reason = new GanttReason(kind) };
+            }
+        }
+
+        written.Clear();
+        compacted.Clear();
+    }
+
     private void Place(string id, Dictionary<string, List<GanttDependency>> incoming, WorkCalendar work)
     {
         var task = tasks[id];
-        if ((task.Mode != GanttTaskMode.Auto) || (task.Progress != 0))
+        if (!ConstraintRules.IsMoving(task))
         {
             return;
         }
@@ -1095,12 +1153,28 @@ internal sealed class SnapshotEditor
             }
         }
 
-        if ((ScheduleRules.EarliestStart(work, task, startBound, finishBound) is not { } earliest) || (earliest <= task.Start))
+        if (ConstraintRules.FixedStart(work, task) is not { } target)
+        {
+            var (lowerStart, lowerFinish) = ConstraintRules.Lower(work, task);
+            var earliest = ScheduleRules.EarliestStart(work, task, ScheduleRules.Max(startBound, lowerStart), ScheduleRules.Max(finishBound, lowerFinish));
+            if ((task.Mode == GanttTaskMode.AsSoonAsPossible) && (earliest is not null))
+            {
+                compacted.Add(id);
+            }
+
+            target = (task.Mode == GanttTaskMode.AsSoonAsPossible) || ((earliest is { } value) && (value > task.Start)) ? earliest ?? task.Start : task.Start;
+            if ((ConstraintRules.LatestStart(work, task) is { } latest) && (target > latest))
+            {
+                target = latest;
+            }
+        }
+
+        if (target == task.Start)
         {
             return;
         }
 
-        var (start, finish) = ScheduleRules.MoveTo(work, task, earliest);
+        var (start, finish) = ScheduleRules.MoveTo(work, task, target);
         tasks[id] = task with { Start = start, Finish = finish };
         Changes.Tasks.MarkUpdated(id, GanttChangeParts.Dates);
         pushed.Add(id);

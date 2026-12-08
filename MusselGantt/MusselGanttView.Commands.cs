@@ -85,7 +85,7 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.ScrollToStart, [], _ => Gantt.Snapshot.Start is not null, _ => Gantt.Snapshot.Start is { } start ? RevealAsync(start, null) : Task.CompletedTask);
         Add(registry, GanttCommands.ScrollToEnd, [], _ => Gantt.Snapshot.Finish is not null, _ => Gantt.Snapshot.Finish is { } finish ? RevealAsync(finish, null, true) : Task.CompletedTask);
         Add(registry, GanttCommands.SelectAll, ["Ctrl+A"], _ => layout.Count > 0, _ => SelectAsync(VisibleTasks()).AsTask());
-        Add(registry, GanttCommands.Reschedule, [], _ => !ReadOnly, _ => WriteAsync(static e => e.Reschedule()));
+        Add(registry, GanttCommands.Reschedule, [], _ => !ReadOnly, _ => WriteAsync(static e => e.Reschedule(), preview: false));
         Add(registry, GanttCommands.EditDependency, [], x => x.Selection.Dependencies.Count == 1, OpenDependencyAsync);
         Add(registry, GanttCommands.HideColumn, [], x => (ColumnFor(x) is { Visible: true, CanHide: true } column) && (column.Kind != GanttColumnKind.Number), x => SetColumnVisibleAsync(ColumnFor(x), false));
         Add(registry, GanttCommands.ShowColumn, [], x => ColumnFor(x) is { Visible: false }, x => SetColumnVisibleAsync(ColumnFor(x), true));
@@ -93,6 +93,7 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.CriticalPath, [], _ => ShowsTimeline, _ => ToggleCriticalPathAsync(), _ => showCriticalPath);
         Add(registry, GanttCommands.Baseline, [], _ => ShowsTimeline && (Baseline is not null), _ => ToggleBaselineAsync(), _ => showBaseline);
         Add(registry, GanttCommands.SaveBaseline, [], _ => !ReadOnly, _ => BaselineSaved.InvokeAsync(Gantt.Snapshot));
+        Add(registry, GanttCommands.ChangePreview, [], _ => !ReadOnly, _ => ToggleChangePreviewAsync(), _ => showChangePreview);
         Add(registry, GanttCommands.ReapplyFilter, ["Ctrl+F3"], _ => taskFilter is not null, _ => ReapplyFilterAsync());
         Add(registry, GanttCommands.ClearFilter, ["F3"], _ => taskFilter is not null, _ => ClearFilterAsync());
         registry.Refresh();
@@ -466,16 +467,48 @@ public sealed partial class MusselGanttView
         }
     }
 
-    private Task WriteAsync(Action<SnapshotEditor> edit, Func<bool>? feasible = null) =>
-        WriteCoreAsync(() =>
+    private async Task WriteAsync(Action<SnapshotEditor> edit, Func<bool>? feasible = null, bool preview = true)
+    {
+        GanttReason? refusal = null;
+        await WriteCoreAsync(async () =>
         {
-            if (feasible?.Invoke() ?? true)
+            if (!(feasible?.Invoke() ?? true))
+            {
+                return;
+            }
+
+            var planned = preview && showChangePreview ? Plan(null, edit) : null;
+            if ((planned is null) || !Previews(planned))
             {
                 Gantt.Write(null, GanttChangeOrigin.User, edit);
+                return;
             }
+
+            if (await PreviewAsync(planned, () => Plan(null, edit)).ConfigureAwait(true) is not { } confirmed)
+            {
+                return;
+            }
+
+            refusal = confirmed.Rejection;
+            if (refusal is null)
+            {
+                Gantt.Apply(confirmed.Preview!, null, GanttChangeOrigin.User);
+            }
+        }).ConfigureAwait(true);
+        if (refusal is not null)
+        {
+            await RejectCommandAsync(refusal).ConfigureAwait(true);
+        }
+    }
+
+    private Task WriteCoreAsync(Action write) =>
+        WriteCoreAsync(() =>
+        {
+            write();
+            return Task.CompletedTask;
         });
 
-    private async Task WriteCoreAsync(Action write)
+    private async Task WriteCoreAsync(Func<Task> write)
     {
         var turn = await EnterGateAsync().ConfigureAwait(true);
         turn?.Begin();
@@ -483,7 +516,7 @@ public sealed partial class MusselGanttView
         {
             if (!IsDisposed)
             {
-                write();
+                await write().ConfigureAwait(true);
             }
         }
         finally
@@ -697,6 +730,8 @@ public sealed partial class MusselGanttView
         GanttColumnKind.StartVariance => row.StartVariance,
         GanttColumnKind.FinishVariance => row.FinishVariance,
         GanttColumnKind.Deadline => row.Deadline,
+        GanttColumnKind.Constraint => row.Constraint,
+        GanttColumnKind.ConstraintDate => row.ConstraintDate,
         _ => string.Empty
     };
 
@@ -762,6 +797,13 @@ public sealed partial class MusselGanttView
         showBaseline = !showBaseline;
         StateHasChanged();
         await NotifyAsync(ShowBaselineChanged, showBaseline).ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task ToggleChangePreviewAsync()
+    {
+        showChangePreview = !showChangePreview;
+        await NotifyAsync(ShowChangePreviewChanged, showChangePreview).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
     }
 

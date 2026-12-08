@@ -19,7 +19,9 @@ public sealed record GanttTexts
             [GanttReasonKind.Changed] = "The schedule has changed. Try again.",
             [GanttReasonKind.Canceled] = "The change was canceled.",
             [GanttReasonKind.NotAllowed] = "This change is not allowed for the task.",
-            [GanttReasonKind.TooLarge] = "The image is larger than the browser can draw."
+            [GanttReasonKind.TooLarge] = "The image is larger than the browser can draw.",
+            [GanttReasonKind.FixedByConstraint] = "The constraint fixes this date of the task.",
+            [GanttReasonKind.FixedByMode] = "The task starts as soon as possible, so its start cannot be moved."
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
@@ -38,7 +40,8 @@ public sealed record GanttTexts
             [GanttIssueKind.InvalidCalendar] = "The calendar had no working day of the week or repeated a date.",
             [GanttIssueKind.InvalidColor] = "The color '{0}' cannot be used, so it was left out.",
             [GanttIssueKind.UnreadableData] = "The data of the task '{0}' cannot be read as the data type.",
-            [GanttIssueKind.InvalidDeadline] = "The deadline of the task '{0}' cannot be read, so it was left out."
+            [GanttIssueKind.InvalidDeadline] = "The deadline of the task '{0}' cannot be read, so it was left out.",
+            [GanttIssueKind.InvalidConstraint] = "The constraint of the task '{0}' cannot be read, so it was left out."
         },
         Columns = new Dictionary<GanttColumnKind, string>
         {
@@ -57,12 +60,23 @@ public sealed record GanttTexts
             [GanttColumnKind.BaselineFinish] = "Baseline Finish",
             [GanttColumnKind.StartVariance] = "Start Variance",
             [GanttColumnKind.FinishVariance] = "Finish Variance",
-            [GanttColumnKind.Deadline] = "Deadline"
+            [GanttColumnKind.Deadline] = "Deadline",
+            [GanttColumnKind.Constraint] = "Constraint Type",
+            [GanttColumnKind.ConstraintDate] = "Constraint Date"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
             [GanttTaskEnd.Start] = "The start is before {0} ({1}).",
             [GanttTaskEnd.Finish] = "The finish is before {0} ({1})."
+        },
+        ConstraintViolations = new Dictionary<GanttConstraintType, string>
+        {
+            [GanttConstraintType.StartNoEarlierThan] = "The start is before {0} ({1}).",
+            [GanttConstraintType.StartNoLaterThan] = "The start is after {0} ({1}).",
+            [GanttConstraintType.FinishNoEarlierThan] = "The finish is before {0} ({1}).",
+            [GanttConstraintType.FinishNoLaterThan] = "The finish is after {0} ({1}).",
+            [GanttConstraintType.MustStartOn] = "The start is not {0} ({1}).",
+            [GanttConstraintType.MustFinishOn] = "The finish is not {0} ({1})."
         },
         LateReasons = new Dictionary<GanttLateReason, string>
         {
@@ -114,13 +128,24 @@ public sealed record GanttTexts
             ["CriticalPath"] = "Critical Path",
             ["Baseline"] = "Baseline",
             ["SaveBaseline"] = "Save Baseline",
+            ["ChangePreview"] = "Preview Changes",
             ["ReapplyFilter"] = "Reapply Filter",
             ["ClearFilter"] = "Clear Filter"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
             [GanttTaskMode.Auto] = "Auto Scheduled",
-            [GanttTaskMode.Manual] = "Manually Scheduled"
+            [GanttTaskMode.Manual] = "Manually Scheduled",
+            [GanttTaskMode.AsSoonAsPossible] = "As Soon As Possible"
+        },
+        ConstraintTypes = new Dictionary<GanttConstraintType, string>
+        {
+            [GanttConstraintType.StartNoEarlierThan] = "Start No Earlier Than",
+            [GanttConstraintType.StartNoLaterThan] = "Start No Later Than",
+            [GanttConstraintType.FinishNoEarlierThan] = "Finish No Earlier Than",
+            [GanttConstraintType.FinishNoLaterThan] = "Finish No Later Than",
+            [GanttConstraintType.MustStartOn] = "Must Start On",
+            [GanttConstraintType.MustFinishOn] = "Must Finish On"
         },
         DependencyTypes = new Dictionary<GanttDependencyType, string>
         {
@@ -132,6 +157,8 @@ public sealed record GanttTexts
         ShowColumnFormat = "Show {0}",
         TodayText = "Today",
         PushedTasksFormat = "{0} task(s) moved.",
+        ChangePreviewFormat = "{0} task(s) will move.",
+        NewViolationsFormat = "{0} new violation(s).",
         LateFormat = "{0} ({1})",
         BaselineFormat = "Baseline: {0} – {1} (finish {2})",
         MissedDeadlineFormat = "{0} (missed by {1})",
@@ -145,6 +172,7 @@ public sealed record GanttTexts
         DeleteText = "Delete",
         OkText = "OK",
         CancelText = "Cancel",
+        ConfirmText = "Confirm",
         TotalRowName = "Project",
         WorkingDayUnit = "d",
         CalendarDayUnit = "ed",
@@ -166,6 +194,8 @@ public sealed record GanttTexts
 
     public IReadOnlyDictionary<GanttTaskEnd, string> Violations { get; init; } = ImmutableDictionary<GanttTaskEnd, string>.Empty;
 
+    public IReadOnlyDictionary<GanttConstraintType, string> ConstraintViolations { get; init; } = ImmutableDictionary<GanttConstraintType, string>.Empty;
+
     public IReadOnlyDictionary<GanttLateReason, string> LateReasons { get; init; } = ImmutableDictionary<GanttLateReason, string>.Empty;
 
     public IReadOnlyDictionary<string, string> Commands { get; init; } = ImmutableDictionary<string, string>.Empty;
@@ -174,11 +204,17 @@ public sealed record GanttTexts
 
     public IReadOnlyDictionary<GanttTaskMode, string> Modes { get; init; } = ImmutableDictionary<GanttTaskMode, string>.Empty;
 
+    public IReadOnlyDictionary<GanttConstraintType, string> ConstraintTypes { get; init; } = ImmutableDictionary<GanttConstraintType, string>.Empty;
+
     public string? UnreadCellsFormat { get; init; }
 
     public string? TodayText { get; init; }
 
     public string? PushedTasksFormat { get; init; }
+
+    public string? ChangePreviewFormat { get; init; }
+
+    public string? NewViolationsFormat { get; init; }
 
     public string? LateFormat { get; init; }
 
@@ -205,6 +241,8 @@ public sealed record GanttTexts
     public string? OkText { get; init; }
 
     public string? CancelText { get; init; }
+
+    public string? ConfirmText { get; init; }
 
     public string? TotalRowName { get; init; }
 

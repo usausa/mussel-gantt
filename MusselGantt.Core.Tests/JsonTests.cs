@@ -58,7 +58,7 @@ public sealed class JsonTests
         var json = gantt.ToJson();
 
         Assert.Equal(
-            """{"format":"mussel-gantt","version":2,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02","finish":"2026-11-03","parent":"g"},{"id":"b","name":"b","start":"2026-11-04","finish":"2026-11-04"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
+            """{"format":"mussel-gantt","version":3,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02","finish":"2026-11-03","parent":"g"},{"id":"b","name":"b","start":"2026-11-04","finish":"2026-11-04"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
             json);
     }
 
@@ -81,7 +81,7 @@ public sealed class JsonTests
     [InlineData("""{"format":"other","version":1}""")]
     [InlineData("""{"format":"mussel-gantt"}""")]
     [InlineData("""{"format":"mussel-gantt","version":0}""")]
-    [InlineData("""{"format":"mussel-gantt","version":3}""")]
+    [InlineData("""{"format":"mussel-gantt","version":4}""")]
     public void DocumentsThatAreNotChartsThrowWithoutChange(string json)
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)));
@@ -291,15 +291,72 @@ public sealed class JsonTests
         Assert.IsType<JsonElement>(gantt.Find("a")!.Data);
     }
 
-    [Fact]
-    public void VersionOneIsReadAndSavedAsVersionTwo()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OlderVersionsAreReadAndSavedAsVersionThree(int version)
     {
         var gantt = new Gantt();
 
-        var issues = gantt.LoadJson("""{"format":"mussel-gantt","version":1,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02"}]}""");
+        var issues = gantt.LoadJson($$"""{"format":"mussel-gantt","version":{{version}},"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02"}]}""");
 
         Assert.Empty(issues);
-        Assert.StartsWith("""{"format":"mussel-gantt","version":2,""", gantt.ToJson(), StringComparison.Ordinal);
+        Assert.StartsWith("""{"format":"mussel-gantt","version":3,""", gantt.ToJson(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ConstraintsAndModesAreWrittenAndRead()
+    {
+        var gantt = Create(
+            Task("a", Nov(2), Nov(4)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)) },
+            Milestone("m", Nov(6)) with { Mode = GanttTaskMode.AsSoonAsPossible, Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, Nov(6)) });
+
+        var json = gantt.ToJson();
+        var loaded = new Gantt();
+        var issues = loaded.LoadJson(json);
+
+        Assert.Contains("\"finish\":\"2026-11-04\",\"constraint\":{\"type\":\"startNoEarlierThan\",\"date\":\"2026-11-02\"}", json, StringComparison.Ordinal);
+        Assert.Contains("\"mode\":\"asSoonAsPossible\",\"constraint\":{\"type\":\"mustFinishOn\",\"date\":\"2026-11-06\"}", json, StringComparison.Ordinal);
+        Assert.Empty(issues);
+        Assert.Equal(gantt.Snapshot.Tasks, loaded.Snapshot.Tasks);
+    }
+
+    [Fact]
+    public void EveryConstraintTypeIsReadBack()
+    {
+        var types = Enum.GetValues<GanttConstraintType>();
+        var gantt = Create([.. types.Select(static (x, i) => Task($"t{i}", Nov(2), Nov(2)) with { Constraint = new GanttConstraint(x, Nov(2)) })]);
+        var loaded = new Gantt();
+
+        loaded.LoadJson(gantt.ToJson());
+
+        Assert.Equal(types, loaded.Snapshot.Tasks.Select(static x => x.Constraint!.Value.Type));
+    }
+
+    [Fact]
+    public void UnreadableConstraintsAreLeftOut()
+    {
+        var issues = Load(
+            """{"format":"mussel-gantt","version":3,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02","constraint":{"type":"SNET","date":"2026-11-02"}},{"id":"b","start":"2026-11-02","finish":"2026-11-02","constraint":{"type":"mustStartOn"}},{"id":"c","start":"2026-11-02","finish":"2026-11-02","constraint":{"type":"MUSTSTARTON","date":"2026-11-02"}}]}""",
+            out var gantt);
+
+        Assert.Equal([(GanttIssueSeverity.Warning, GanttIssueKind.InvalidConstraint, "a"), (GanttIssueSeverity.Warning, GanttIssueKind.InvalidConstraint, "b")], issues.Select(static x => (x.Severity, x.Kind, x.TaskId)));
+        Assert.Null(gantt.Find("a")!.Constraint);
+        Assert.Null(gantt.Find("b")!.Constraint);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.MustStartOn, Nov(2)), gantt.Find("c")!.Constraint);
+    }
+
+    [Fact]
+    public void GroupsKeepTheirConstraintsThroughJson()
+    {
+        var gantt = Create(Task("g", Nov(2), Nov(4)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)) });
+        gantt.Add(Task("a", Nov(2), Nov(3), "g"));
+        var loaded = new Gantt();
+
+        var issues = loaded.LoadJson(gantt.ToJson());
+
+        Assert.Empty(issues);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)), loaded.Find("g")!.Constraint);
     }
 
     [Fact]
@@ -320,7 +377,7 @@ public sealed class JsonTests
     public void DataWithoutATypeStaysAsJson()
     {
         var gantt = new Gantt();
-        const string json = """{"format":"mussel-gantt","version":2,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
+        const string json = """{"format":"mussel-gantt","version":3,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
 
         gantt.LoadJson(json);
 

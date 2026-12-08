@@ -62,6 +62,10 @@ public sealed class MusselGanttOptions
 
     internal string? ViolationText(GanttTaskEnd end, CultureInfo culture) => Find(culture, static x => x.Violations, end);
 
+    internal string? ConstraintViolationText(GanttConstraintType type, CultureInfo culture) => Find(culture, static x => x.ConstraintViolations, type);
+
+    internal string ConstraintTypeName(GanttConstraintType type, CultureInfo culture) => Find(culture, static x => x.ConstraintTypes, type) ?? type.ToString();
+
     internal string LateText(GanttScheduleStatus status, GanttLanguage language, CultureInfo culture)
     {
         var name = status.Reason is { } reason ? Find(culture, static x => x.LateReasons, reason) ?? reason.ToString() : string.Empty;

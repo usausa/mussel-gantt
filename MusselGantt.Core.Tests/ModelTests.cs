@@ -222,6 +222,46 @@ public sealed class ModelTests
     }
 
     [Fact]
+    public void GroupsKeepConstraintsButCannotTakeNewOnes()
+    {
+        var constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, Nov(9));
+        var gantt = Create(Task("g", Nov(2), Nov(4)) with { Constraint = constraint }, Task("h", Nov(2), Nov(2)));
+        gantt.Add(Task("a", Nov(3), Nov(4), "g"));
+        gantt.Add(Task("b", Nov(3), Nov(4), "h"));
+
+        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("g")! with { Constraint = constraint with { Date = Nov(10) } }));
+        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("h")! with { Constraint = constraint }));
+        gantt.Replace(gantt.Find("g")! with { Name = "Phase" });
+        Assert.Equal(constraint, gantt.Find("g")!.Constraint);
+        gantt.Replace(gantt.Find("g")! with { Constraint = null });
+        Assert.Null(gantt.Find("g")!.Constraint);
+    }
+
+    [Fact]
+    public void UndefinedConstraintTypesAreRefused()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(4)));
+        var undefined = new GanttConstraint((GanttConstraintType)99, Nov(2));
+
+        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("a")! with { Constraint = undefined }));
+        Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { Constraint = undefined }));
+    }
+
+    [Fact]
+    public void ConstraintChangesAreToldAndUndone()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(4)));
+        var events = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => events.Add(e);
+
+        gantt.Replace(gantt.Find("a")! with { Constraint = new GanttConstraint(GanttConstraintType.StartNoLaterThan, Nov(5)) });
+        gantt.Undo();
+
+        Assert.Equal(GanttChangeParts.Constraint, events[0].GetTaskChanges("a"));
+        Assert.Null(gantt.Find("a")!.Constraint);
+    }
+
+    [Fact]
     public void DatesAreLinkedAsInTheTable()
     {
         var gantt = Create(Task("a", Nov(2), Nov(4)), Milestone("m", Nov(4)));

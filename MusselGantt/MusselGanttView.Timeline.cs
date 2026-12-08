@@ -63,7 +63,7 @@ public sealed partial class MusselGanttView
                 var row = layout[index];
                 if ((RowBar(row) is { } data) && (data.Right > 0) && (data.Left < Axis.Width))
                 {
-                    items.Add(new IndicatorItem(index, data.Left, data.Right, data.StartDay, data.Tooltip, row == RowLayout.TotalRow ? TotalKey : data.Id));
+                    items.Add(new IndicatorItem(index, data.Left, data.Right, data.StartDay, data.Tooltip, row == RowLayout.TotalRow ? TotalKey : data.Id, data.Tentative));
                 }
             }
 
@@ -175,6 +175,14 @@ public sealed partial class MusselGanttView
         }
 
         builder.CloseElement();
+        if (rows && (ShownPreview is not null))
+        {
+            builder.OpenElement(820, "g");
+            builder.AddAttribute(821, "class", "mussel-gantt-origins");
+            AddOrigins(builder, frame, left, right);
+            builder.CloseElement();
+        }
+
         builder.OpenElement(12, "g");
         builder.AddAttribute(13, "class", "mussel-gantt-bars");
         if (rows)
@@ -430,7 +438,7 @@ public sealed partial class MusselGanttView
     private double EndX(int row, bool right)
     {
         var task = snapshot.Tasks[row];
-        if (IsMark(task, row))
+        if (IsMark(snapshot, task, row))
         {
             var center = Axis.X(task.Start) + (Axis.DayWidth / 2);
             var half = Geometry.MarkHalf(RowHeight, barHeight);
@@ -440,8 +448,21 @@ public sealed partial class MusselGanttView
         return right ? Axis.XEnd(task.Finish) : Axis.X(task.Start);
     }
 
-    private bool IsMark(GanttTask task, int row) =>
-        (snapshot.SizeAt(row) == 1) && ((task.Kind == GanttTaskKind.Milestone) || (!SingleDayBars && (task.Start == task.Finish)));
+    private static (double Left, double Right) Reach(BarRowData data)
+    {
+        var left = Math.Min(data.Left, (data.DeadlineX - Geometry.DeadlineHalf) ?? data.Left);
+        var right = Math.Max(Math.Max(data.Right, data.SlackEnd ?? data.Right), (data.DeadlineX + Geometry.DeadlineHalf) ?? data.Right);
+        if (data.ConstraintX is { } constraint)
+        {
+            left = Math.Min(left, constraint - Geometry.ConstraintTick);
+            right = Math.Max(right, constraint + Geometry.ConstraintTick);
+        }
+
+        return (left, right);
+    }
+
+    private bool IsMark(GanttSnapshot source, GanttTask task, int row) =>
+        (source.SizeAt(row) == 1) && ((task.Kind == GanttTaskKind.Milestone) || (!SingleDayBars && (task.Start == task.Finish)));
 
     private void AddBars(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
     {
@@ -454,7 +475,7 @@ public sealed partial class MusselGanttView
             {
                 var row = layout[index];
                 var data = RowBar(row);
-                if ((data is not null) && (Math.Max(Math.Max(data.Right, data.SlackEnd ?? data.Right), data.DeadlineX ?? data.Right) >= left) && (Math.Min(data.Left, data.DeadlineX ?? data.Left) <= right))
+                if ((data is not null) && (Reach(data).Right >= left) && (Reach(data).Left <= right))
                 {
                     items.Add(new BarBlockItem(data, index, row == RowLayout.TotalRow ? TotalKey : data.Id));
                 }
@@ -468,6 +489,24 @@ public sealed partial class MusselGanttView
             builder.AddComponentParameter(704, nameof(GanttBarBlock.Path), frame.Path);
             builder.CloseComponent();
         }
+    }
+
+    private void AddOrigins(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
+    {
+        var items = new List<BarBlockItem>();
+        for (var index = frame.FirstRow; index <= frame.LastRow; index++)
+        {
+            if ((layout[index] >= 0) && (BarRow(layout[index]) is { Origin: { } origin } data) && (origin.Right >= left) && (origin.Left <= right))
+            {
+                items.Add(new BarBlockItem(origin, index, data.Id));
+            }
+        }
+
+        builder.OpenComponent<GanttBarBlock>(830);
+        builder.AddComponentParameter(831, nameof(GanttBarBlock.Bars), items);
+        builder.AddComponentParameter(832, nameof(GanttBarBlock.RowHeight), RowHeight);
+        builder.AddComponentParameter(833, nameof(GanttBarBlock.Hatch), frame.Hatch);
+        builder.CloseComponent();
     }
 
     private void AddBaselines(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
@@ -555,7 +594,7 @@ public sealed partial class MusselGanttView
         var resources = TextFormats.Resources(snapshot, task, language);
         var label = BarLabel(task.Progress, resources, task.Name);
         BarRowData data;
-        if (IsMark(task, row))
+        if (IsMark(snapshot, task, row))
         {
             var center = Axis.X(task.Start) + (Axis.DayWidth / 2);
             var half = Geometry.MarkHalf(RowHeight, barHeight);
@@ -597,6 +636,21 @@ public sealed partial class MusselGanttView
             data = data with { DeadlineX = Axis.XEnd(deadline), DeadlineMissed = task.Finish > deadline };
         }
 
+        if (!group && (task.Constraint is { } constraint))
+        {
+            data = data with
+            {
+                ConstraintX = ConstraintRules.EndOf(constraint.Type) == GanttTaskEnd.Start ? Axis.X(constraint.Date) : Axis.XEnd(constraint.Date),
+                ConstraintSide = constraint.Type switch
+                {
+                    GanttConstraintType.StartNoEarlierThan or GanttConstraintType.FinishNoEarlierThan => ConstraintSide.Lower,
+                    GanttConstraintType.StartNoLaterThan or GanttConstraintType.FinishNoLaterThan => ConstraintSide.Upper,
+                    _ => ConstraintSide.Fixed
+                },
+                ConstraintBad = violations.Any(static x => x.Constraint is not null)
+            };
+        }
+
         data = data with
         {
             Group = group,
@@ -613,7 +667,7 @@ public sealed partial class MusselGanttView
             SlackEnd = !group && (slack > 0) && (critical?.Path.GetLateFinish(task.Id) is { } late) ? Axis.XEnd(late) : null,
             Classes = ClassesOf(task, row)
         };
-        return Remember(task.Id, Scheduled(data, status));
+        return Remember(task.Id, Tentative(task, Scheduled(data, status)));
     }
 
     private GanttScheduleStatus? ScheduleOf(GanttScheduleStatus? status) => ShowLateTasks || ShowProgressLine ? status : null;
@@ -711,6 +765,11 @@ public sealed partial class MusselGanttView
         if (task.Deadline is { } deadline)
         {
             builder.Append('\n').Append(deadlineLabel).Append(": ").Append(MissedText(task) ?? DateText(deadline));
+        }
+
+        if ((task.Constraint is { } constraint) && !snapshot.HasChildren(task.Id))
+        {
+            builder.Append('\n').Append(Gantt.EffectiveOptions.ConstraintTypeName(constraint.Type, uiCulture)).Append(": ").Append(DateText(constraint.Date));
         }
 
         return builder.ToString();

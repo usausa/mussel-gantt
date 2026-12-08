@@ -427,6 +427,14 @@ public sealed class GanttSnapshot
                 }
             }
 
+            for (var row = 0; row < snapshot.Tasks.Length; row++)
+            {
+                if (IsLeaf(row) && (ConstraintRules.Check(snapshot.Work, snapshot.Tasks[row]) is { } violation))
+                {
+                    builder.Add(violation);
+                }
+            }
+
             return builder.ToImmutable();
         }
 
@@ -451,7 +459,12 @@ public sealed class GanttSnapshot
 
             if (found.Count > 1)
             {
-                found.Sort((x, y) => order[x.Dependency.Key].CompareTo(order[y.Dependency.Key]));
+                found.Sort((x, y) => order[x.Dependency!.Key].CompareTo(order[y.Dependency!.Key]));
+            }
+
+            if (ConstraintRules.Check(snapshot.Work, snapshot.Tasks[row]) is { } constraint)
+            {
+                found.Add(constraint);
             }
 
             return [.. found];
@@ -487,11 +500,11 @@ public sealed class GanttSnapshot
             {
                 var (end, bound) = ScheduleRules.Bound(snapshot.Work, dependency, snapshot.Tasks[predecessorRow], !IsLeaf(predecessorRow), task);
                 var actual = end == GanttTaskEnd.Start ? task.Start : task.Finish;
-                return actual < bound ? new GanttViolation(dependency, task.Id, end, bound) : null;
+                return actual < bound ? new GanttViolation(task.Id, end, bound, dependency, null) : null;
             }
             catch (GanttException)
             {
-                return new GanttViolation(dependency, task.Id, GanttTaskEnd.Start, DateOnly.MaxValue);
+                return new GanttViolation(task.Id, GanttTaskEnd.Start, DateOnly.MaxValue, dependency, null);
             }
         }
     }

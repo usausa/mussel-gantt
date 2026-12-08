@@ -84,7 +84,7 @@ public sealed partial class MusselGanttView
     internal Task<ScriptCommitResult> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rejectionsSeen, GanttSelection? selection)
     {
         var writes = new List<CellWrite>();
-        foreach (var column in ColumnRange(fromColumn, toColumn).Where(static x => x.Kind is GanttColumnKind.Name or GanttColumnKind.Predecessors or GanttColumnKind.Resources or GanttColumnKind.Notes or GanttColumnKind.Deadline))
+        foreach (var column in ColumnRange(fromColumn, toColumn).Where(static x => x.Kind is GanttColumnKind.Name or GanttColumnKind.Predecessors or GanttColumnKind.Resources or GanttColumnKind.Notes or GanttColumnKind.Deadline or GanttColumnKind.Constraint))
         {
             foreach (var (id, _) in TaskRows(fromRow, toRow))
             {
@@ -126,6 +126,8 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Start => 1,
         GanttColumnKind.Finish => 2,
         GanttColumnKind.Duration => 3,
+        GanttColumnKind.Constraint => 4,
+        GanttColumnKind.ConstraintDate => 5,
         _ => 0
     };
 
@@ -135,6 +137,7 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Duration or GanttColumnKind.Start or GanttColumnKind.Finish => !group && ((permissions & GanttTaskPermissions.Dates) != 0),
         GanttColumnKind.Progress => !group && ((permissions & GanttTaskPermissions.Progress) != 0),
         GanttColumnKind.Predecessors => (permissions & GanttTaskPermissions.Dependencies) != 0,
+        GanttColumnKind.Constraint or GanttColumnKind.ConstraintDate => !group && ((permissions & GanttTaskPermissions.Constraints) != 0),
         _ => false
     };
 
@@ -458,6 +461,49 @@ public sealed partial class MusselGanttView
                 return reason;
             }
 
+            case GanttColumnKind.Constraint:
+            {
+                if (text.Trim().Length == 0)
+                {
+                    editor.ReplaceTask(task with { Constraint = null });
+                    return null;
+                }
+
+                if (ReadConstraintType(text) is not { } type)
+                {
+                    return new GanttReason(GanttReasonKind.Unreadable) { Arguments = [text.Trim()] };
+                }
+
+                if (task.Constraint?.Type != type)
+                {
+                    var date = ConstraintRules.EndOf(type) == GanttTaskEnd.Start ? task.Start : task.Finish;
+                    editor.ReplaceTask(task with { Constraint = new GanttConstraint(type, date) });
+                }
+
+                return null;
+            }
+
+            case GanttColumnKind.ConstraintDate:
+            {
+                if (text.Trim().Length == 0)
+                {
+                    return null;
+                }
+
+                if (task.Constraint is not { } constraint)
+                {
+                    return Reason(GanttReasonKind.NotAllowed);
+                }
+
+                var reason = TextFormats.ReadDate(text, language, fresh ? today : constraint.Date, out var date);
+                if (reason is null)
+                {
+                    editor.ReplaceTask(task with { Constraint = constraint with { Date = date } });
+                }
+
+                return reason;
+            }
+
             case GanttColumnKind.Predecessors:
             {
                 var (dependencies, reason) = TextFormats.ReadPredecessors(current, task.Id, text, Numbering, language);
@@ -490,6 +536,34 @@ public sealed partial class MusselGanttView
 
         return null;
     }
+
+    private GanttConstraintType? ReadConstraintType(string text)
+    {
+        var value = TextReading.ToHalfwidth(text).Trim();
+        var options = Gantt.EffectiveOptions;
+        foreach (var type in Enum.GetValues<GanttConstraintType>())
+        {
+            if (String.Equals(value, options.ConstraintTypeName(type, uiCulture), StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(value, GanttTexts.English.ConstraintTypes.GetValueOrDefault(type), StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(value, type.ToString(), StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(value, ConstraintAbbreviation(type), StringComparison.OrdinalIgnoreCase))
+            {
+                return type;
+            }
+        }
+
+        return null;
+    }
+
+    private static string ConstraintAbbreviation(GanttConstraintType type) => type switch
+    {
+        GanttConstraintType.StartNoEarlierThan => "SNET",
+        GanttConstraintType.StartNoLaterThan => "SNLT",
+        GanttConstraintType.FinishNoEarlierThan => "FNET",
+        GanttConstraintType.FinishNoLaterThan => "FNLT",
+        GanttConstraintType.MustStartOn => "MSO",
+        _ => "MFO"
+    };
 
     private List<string> ReadResources(SnapshotEditor editor, string text, GanttSnapshot current, Dictionary<string, string> names)
     {

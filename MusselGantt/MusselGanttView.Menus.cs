@@ -14,7 +14,7 @@ public sealed partial class MusselGanttView
         [GanttCommands.InsertTask, GanttCommands.Delete],
         [GanttCommands.Indent, GanttCommands.Outdent],
         [GanttCommands.Link, GanttCommands.Unlink],
-        [GanttCommands.TaskPath, GanttCommands.CriticalPath, GanttCommands.Baseline],
+        [GanttCommands.TaskPath, GanttCommands.CriticalPath, GanttCommands.Baseline, GanttCommands.ChangePreview],
         [GanttCommands.TaskInformation]
     ];
 

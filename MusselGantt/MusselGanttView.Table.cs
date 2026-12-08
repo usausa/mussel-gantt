@@ -132,6 +132,7 @@ public sealed partial class MusselGanttView
         var compared = viewColumns.HasBaseline ? ComparisonOf() : null;
         var baseline = compared?.GetBaseline(task.Id);
         var variance = compared?.GetVariance(task.Id);
+        var constraint = group ? null : task.Constraint;
         return new TableRowData(RowKind.Task, task, TextFormats.Number(snapshot, task.Id, Numbering), snapshot.LevelAt(row), group, task.Name)
         {
             Toggle = group && layout.CanToggle(row),
@@ -142,6 +143,7 @@ public sealed partial class MusselGanttView
             Resources = TextFormats.Resources(snapshot, task, language),
             Progress = task.Progress,
             Manual = task.Mode == GanttTaskMode.Manual,
+            Asap = task.Mode == GanttTaskMode.AsSoonAsPossible,
             Notes = FirstLine(task.Notes),
             NotesText = task.Notes ?? string.Empty,
             Slack = SlackText(task.Id),
@@ -153,6 +155,10 @@ public sealed partial class MusselGanttView
             DeadlineEdit = task.Deadline is { } edit ? EditDate(edit) : string.Empty,
             DeadlineDay = (task.Deadline ?? task.Finish).DayNumber,
             DeadlineIssue = MissedText(task),
+            Constraint = constraint is { } shown ? Gantt.EffectiveOptions.ConstraintTypeName(shown.Type, uiCulture) : string.Empty,
+            ConstraintDate = constraint is { } dated ? DateText(dated.Date) : string.Empty,
+            ConstraintDateEdit = constraint is { } edited ? EditDate(edited.Date) : string.Empty,
+            ConstraintDay = (constraint?.Date ?? task.Start).DayNumber,
             ModeText = Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
             StartEdit = EditDate(task.Start),
             FinishEdit = EditDate(task.Finish),
@@ -164,6 +170,7 @@ public sealed partial class MusselGanttView
             StartIssue = Issues(violations, GanttTaskEnd.Start),
             FinishIssue = Issues(violations, GanttTaskEnd.Finish),
             Late = LateLine(ShowLateTasks && (progressAsOf is { } asOf) ? snapshot.ScheduleAt(row, asOf) : null),
+            Tentative = TentativeOf(task, row),
             Color = colors.TryGetValue(task.Id, out var color) ? ColorValue(color) : null,
             Classes = ClassesOf(task, row)
         };
@@ -213,8 +220,14 @@ public sealed partial class MusselGanttView
 
     private string ViolationText(GanttViolation violation)
     {
-        var format = Gantt.EffectiveOptions.ViolationText(violation.End, uiCulture) ?? "{0} {1}";
+        var options = Gantt.EffectiveOptions;
         var required = violation.Required == DateOnly.MaxValue ? string.Empty : DateText(violation.Required);
-        return TextFormats.Fill(format, required, TextFormats.Dependency(snapshot, violation.Dependency, Numbering, language));
+        if (violation.Dependency is { } dependency)
+        {
+            return TextFormats.Fill(options.ViolationText(violation.End, uiCulture) ?? "{0} {1}", required, TextFormats.Dependency(snapshot, dependency, Numbering, language));
+        }
+
+        var type = violation.Constraint!.Value.Type;
+        return TextFormats.Fill(options.ConstraintViolationText(type, uiCulture) ?? "{0} {1}", required, options.ConstraintTypeName(type, uiCulture));
     }
 }

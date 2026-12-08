@@ -88,6 +88,8 @@ public static class GanttCommands
 
     public const string SaveBaseline = nameof(SaveBaseline);
 
+    public const string ChangePreview = nameof(ChangePreview);
+
     public const string ReapplyFilter = nameof(ReapplyFilter);
 
     public const string ClearFilter = nameof(ClearFilter);

@@ -93,7 +93,7 @@ public sealed class TaskPathViewTests : BunitContext
         var after = await view.InvokeAsync(() => view.Instance.MenuAsync("task", null, null));
 
         Assert.False(before.Single(static x => x.Name == GanttCommands.TaskPath).Checked);
-        Assert.All(before.Where(static x => x.Name is not (GanttCommands.TaskPath or GanttCommands.CriticalPath)), static x => Assert.Null(x.Checked));
+        Assert.All(before.Where(static x => x.Name is not (GanttCommands.TaskPath or GanttCommands.CriticalPath or GanttCommands.ChangePreview)), static x => Assert.Null(x.Checked));
         Assert.True(after.Single(static x => x.Name == GanttCommands.TaskPath).Checked);
         Assert.Equal("Task Path", after.Single(static x => x.Name == GanttCommands.TaskPath).Label);
         Assert.Equal([true], changes);

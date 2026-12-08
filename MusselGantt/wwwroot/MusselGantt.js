@@ -9,6 +9,7 @@ const EdgeZone = 40;
 const EdgeStep = 16;
 const MaxFillRows = 1000;
 const ReasonDuration = 3000;
+const PreviewGap = 12;
 const NoBreakSpace = String.fromCharCode(0xA0);
 const ExportProperties = [
     ['fill', true, 'rgb(0, 0, 0)'],
@@ -55,7 +56,7 @@ const SearchLimit = 3660;
 const Selected = 'mussel-gantt-selected';
 const InputSelector = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false" i])';
 const SvgNamespace = 'http://www.w3.org/2000/svg';
-const Permission = { dates: 1, progress: 2, dependencies: 4, other: 8, all: 15 };
+const Permission = { dates: 1, progress: 2, dependencies: 4, other: 8, constraints: 16, all: 31 };
 const ElementKind = { bar: 0, row: 1, dependency: 2, background: 3 };
 const LinkTypeNames = ['FS', 'SS', 'FF', 'SF'];
 
@@ -929,6 +930,8 @@ export function attach(root, dotnet, options) {
         setResources: names => view.setResources(names),
         select: (tasks, links, active, column, rows, row) => view.selectFromHost(tasks, links, active, column, rows, row),
         showReason: text => view.showReason(text),
+        showPreview: lines => view.showPreview(lines),
+        hidePreview: () => view.hidePreview(),
         writeClipboard: text => view.writeClipboard(text),
         openDependency: info => view.openDependency(info),
         zoomCommand: name => view.zoomCommand(name),
@@ -1016,6 +1019,9 @@ class GanttView {
         this.inFlight = new Set();
         this.rejections = 0;
         this.waiting = false;
+        this.preview = null;
+        this.previewWaits = new Set();
+        this.sending = null;
         this.press = null;
         this.drag = null;
         this.linking = null;
@@ -1132,10 +1138,25 @@ class GanttView {
 
     answered(promise) {
         let timer = 0;
+        let arm = null;
         const limit = new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error('No answer')), AnswerLimit);
+            const expire = () => {
+                if (this.preview) {
+                    this.previewWaits.add(arm);
+                    return;
+                }
+
+                reject(new Error('No answer'));
+            };
+            arm = () => {
+                timer = setTimeout(expire, AnswerLimit);
+            };
+            arm();
         });
-        return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+        return Promise.race([promise, limit]).finally(() => {
+            clearTimeout(timer);
+            this.previewWaits.delete(arm);
+        });
     }
 
     track(promise) {
@@ -1684,7 +1705,7 @@ class GanttView {
     }
 
     editable() {
-        return !this.state.readOnly && !this.waiting;
+        return !this.state.readOnly && !this.waiting && !this.preview;
     }
 
     allows(task, permission) {
@@ -2299,6 +2320,16 @@ class GanttView {
             return;
         }
 
+        if (this.preview) {
+            e.preventDefault();
+            const indicator = e.target.closest('.mussel-gantt-indicator');
+            if (indicator) {
+                this.startPress(e, false, this.indicatorHit(indicator), false);
+            }
+
+            return;
+        }
+
         if (this.editState === 'committing') {
             e.preventDefault();
             return;
@@ -2491,7 +2522,7 @@ class GanttView {
 
     longPress() {
         const press = this.press;
-        if (!press || press.moved || (press.hit.kind === 'indicator')) {
+        if (!press || press.moved || (press.hit.kind === 'indicator') || this.preview) {
             return;
         }
 
@@ -2530,6 +2561,10 @@ class GanttView {
 
     tap(press, e) {
         const hit = press.hit;
+        if (this.preview && (hit.kind !== 'indicator')) {
+            return;
+        }
+
         switch (hit.kind) {
             case 'row':
                 this.selectTask(hit.id, hit.row, e, true);
@@ -3556,6 +3591,7 @@ class GanttView {
         }
 
         let result = null;
+        this.sending = entry;
         try {
             result = await this.answered(call());
         } catch {
@@ -3563,6 +3599,7 @@ class GanttView {
             this.rejections = AllRejections;
         }
 
+        this.sending = null;
         this.waiting = false;
         for (const ghost of entry.ghosts) {
             ghost.removeAttribute('data-pending');
@@ -3640,6 +3677,134 @@ class GanttView {
         this.settlePending();
     }
 
+    showPreview(lines) {
+        this.hideReason();
+        if (!this.preview) {
+            this.cancelDrag();
+            this.cancelLinking();
+            this.closeMenu();
+            if (this.isEditing()) {
+                this.finishEdit();
+            }
+
+            const band = html('div', 'mussel-gantt-preview');
+            band.setAttribute('role', 'group');
+            const text = html('div', 'mussel-gantt-preview-text');
+            const buttons = html('div', 'mussel-gantt-preview-buttons');
+            const confirm = html('button', 'mussel-gantt-preview-confirm', this.texts.confirmText ?? '');
+            const cancel = html('button', 'mussel-gantt-preview-cancel', this.texts.cancelText ?? '');
+            for (const button of [confirm, cancel]) {
+                button.type = 'button';
+            }
+
+            confirm.addEventListener('click', () => this.answerPreview(true));
+            cancel.addEventListener('click', () => this.answerPreview(false));
+            buttons.append(confirm, cancel);
+            band.append(text, buttons);
+            this.float().append(band);
+            if (this.dialog) {
+                this.dialog.element.hidden = true;
+            }
+
+            this.preview = { band, text, buttons: [confirm, cancel], answered: false, point: this.sending?.point ?? this.reasonPoint() };
+            this.root.classList.add('mussel-gantt-previewing');
+            confirm.focus();
+        }
+
+        const preview = this.preview;
+        preview.text.replaceChildren(...lines.map(line => html('div', null, line)));
+        this.placePreview(preview);
+        this.announce(lines.join(' '));
+    }
+
+    placePreview(preview) {
+        const rect = this.root.getBoundingClientRect();
+        const width = preview.band.offsetWidth;
+        const height = preview.band.offsetHeight;
+        const x = Math.max(rect.left, Math.min(preview.point.x, rect.right - width));
+        const below = preview.point.y + PreviewGap;
+        const y = below + height <= rect.bottom ? below : Math.max(rect.top, preview.point.y - PreviewGap - height);
+        preview.band.style.left = `${Math.round(x)}px`;
+        preview.band.style.top = `${Math.round(y)}px`;
+    }
+
+    previewKey(e) {
+        const name = keyName(e, this.mac);
+        const buttons = this.preview.buttons;
+        const focused = buttons.indexOf(document.activeElement);
+        if ((name === 'Enter') || (name === 'Space')) {
+            e.preventDefault();
+            if (focused >= 0) {
+                buttons[focused].click();
+            } else if (name === 'Enter') {
+                this.answerPreview(true);
+            }
+
+            return;
+        }
+
+        if (name === 'Escape') {
+            e.preventDefault();
+            this.answerPreview(false);
+            return;
+        }
+
+        if ((name === 'Tab') || (name === 'Shift+Tab')) {
+            e.preventDefault();
+            const step = name === 'Tab' ? 1 : buttons.length - 1;
+            buttons[(Math.max(focused, 0) + step) % buttons.length].focus();
+            return;
+        }
+
+        const command = name ? this.commandMap.get(commandKey(name)) : null;
+        if (command?.local) {
+            e.preventDefault();
+            this.runCommand(command, null, true);
+            return;
+        }
+
+        if (name) {
+            e.preventDefault();
+        }
+    }
+
+    answerPreview(confirmed) {
+        const preview = this.preview;
+        if (!preview || preview.answered) {
+            return;
+        }
+
+        preview.answered = true;
+        for (const button of preview.buttons) {
+            button.disabled = true;
+        }
+
+        this.dotnet.invokeMethodAsync('AnswerPreview', confirmed).catch(() => { });
+    }
+
+    hidePreview() {
+        const preview = this.preview;
+        if (!preview) {
+            return;
+        }
+
+        this.preview = null;
+        preview.band.remove();
+        this.root.classList.remove('mussel-gantt-previewing');
+        const waits = [...this.previewWaits];
+        this.previewWaits.clear();
+        for (const arm of waits) {
+            arm();
+        }
+
+        if (this.dialog) {
+            this.dialog.element.hidden = false;
+            this.dialog.element.querySelector('select, input, button')?.focus();
+        } else {
+            this.focus();
+        }
+    }
+
     showReason(text, point, sticky) {
         this.hideReason();
         if (!text) {
@@ -3676,7 +3841,7 @@ class GanttView {
     }
 
     click(e) {
-        if (this.editState === 'committing') {
+        if (this.preview || (this.editState === 'committing')) {
             return;
         }
 
@@ -3695,7 +3860,7 @@ class GanttView {
 
     doubleClick(e) {
         const target = document.elementFromPoint(e.clientX, e.clientY) ?? e.target;
-        if (!this.root.contains(target) || target.closest('.mussel-gantt-float')) {
+        if (this.preview || !this.root.contains(target) || target.closest('.mussel-gantt-float')) {
             return;
         }
 
@@ -3748,6 +3913,11 @@ class GanttView {
     }
 
     keyDown(e) {
+        if (this.preview) {
+            this.previewKey(e);
+            return;
+        }
+
         if (this.dialog?.element.contains(e.target)) {
             return;
         }
@@ -3917,7 +4087,7 @@ class GanttView {
         }
 
         e.preventDefault();
-        if (this.pointerType === 'touch') {
+        if (this.preview || (this.pointerType === 'touch')) {
             return;
         }
 
@@ -4452,9 +4622,9 @@ class GanttView {
     }
 
     showList(all) {
-        const modes = this.texts.modes ?? [];
+        const choices = (this.columnKind(this.selection.active?.col) === 'Constraint' ? this.texts.constraintTypes : this.texts.modes) ?? [];
         const text = this.sink.value;
-        const items = all ? modes.slice() : filterItems(modes, text);
+        const items = all ? choices.slice() : filterItems(choices, text);
         this.closePopup();
         if (items.length === 0) {
             return;
@@ -4598,7 +4768,7 @@ class GanttView {
         }
 
         this.announce(result?.reason);
-        if (this.state.revert || !result) {
+        if (this.state.revert || !result?.reason) {
             this.finishEdit();
             then?.();
             this.showReason(result?.reason ?? '', this.cellPoint(cell), true);
@@ -5154,8 +5324,10 @@ class GanttView {
             case 'Start':
             case 'Finish':
             case 'Deadline':
+            case 'ConstraintDate':
                 return 'calendar';
             case 'Mode':
+            case 'Constraint':
                 return 'list';
             case 'Resources':
                 return 'check';
@@ -5640,7 +5812,7 @@ class GanttView {
             target.removeEventListener('pointermove', move);
             target.removeEventListener('pointerup', up);
             target.removeEventListener('pointercancel', up);
-            if (!moved && (ev.type === 'pointerup') && cell && !this.pinch) {
+            if (!moved && (ev.type === 'pointerup') && cell && !this.pinch && !this.preview) {
                 this.focus();
                 this.cellDown(cell, ev);
             }

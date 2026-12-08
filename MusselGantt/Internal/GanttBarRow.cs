@@ -75,6 +75,11 @@ internal sealed class GanttBarRow : ComponentBase
             classes.Append(" mussel-gantt-off-path");
         }
 
+        if (data.Tentative)
+        {
+            classes.Append(" mussel-gantt-tentative");
+        }
+
         if (data.Classes.Length > 0)
         {
             classes.Append(' ').Append(data.Classes);
@@ -150,6 +155,29 @@ internal sealed class GanttBarRow : ComponentBase
             AddDeadline(builder, deadline, data.DeadlineMissed);
         }
 
+        if (data.ConstraintX is { } constraint)
+        {
+            AddConstraint(builder, constraint, data.ConstraintSide, data.ConstraintBad);
+        }
+
+        builder.CloseElement();
+    }
+
+    private void AddConstraint(RenderTreeBuilder builder, double x, ConstraintSide side, bool bad)
+    {
+        var top = Svg.Number(Geometry.ConstraintInset);
+        var bottom = Svg.Number(RowHeight - Geometry.ConstraintInset);
+        var center = Svg.Number(x);
+        var before = Svg.Number(x - Geometry.ConstraintTick);
+        var after = Svg.Number(x + Geometry.ConstraintTick);
+        builder.OpenElement(150, "path");
+        builder.AddAttribute(151, "class", bad ? "mussel-gantt-constraint mussel-gantt-constraint-bad" : "mussel-gantt-constraint");
+        builder.AddAttribute(152, "d", side switch
+        {
+            ConstraintSide.Lower => $"M{after} {top}H{center}V{bottom}H{after}",
+            ConstraintSide.Upper => $"M{before} {top}H{center}V{bottom}H{before}",
+            _ => $"M{before} {top}H{after}M{center} {top}V{bottom}M{before} {bottom}H{after}"
+        });
         builder.CloseElement();
     }
 

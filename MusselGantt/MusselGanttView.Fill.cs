@@ -104,12 +104,20 @@ public sealed partial class MusselGanttView
             case GanttColumnKind.Start:
             case GanttColumnKind.Finish:
             case GanttColumnKind.Deadline:
+            case GanttColumnKind.ConstraintDate:
             {
                 var dates = new DateOnly[tasks.Count];
                 for (var i = 0; i < tasks.Count; i++)
                 {
                     var task = tasks[i];
-                    if ((column.Kind == GanttColumnKind.Start ? task.Start : column.Kind == GanttColumnKind.Finish ? task.Finish : task.Deadline) is not { } date)
+                    var source = column.Kind switch
+                    {
+                        GanttColumnKind.Start => task.Start,
+                        GanttColumnKind.Finish => task.Finish,
+                        GanttColumnKind.Deadline => task.Deadline,
+                        _ => current.HasChildren(task.Id) ? null : task.Constraint?.Date
+                    };
+                    if (source is not { } date)
                     {
                         return Copy;
                     }
@@ -201,6 +209,8 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
         GanttColumnKind.Notes => task.Notes ?? string.Empty,
         GanttColumnKind.Deadline => task.Deadline is { } deadline ? EditDate(deadline) : string.Empty,
+        GanttColumnKind.Constraint => (task.Constraint is { } constraint) && !current.HasChildren(task.Id) ? Gantt.EffectiveOptions.ConstraintTypeName(constraint.Type, uiCulture) : string.Empty,
+        GanttColumnKind.ConstraintDate => (task.Constraint is { } dated) && !current.HasChildren(task.Id) ? EditDate(dated.Date) : string.Empty,
         _ => null
     };
 

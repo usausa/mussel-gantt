@@ -74,7 +74,8 @@ public enum GanttTaskPermissions
     Progress = 2,
     Dependencies = 4,
     Other = 8,
-    All = Dates | Progress | Dependencies | Other
+    Constraints = 16,
+    All = Dates | Progress | Dependencies | Other | Constraints
 }
 
 public enum GanttElementKind

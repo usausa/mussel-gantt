@@ -108,6 +108,10 @@ public static class SampleSchedules
             Link(gantt, "fix", "prepare");
             Link(gantt, "prepare", "launch");
             gantt.Reschedule();
+            Constrain(gantt, "api", GanttConstraintType.StartNoEarlierThan, gantt.Snapshot.AddWorkingDays(gantt.Find("api")!.Start, 1));
+            Constrain(gantt, "review", GanttConstraintType.MustStartOn, gantt.Find("review")!.Start);
+            Constrain(gantt, "launch", GanttConstraintType.FinishNoLaterThan, gantt.Snapshot.AddWorkingDays(gantt.Find("launch")!.Finish, 5));
+            gantt.Replace(gantt.Find("join")! with { Mode = GanttTaskMode.AsSoonAsPossible });
             gantt.SetProgress("needs", 100);
             gantt.SetProgress("survey", 100);
             gantt.SetProgress("approve", 100);
@@ -132,6 +136,9 @@ public static class SampleSchedules
 
     private static void Milestone(Gantt gantt, string id, string name, string parent, DateOnly date) =>
         gantt.Add(new GanttTask { Id = id, Name = name, ParentId = parent, Kind = GanttTaskKind.Milestone, Start = date, Finish = date });
+
+    private static void Constrain(Gantt gantt, string id, GanttConstraintType type, DateOnly date) =>
+        gantt.Replace(gantt.Find(id)! with { Constraint = new GanttConstraint(type, date) });
 
     private static void Link(Gantt gantt, string from, string to, GanttDependencyType type = GanttDependencyType.FinishToStart, int lag = 0) =>
         gantt.Connect(new GanttDependency { PredecessorId = from, SuccessorId = to, Type = type, Lag = new GanttLag(lag) });

@@ -240,7 +240,7 @@ internal static class TaskPaths
     private static bool Movable(GanttSnapshot snapshot, int row)
     {
         var task = snapshot.Tasks[row];
-        return (snapshot.SizeAt(row) == 1) && (task.Mode == GanttTaskMode.Auto) && (task.Progress == 0);
+        return (snapshot.SizeAt(row) == 1) && ConstraintRules.IsMoving(task);
     }
 
     private static bool Anchors(GanttSnapshot snapshot, int group, int leaf, GanttDependencyType type) =>

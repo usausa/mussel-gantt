@@ -258,6 +258,17 @@ public sealed partial class MusselGanttView
 
             var refused = prepare is null ? null : await HandleAsync(turn, prepare).ConfigureAwait(true);
             var current = refused is not null ? new CommitPlan(refused, null, null) : plan();
+            if (Previews(current))
+            {
+                if (await PreviewAsync(current, plan).ConfigureAwait(true) is not { } confirmed)
+                {
+                    rejections++;
+                    return new ScriptCommitResult(false, Gantt.Snapshot.Version, null, rejections);
+                }
+
+                current = confirmed;
+            }
+
             if ((current.Rejection is null) && current.Preview!.HasChanges)
             {
                 var start = Gantt.Snapshot;

@@ -9,7 +9,7 @@ internal static class GanttJsonFormat
 {
     public const string FormatName = "mussel-gantt";
 
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     private const string DateFormat = "yyyy-MM-dd";
 
@@ -22,6 +22,16 @@ internal static class GanttJsonFormat
         (DayOfWeek.Thursday, "thursday"),
         (DayOfWeek.Friday, "friday"),
         (DayOfWeek.Saturday, "saturday")
+    ];
+
+    private static readonly (GanttConstraintType Type, string Name)[] ConstraintNames =
+    [
+        (GanttConstraintType.StartNoEarlierThan, "startNoEarlierThan"),
+        (GanttConstraintType.StartNoLaterThan, "startNoLaterThan"),
+        (GanttConstraintType.FinishNoEarlierThan, "finishNoEarlierThan"),
+        (GanttConstraintType.FinishNoLaterThan, "finishNoLaterThan"),
+        (GanttConstraintType.MustStartOn, "mustStartOn"),
+        (GanttConstraintType.MustFinishOn, "mustFinishOn")
     ];
 
     private static JsonTypeInfo<GanttJsonDocument> DocumentInfo => GanttJsonContext.Default.GanttJsonDocument;
@@ -121,7 +131,13 @@ internal static class GanttJsonFormat
         Finish = group ? null : FormatDate(task.Finish),
         Deadline = task.Deadline is { } deadline ? FormatDate(deadline) : null,
         Progress = group || (task.Progress == 0) ? null : task.Progress,
-        Mode = task.Mode == GanttTaskMode.Manual ? "manual" : null,
+        Mode = task.Mode switch
+        {
+            GanttTaskMode.Manual => "manual",
+            GanttTaskMode.AsSoonAsPossible => "asSoonAsPossible",
+            _ => null
+        },
+        Constraint = task.Constraint is { } constraint ? new GanttJsonConstraint { Type = ConstraintNames.First(x => x.Type == constraint.Type).Name, Date = FormatDate(constraint.Date) } : null,
         Parent = task.ParentId,
         Notes = String.IsNullOrEmpty(task.Notes) ? null : task.Notes,
         Color = task.Color,
@@ -485,6 +501,12 @@ internal static class GanttJsonFormat
                 ReportTask(GanttIssueSeverity.Warning, GanttIssueKind.InvalidDeadline, id);
             }
 
+            var constraint = ReadConstraint(json.Constraint);
+            if ((json.Constraint is not null) && (constraint is null))
+            {
+                ReportTask(GanttIssueSeverity.Warning, GanttIssueKind.InvalidConstraint, id);
+            }
+
             var progress = 0;
             if (!group && (json.Progress is { } value))
             {
@@ -521,13 +543,37 @@ internal static class GanttJsonFormat
                 Finish = finish,
                 Deadline = deadline,
                 Progress = progress,
-                Mode = String.Equals(json.Mode, "manual", StringComparison.OrdinalIgnoreCase) ? GanttTaskMode.Manual : GanttTaskMode.Auto,
+                Mode = json.Mode switch
+                {
+                    _ when String.Equals(json.Mode, "manual", StringComparison.OrdinalIgnoreCase) => GanttTaskMode.Manual,
+                    _ when String.Equals(json.Mode, "asSoonAsPossible", StringComparison.OrdinalIgnoreCase) => GanttTaskMode.AsSoonAsPossible,
+                    _ => GanttTaskMode.Auto
+                },
+                Constraint = constraint,
                 ParentId = parent,
                 Notes = json.Notes,
                 Color = Color(json.Color),
                 ResourceIds = [.. assigned],
                 Data = ReadData(id, json.Data)
             };
+        }
+
+        private static GanttConstraint? ReadConstraint(GanttJsonConstraint? json)
+        {
+            if ((json is null) || (ReadDate(json.Date) is not { } date))
+            {
+                return null;
+            }
+
+            foreach (var (type, name) in ConstraintNames)
+            {
+                if (String.Equals(json.Type, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new GanttConstraint(type, date);
+                }
+            }
+
+            return null;
         }
 
         private object? ReadData(string id, JsonElement? data)

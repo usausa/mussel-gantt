@@ -12,7 +12,7 @@ internal readonly record struct BarBlockItem(BarRowData Data, int Index, object 
 
 internal readonly record struct BaselineItem(string Id, int Index, double Left, double Right, bool Mark, bool OverMark, bool Dimmed, string Classes);
 
-internal readonly record struct IndicatorItem(int Index, double Left, double Right, int Start, string Tooltip, object Key);
+internal readonly record struct IndicatorItem(int Index, double Left, double Right, int Start, string Tooltip, object Key, bool Tentative);
 
 internal readonly record struct LinkItem(GanttDependency Dependency, LinkData Data);
 
@@ -214,7 +214,7 @@ internal sealed class GanttIndicatorBlock : ComponentBase
         {
             builder.OpenElement(0, "div");
             builder.SetKey(item.Key);
-            builder.AddAttribute(1, "class", "mussel-gantt-indicator");
+            builder.AddAttribute(1, "class", item.Tentative ? "mussel-gantt-indicator mussel-gantt-indicator-tentative" : "mussel-gantt-indicator");
             builder.AddAttribute(2, "data-row", item.Index);
             builder.AddAttribute(3, "data-left", Svg.Number(item.Left));
             builder.AddAttribute(4, "data-right", Svg.Number(item.Right));

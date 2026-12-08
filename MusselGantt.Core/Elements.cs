@@ -22,6 +22,8 @@ public sealed record GanttTask
 
     public GanttTaskMode Mode { get; init; }
 
+    public GanttConstraint? Constraint { get; init; }
+
     public string? ParentId { get; init; }
 
     public string? Notes { get; init; }
@@ -43,6 +45,7 @@ public sealed record GanttTask
          (Deadline == other.Deadline) &&
          (Progress == other.Progress) &&
          (Mode == other.Mode) &&
+         (Constraint == other.Constraint) &&
          String.Equals(ParentId, other.ParentId, StringComparison.Ordinal) &&
          String.Equals(Notes, other.Notes, StringComparison.Ordinal) &&
          String.Equals(Color, other.Color, StringComparison.Ordinal) &&
@@ -60,6 +63,7 @@ public sealed record GanttTask
         hash.Add(Deadline);
         hash.Add(Progress);
         hash.Add(Mode);
+        hash.Add(Constraint);
         hash.Add(ParentId, StringComparer.Ordinal);
         hash.Add(Notes, StringComparer.Ordinal);
         hash.Add(Color, StringComparer.Ordinal);
@@ -72,6 +76,8 @@ public sealed record GanttTask
         return hash.ToHashCode();
     }
 }
+
+public readonly record struct GanttConstraint(GanttConstraintType Type, DateOnly Date);
 
 public readonly record struct GanttLag(int Value, GanttLagUnit Unit = GanttLagUnit.WorkingDays);
 

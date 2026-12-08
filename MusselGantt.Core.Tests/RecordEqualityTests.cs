@@ -15,6 +15,8 @@ public sealed class RecordEqualityTests
         Assert.NotEqual(task, task with { ResourceIds = ["b", "a"] });
         Assert.NotEqual(task, task with { Name = "other" });
         Assert.NotEqual(task, task with { Deadline = Nov(4) });
+        Assert.NotEqual(task, task with { Constraint = new GanttConstraint(GanttConstraintType.MustStartOn, Nov(2)) });
+        Assert.NotEqual(task, task with { Mode = GanttTaskMode.AsSoonAsPossible });
         Assert.NotEqual(task, task with { Data = new object() });
     }
 

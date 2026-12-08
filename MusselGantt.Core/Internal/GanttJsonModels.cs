@@ -38,6 +38,8 @@ internal sealed record GanttJsonTask
 
     public string? Mode { get; init; }
 
+    public GanttJsonConstraint? Constraint { get; init; }
+
     public string? Parent { get; init; }
 
     public string? Notes { get; init; }
@@ -47,6 +49,13 @@ internal sealed record GanttJsonTask
     public IReadOnlyList<string?>? Resources { get; init; }
 
     public JsonElement? Data { get; init; }
+}
+
+internal sealed record GanttJsonConstraint
+{
+    public string? Type { get; init; }
+
+    public string? Date { get; init; }
 }
 
 internal sealed record GanttJsonDependency

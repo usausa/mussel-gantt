@@ -475,6 +475,47 @@ public sealed class BindingIntakeTests
         Assert.Empty(gantt.Snapshot.Tasks);
     }
 
+    [Fact]
+    public void ConstraintsAreReadFromTwoPropertiesAndWrittenBack()
+    {
+        var job = Item(1, "a", Nov(2), Nov(3));
+        job.Limit = GanttConstraintType.StartNoEarlierThan;
+        job.LimitDate = At(Nov(9));
+        var project = new Project { Jobs = [job] };
+        var gantt = new Gantt();
+        gantt.Bind(project).Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Constraint(static x => x.Limit, static x => x.LimitDate));
+        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(9)), gantt.Find("1")!.Constraint);
+
+        job.LimitDate = At(Nov(16));
+        Assert.Equal((At(Nov(16)), At(Nov(17))), (job.Begin, job.End));
+
+        gantt.Replace(gantt.Find("1")! with { Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, Nov(20)) });
+        Assert.Equal((GanttConstraintType.MustFinishOn, At(Nov(20))), (job.Limit, job.LimitDate));
+        Assert.Equal((At(Nov(19)), At(Nov(20))), (job.Begin, job.End));
+
+        gantt.Replace(gantt.Find("1")! with { Constraint = null });
+        Assert.Null(job.Limit);
+        Assert.Null(job.LimitDate);
+    }
+
+    [Fact]
+    public void AnItemWithOnlyOneConstraintPropertyHasNoConstraintAndKeepsIt()
+    {
+        var card = new Card { Key = "a", Begin = Nov(2), End = Nov(3), Rule = GanttConstraintType.StartNoEarlierThan };
+        var board = new Board { Cards = [card] };
+        var gantt = new Gantt();
+        gantt.Bind(board).Tasks(static x => x.Cards, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End).Constraint(static x => x.Rule, static x => x.RuleDate));
+
+        gantt.Shift("a", 1);
+
+        Assert.Null(gantt.Find("a")!.Constraint);
+        Assert.Equal((Nov(3), Nov(4), GanttConstraintType.StartNoEarlierThan), (card.Begin, card.End, card.Rule));
+
+        card.RuleDate = Nov(9);
+
+        Assert.Equal((Nov(9), Nov(10)), (card.Begin, card.End));
+    }
+
     private static DateTime At(DateOnly date) => date.ToDateTime(TimeOnly.MinValue);
 
     private static Job Item(int id, string title, DateOnly begin, DateOnly end, int? parent = null, int order = 0) =>
@@ -538,6 +579,10 @@ public sealed class BindingIntakeTests
         public int Order { get; set => Set(ref field, value); }
 
         public string? Memo { get; set => Set(ref field, value); }
+
+        public GanttConstraintType? Limit { get; set => Set(ref field, value); }
+
+        public DateTime? LimitDate { get; set => Set(ref field, value); }
     }
 
     private sealed class Step : Notifier
@@ -575,6 +620,10 @@ public sealed class BindingIntakeTests
         public DateOnly Begin { get; set => Set(ref field, value); }
 
         public DateOnly End { get; set => Set(ref field, value); }
+
+        public GanttConstraintType? Rule { get; set => Set(ref field, value); }
+
+        public DateOnly? RuleDate { get; set => Set(ref field, value); }
     }
 
     private sealed class Viewer

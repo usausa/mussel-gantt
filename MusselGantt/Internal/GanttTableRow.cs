@@ -154,6 +154,18 @@ internal sealed class GanttTableRow : ComponentBase
             classes += " mussel-gantt-issue";
         }
 
+        var tentative = kind switch
+        {
+            GanttColumnKind.Start => TentativeCells.Start,
+            GanttColumnKind.Finish => TentativeCells.Finish,
+            GanttColumnKind.Duration => TentativeCells.Duration,
+            _ => TentativeCells.None
+        };
+        if ((data.Tentative & tentative) != TentativeCells.None)
+        {
+            classes += " mussel-gantt-tentative";
+        }
+
         if ((kind == GanttColumnKind.Progress) && (data.Late is not null))
         {
             classes += " mussel-gantt-late";
@@ -189,13 +201,14 @@ internal sealed class GanttTableRow : ComponentBase
         if ((data.Kind == RowKind.Task) && (EditText(kind) is { } edit))
         {
             builder.AddAttribute(26, "data-edit", edit);
-            if (kind is GanttColumnKind.Start or GanttColumnKind.Finish or GanttColumnKind.Deadline)
+            if (kind is GanttColumnKind.Start or GanttColumnKind.Finish or GanttColumnKind.Deadline or GanttColumnKind.ConstraintDate)
             {
                 builder.AddAttribute(27, "data-day", kind switch
                 {
                     GanttColumnKind.Start => data.StartDay,
                     GanttColumnKind.Finish => data.FinishDay,
-                    _ => data.DeadlineDay
+                    GanttColumnKind.Deadline => data.DeadlineDay,
+                    _ => data.ConstraintDay
                 });
             }
         }
@@ -254,6 +267,12 @@ internal sealed class GanttTableRow : ComponentBase
                     AddIssue(builder, issue);
                     builder.AddContent(34, data.Deadline);
                     break;
+                case GanttColumnKind.Constraint:
+                    AddText(builder, data.Constraint);
+                    break;
+                case GanttColumnKind.ConstraintDate:
+                    AddText(builder, data.ConstraintDate);
+                    break;
                 default:
                     if ((column.Template is { } template) && (data.Task is { } task))
                     {
@@ -282,6 +301,8 @@ internal sealed class GanttTableRow : ComponentBase
             GanttColumnKind.Duration or GanttColumnKind.Start or GanttColumnKind.Finish => !data.Group && ((permissions & GanttTaskPermissions.Dates) != 0),
             GanttColumnKind.Progress => !data.Group && ((permissions & GanttTaskPermissions.Progress) != 0),
             GanttColumnKind.Predecessors => (permissions & GanttTaskPermissions.Dependencies) != 0,
+            GanttColumnKind.Constraint => !data.Group && ((permissions & GanttTaskPermissions.Constraints) != 0),
+            GanttColumnKind.ConstraintDate => !data.Group && (data.Constraint.Length > 0) && ((permissions & GanttTaskPermissions.Constraints) != 0),
             _ => false
         };
     }
@@ -293,6 +314,8 @@ internal sealed class GanttTableRow : ComponentBase
         GanttColumnKind.Mode => Data.ModeText,
         GanttColumnKind.Notes => Data.NotesText,
         GanttColumnKind.Deadline => Data.DeadlineEdit,
+        GanttColumnKind.Constraint => Data.Constraint,
+        GanttColumnKind.ConstraintDate => Data.ConstraintDateEdit,
         GanttColumnKind.Progress => Data.Progress.ToString(CultureInfo.InvariantCulture),
         _ => null
     };
@@ -346,7 +369,8 @@ internal sealed class GanttTableRow : ComponentBase
 
     private void AddMode(RenderTreeBuilder builder)
     {
-        if (!Data.Manual)
+        var data = Data;
+        if (!data.Manual && !data.Asap)
         {
             return;
         }
@@ -356,7 +380,7 @@ internal sealed class GanttTableRow : ComponentBase
         builder.AddAttribute(82, "viewBox", "0 0 16 16");
         builder.AddAttribute(83, "aria-hidden", "true");
         builder.OpenElement(84, "path");
-        builder.AddAttribute(85, "d", "M5 1h6l-1 5 3 3v1H9v5l-1 1-1-1v-5H3V9l3-3z");
+        builder.AddAttribute(85, "d", data.Manual ? ModeMarks.Pin : ModeMarks.Asap);
         builder.CloseElement();
         builder.CloseElement();
     }

@@ -161,6 +161,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private GanttSnapshot? baselineParameter;
 
+    private bool? changePreviewParameter;
+
+    private bool showChangePreview;
+
     private GanttBaselineComparison? comparison;
 
     private ITimer? midnight;
@@ -287,6 +291,12 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     [Parameter]
     public EventCallback<GanttSnapshot> BaselineSaved { get; set; }
+
+    [Parameter]
+    public bool ShowChangePreview { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> ShowChangePreviewChanged { get; set; }
 
     [Parameter]
     public IReadOnlyList<GanttMarker>? Markers { get; set; }
@@ -583,6 +593,17 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             }
         }
 
+        if (ShowChangePreview != changePreviewParameter)
+        {
+            var refresh = changePreviewParameter is not null;
+            changePreviewParameter = ShowChangePreview;
+            showChangePreview = ShowChangePreview;
+            if (refresh)
+            {
+                Commands.Refresh();
+            }
+        }
+
         UpdateFilter(load);
         StartClock();
     }
@@ -596,7 +617,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private void Prepare()
     {
-        var current = Gantt.Snapshot;
+        var shownPreview = ShownPreview;
+        var current = shownPreview?.After ?? Gantt.Snapshot;
         var options = Gantt.EffectiveOptions;
         var culture = Culture ?? CultureInfo.CurrentCulture;
         if ((languageKey is not { } key) || !ReferenceEquals(key.Options, options) || !key.Culture.Equals(culture))
@@ -665,7 +687,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             taskClasses.Clear();
         }
 
-        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered);
+        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered, shownPreview);
         if (!Equals(rowsKey, tableRowsKey))
         {
             tableRowsKey = rowsKey;
@@ -674,7 +696,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             totalRow = null;
         }
 
-        var barsKey = (current, Axis, colors, BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), language, uiCulture.Name, Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null);
+        var barsKey = (current, Axis, colors, BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), language, uiCulture.Name, Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, shownPreview);
         if (!Equals(barsKey, barRowsKey))
         {
             barRowsKey = barsKey;
@@ -843,6 +865,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             subscribed.Changed -= OnGanttChanged;
         }
 
+        previewing?.Answer.TrySetResult(false);
         var replaced = subscribed is not null;
         subscribed = gantt;
         if (gantt is null)
@@ -880,6 +903,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
                 await RenameAsync(e.RenamedTasks).ConfigureAwait(true);
             }
 
+            await RefreshPreviewAsync().ConfigureAwait(true);
             StateHasChanged();
             Prepare();
             await PruneSelectionAsync().ConfigureAwait(true);

@@ -134,6 +134,8 @@ internal sealed record ScriptTexts
 
     public required IReadOnlyList<string> Modes { get; init; }
 
+    public required IReadOnlyList<string> ConstraintTypes { get; init; }
+
     public required string YearMonth { get; init; }
 
     public required string ListSeparator { get; init; }
@@ -159,6 +161,8 @@ internal sealed record ScriptTexts
     public required string OkText { get; init; }
 
     public required string CancelText { get; init; }
+
+    public required string ConfirmText { get; init; }
 }
 
 internal sealed record ScriptMenuEntry(string Name, string Label, string? Key, bool Enabled, string? Argument, bool? Checked = null);

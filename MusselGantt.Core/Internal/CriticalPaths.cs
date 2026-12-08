@@ -37,10 +37,30 @@ internal static class CriticalPaths
                 }
             }
 
-            slack[row] = value ?? 0;
+            var days = value ?? 0;
+            if (LatestFinish(snapshot, work, row) is { } latestFinish)
+            {
+                days = Math.Min(days, work.Between(task.Finish, latestFinish));
+            }
+
+            slack[row] = days;
         }
 
         return Result(snapshot, work, slack, slackLimit);
+    }
+
+    private static DateOnly? LatestFinish(GanttSnapshot snapshot, WorkCalendar work, int row)
+    {
+        var latest = ConstraintRules.LatestFinish(work, snapshot.Tasks[row]);
+        for (var node = row; node >= 0; node = snapshot.ParentAt(node))
+        {
+            if (snapshot.Tasks[node].Deadline is { } deadline)
+            {
+                latest = (latest is { } current) && (current <= deadline) ? current : deadline;
+            }
+        }
+
+        return latest;
     }
 
     private static GanttCriticalPath Result(GanttSnapshot snapshot, WorkCalendar work, int?[] slack, int slackLimit)
