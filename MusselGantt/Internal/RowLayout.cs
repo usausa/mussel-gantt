@@ -126,9 +126,9 @@ internal sealed class RowLayout
 
     public int this[int index] => rows[index];
 
-    public static RowLayout ForResources(GanttSnapshot snapshot, IReadOnlyCollection<string> collapsed, bool total, IReadOnlySet<string>? filtered = null)
+    public static RowLayout ForResources(GanttSnapshot snapshot, IReadOnlyCollection<string> collapsed, bool total, IReadOnlySet<string>? filtered = null, bool hourly = false)
     {
-        var built = new ResourceRows(snapshot, collapsed, filtered);
+        var built = new ResourceRows(snapshot, collapsed, filtered, hourly);
         if (total)
         {
             built.Add(TotalRow, -1, 0, false, 1);
@@ -138,7 +138,7 @@ internal sealed class RowLayout
         {
             if ((resource.ParentId is null) || (snapshot.FindResource(resource.ParentId) is null))
             {
-                built.AddResource(resource, 0);
+                built.AddResource(resource);
             }
         }
 
@@ -148,6 +148,29 @@ internal sealed class RowLayout
     }
 
     public int ResourceAt(int index) => resources?[index] ?? -1;
+
+    public bool SameRows(RowLayout other)
+    {
+        if ((Count != other.Count) || (ByResource != other.ByResource))
+        {
+            return false;
+        }
+
+        for (var i = 0; i < Count; i++)
+        {
+            var row = this[i];
+            var otherRow = other[i];
+            var resource = ResourceAt(i);
+            var otherResource = other.ResourceAt(i);
+            if ((row >= 0 ? (otherRow < 0) || !String.Equals(Snapshot.Tasks[row].Id, other.Snapshot.Tasks[otherRow].Id, StringComparison.Ordinal) : row != otherRow) ||
+                (resource >= 0 ? (otherResource < 0) || !String.Equals(Snapshot.Resources[resource].Id, other.Snapshot.Resources[otherResource].Id, StringComparison.Ordinal) : resource != otherResource))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public int LevelAt(int index) => levels?[index] ?? 0;
 
@@ -201,6 +224,8 @@ internal sealed class RowLayout
     }
 
     public int AnchorOf(int taskRow) => anchors[taskRow];
+
+    public int AnchorOf(string id) => Snapshot.RowOf(id) is >= 0 and var row ? anchors[row] : -1;
 
     public bool IsShown(int taskRow) => (anchors[taskRow] >= 0) && (rows[anchors[taskRow]] == taskRow);
 
@@ -366,6 +391,8 @@ internal sealed class RowLayout
 
         private readonly IReadOnlySet<string>? filtered;
 
+        private readonly bool hourly;
+
         private readonly Dictionary<string, int> indexes;
 
         private readonly HashSet<int> hiddenRows = [];
@@ -374,11 +401,12 @@ internal sealed class RowLayout
 
         private readonly Dictionary<int, int> stackedAnchors = [];
 
-        public ResourceRows(GanttSnapshot snapshot, IReadOnlyCollection<string> collapsed, IReadOnlySet<string>? filtered)
+        public ResourceRows(GanttSnapshot snapshot, IReadOnlyCollection<string> collapsed, IReadOnlySet<string>? filtered, bool hourly)
         {
             this.snapshot = snapshot;
             this.collapsed = collapsed;
             this.filtered = filtered;
+            this.hourly = hourly;
             Anchors = new int[snapshot.Tasks.Length];
             Array.Fill(Anchors, -1);
             indexes = new Dictionary<string, int>(snapshot.Resources.Length, StringComparer.Ordinal);
@@ -415,41 +443,47 @@ internal sealed class RowLayout
             Units.Add(units);
         }
 
-        public void AddResource(GanttResource resource, int level)
+        public void AddResource(GanttResource root)
         {
-            var resourceIndex = indexes[resource.Id];
-            var tasks = Shown(snapshot.AssignedRowsOf(resource.Id).Select(static x => x.Row));
-            var children = snapshot.ChildResourcesOf(resource.Id);
-            var parent = (tasks.Count > 0) || (children.Count > 0);
-            var index = Rows.Count;
-            if (!parent || !collapsed.Contains(resource.Id))
+            var stack = new Stack<(GanttResource Resource, int Level)>();
+            stack.Push((root, 0));
+            while (stack.Count > 0)
             {
-                Add(ResourceRow, resourceIndex, level, parent, 1);
-                AddTasks(tasks, resourceIndex, level + 1);
-                foreach (var child in children)
+                var (resource, level) = stack.Pop();
+                var resourceIndex = indexes[resource.Id];
+                var tasks = Shown(snapshot.AssignedRowsOf(resource.Id).Select(static x => x.Row));
+                var children = snapshot.ChildResourcesOf(resource.Id);
+                var parent = (tasks.Count > 0) || (children.Count > 0);
+                var index = Rows.Count;
+                if (!parent || !collapsed.Contains(resource.Id))
                 {
-                    AddResource(child, level + 1);
+                    Add(ResourceRow, resourceIndex, level, parent, 1);
+                    AddTasks(tasks, resourceIndex, level + 1);
+                    for (var i = children.Count - 1; i >= 0; i--)
+                    {
+                        stack.Push((children[i], level + 1));
+                    }
+
+                    continue;
                 }
 
-                return;
-            }
-
-            var units = 1;
-            if (children.Count == 0)
-            {
-                var stacked = Stack(tasks);
-                Lanes[index] = stacked;
-                foreach (var (row, _) in stacked)
+                var units = 1;
+                if (children.Count == 0)
                 {
-                    stackedAnchors.TryAdd(row, index);
-                    Stacked.Add(row);
+                    var stacked = Stack(tasks);
+                    Lanes[index] = stacked;
+                    foreach (var (row, _) in stacked)
+                    {
+                        stackedAnchors.TryAdd(row, index);
+                        Stacked.Add(row);
+                    }
+
+                    units = Math.Max(1, stacked.Length == 0 ? 1 : stacked.Max(static x => x.Lane) + 1);
                 }
 
-                units = Math.Max(1, stacked.Length == 0 ? 1 : stacked.Max(static x => x.Lane) + 1);
+                Add(ResourceRow, resourceIndex, level, true, units);
+                Hide(resource, index);
             }
-
-            Add(ResourceRow, resourceIndex, level, true, units);
-            Hide(resource, index);
         }
 
         public void AnchorHidden()
@@ -501,14 +535,21 @@ internal sealed class RowLayout
 
         private void Hide(GanttResource resource, int index)
         {
-            foreach (var row in Shown(snapshot.AssignedRowsOf(resource.Id).Select(static x => x.Row)))
+            var stack = new Stack<GanttResource>();
+            stack.Push(resource);
+            while (stack.Count > 0)
             {
-                hiddenAnchors.TryAdd(row, index);
-            }
+                var current = stack.Pop();
+                foreach (var row in Shown(snapshot.AssignedRowsOf(current.Id).Select(static x => x.Row)))
+                {
+                    hiddenAnchors.TryAdd(row, index);
+                }
 
-            foreach (var child in snapshot.ChildResourcesOf(resource.Id))
-            {
-                Hide(child, index);
+                var children = snapshot.ChildResourcesOf(current.Id);
+                for (var i = children.Count - 1; i >= 0; i--)
+                {
+                    stack.Push(children[i]);
+                }
             }
         }
 
@@ -531,18 +572,19 @@ internal sealed class RowLayout
 
         private (int Row, int Lane)[] Stack(List<int> tasks)
         {
-            var order = tasks.Order(Comparer<int>.Create((x, y) =>
+            var spans = new List<(int Row, long Start, long End)>(tasks.Count);
+            foreach (var row in tasks)
             {
-                var compared = snapshot.Tasks[x].Start.CompareTo(snapshot.Tasks[y].Start);
-                return compared != 0 ? compared : x.CompareTo(y);
-            }));
-            var ends = new List<DateTime>();
-            var result = new List<(int Row, int Lane)>(tasks.Count);
-            foreach (var row in order)
+                var (start, end) = SpanOf(snapshot.Tasks[row]);
+                spans.Add((row, start, end));
+            }
+
+            spans.Sort(static (x, y) => x.Start != y.Start ? x.Start.CompareTo(y.Start) : x.Row.CompareTo(y.Row));
+            var ends = new List<long>();
+            var result = new List<(int Row, int Lane)>(spans.Count);
+            foreach (var (row, start, end) in spans)
             {
-                var task = snapshot.Tasks[row];
-                var end = task.Finish > task.Start ? task.Finish : new DateTime(Math.Min(task.Start.Ticks + 1, DateTime.MaxValue.Ticks));
-                var lane = ends.FindIndex(x => x <= task.Start);
+                var lane = ends.FindIndex(x => x <= start);
                 if (lane < 0)
                 {
                     lane = ends.Count;
@@ -557,6 +599,18 @@ internal sealed class RowLayout
             }
 
             return [.. result];
+        }
+
+        private (long Start, long End) SpanOf(GanttTask task)
+        {
+            if (!hourly)
+            {
+                return (Dates.Day(task.Start).DayNumber, Dates.FinishDay(task.Start, task.Finish).DayNumber + 1L);
+            }
+
+            var start = 2 * TimePlace.Minutes(task.Start);
+            var finish = 2 * TimePlace.Minutes(task.Finish);
+            return finish > start ? (start, finish) : (start - 1, start + 1);
         }
     }
 }

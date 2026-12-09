@@ -23,6 +23,8 @@ internal sealed class SnapshotEditor
 
     private readonly Dictionary<string, GanttResource> resourceById;
 
+    private Dictionary<string, int>? resourcePositions;
+
     private readonly HashSet<string> pushFrom = new(StringComparer.Ordinal);
 
     private readonly HashSet<string> regroup = new(StringComparer.Ordinal);
@@ -162,7 +164,7 @@ internal sealed class SnapshotEditor
             pushFrom.Add(task.Id);
         }
 
-        if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None))
+        if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None) && !Changes.Tasks.IsAdded(task.Id))
         {
             Recount(task, before);
         }
@@ -376,7 +378,7 @@ internal sealed class SnapshotEditor
             task,
             duration == 0
                 ? task with { Kind = GanttTaskKind.Milestone, Finish = task.Start }
-                : task with { Kind = GanttTaskKind.Task, Start = start, Finish = WorkOf(task).AddDays(start, duration, TimeSide.Finish) });
+                : task with { Kind = GanttTaskKind.Task, Start = start, Finish = ScheduleRules.FinishFrom(WorkOf(task), start, duration) });
     }
 
     public void SetWorkingTime(string id, TimeSpan time)
@@ -526,10 +528,20 @@ internal sealed class SnapshotEditor
         }
 
         CheckResource(resource);
+        CheckParents([resource]);
         var position = beforeId is null ? resources.Count : resources.FindIndex(x => String.Equals(x.Id, beforeId, StringComparison.Ordinal));
         if (position < 0)
         {
             throw new GanttException($"The resource '{beforeId}' does not exist.");
+        }
+
+        if (position == resources.Count)
+        {
+            resourcePositions?.Add(resource.Id, position);
+        }
+        else
+        {
+            resourcePositions = null;
         }
 
         resources.Insert(position, resource);
@@ -566,7 +578,7 @@ internal sealed class SnapshotEditor
             }
 
             var updated = child with { ParentId = parentId };
-            resources[resources.IndexOf(child)] = updated;
+            resources[PositionOf(child.Id)] = updated;
             resourceById[child.Id] = updated;
             Changes.Resources.MarkUpdated(child.Id, GanttChangeParts.Parent);
         }
@@ -577,6 +589,7 @@ internal sealed class SnapshotEditor
         }
 
         resources.RemoveAll(x => removed.Contains(x.Id));
+        resourcePositions = null;
         foreach (var (task, before) in affected)
         {
             var updated = task with { Assignments = [.. task.Assignments.Where(x => !removed.Contains(x.ResourceId))] };
@@ -586,29 +599,40 @@ internal sealed class SnapshotEditor
         }
     }
 
-    public void ReplaceResource(GanttResource resource)
+    public void ReplaceResource(GanttResource resource) => ReplaceResources([resource]);
+
+    public void ReplaceResources(IReadOnlyList<GanttResource> list)
     {
-        if (!resourceById.TryGetValue(resource.Id, out var original))
+        foreach (var resource in list)
         {
-            throw MissingResource(resource.Id);
+            if (!resourceById.ContainsKey(resource.Id))
+            {
+                throw MissingResource(resource.Id);
+            }
+
+            CheckResource(resource);
         }
 
-        CheckResource(resource);
-        var parts = SnapshotContent.PartsOf(original, resource);
-        if (parts == GanttChangeParts.None)
+        CheckParents(list);
+        foreach (var resource in list)
         {
-            return;
-        }
+            var original = resourceById[resource.Id];
+            var parts = SnapshotContent.PartsOf(original, resource);
+            if (parts == GanttChangeParts.None)
+            {
+                continue;
+            }
 
-        var affected = (parts & GanttChangeParts.Calendar) != GanttChangeParts.None
-            ? tasks.Values.Where(x => x.Assignments.Any(a => String.Equals(a.ResourceId, resource.Id, StringComparison.Ordinal))).Select(x => (Task: x, Work: WorkOf(x))).ToArray()
-            : [];
-        resources[resources.IndexOf(original)] = resource;
-        resourceById[resource.Id] = resource;
-        Changes.Resources.MarkUpdated(resource.Id, parts);
-        foreach (var (task, before) in affected)
-        {
-            Recount(task, before);
+            var affected = (parts & GanttChangeParts.Calendar) != GanttChangeParts.None
+                ? tasks.Values.Where(x => x.Assignments.Any(a => String.Equals(a.ResourceId, resource.Id, StringComparison.Ordinal))).Select(x => (Task: x, Work: WorkOf(x))).ToArray()
+                : [];
+            resources[PositionOf(resource.Id)] = resource;
+            resourceById[resource.Id] = resource;
+            Changes.Resources.MarkUpdated(resource.Id, parts);
+            foreach (var (task, before) in affected)
+            {
+                Recount(task, before);
+            }
         }
     }
 
@@ -635,7 +659,7 @@ internal sealed class SnapshotEditor
 
         var before = Patching ? [] : tasks.Values.Where(IsRecounted).Select(x => (x.Id, Work: WorkOf(x))).ToArray();
         var removed = Calendars.List.Select(static x => x.Id).Except(list.Select(static x => x.Id), StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        Calendars = new CalendarIndex(list, projectId);
+        Calendars = new CalendarIndex(list, projectId, Calendars);
         Changes.CalendarChanged = true;
         if (Patching)
         {
@@ -653,7 +677,7 @@ internal sealed class SnapshotEditor
             foreach (var resource in resources.Where(x => (x.CalendarId is { } id) && removed.Contains(id)).ToArray())
             {
                 var updated = resource with { CalendarId = null };
-                resources[resources.IndexOf(resource)] = updated;
+                resources[PositionOf(resource.Id)] = updated;
                 resourceById[resource.Id] = updated;
                 Changes.Resources.MarkUpdated(resource.Id, GanttChangeParts.Calendar);
             }
@@ -827,7 +851,7 @@ internal sealed class SnapshotEditor
 
     private static bool IsFinishBound(GanttDependencyType type) => type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish;
 
-    private void CheckResource(GanttResource resource)
+    private static void CheckResource(GanttResource resource)
     {
         if ((resource.Color is { } color) && !ColorValues.IsColor(color))
         {
@@ -838,19 +862,50 @@ internal sealed class SnapshotEditor
         {
             throw new GanttException($"The max units {resource.MaxUnits} of the resource '{resource.Id}' are below zero.");
         }
+    }
 
-        for (var parentId = resource.ParentId; parentId is not null; parentId = resourceById[parentId].ParentId)
+    private void CheckParents(IReadOnlyList<GanttResource> list)
+    {
+        var planned = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var resource in list)
         {
-            if (String.Equals(parentId, resource.Id, StringComparison.Ordinal))
+            planned[resource.Id] = resource.ParentId;
+        }
+
+        var done = new HashSet<string>(StringComparer.Ordinal);
+        var path = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var resource in list)
+        {
+            path.Clear();
+            for (var id = resource.Id; (id is not null) && !done.Contains(id); id = planned.TryGetValue(id, out var parentId) ? parentId : resourceById[id].ParentId)
             {
-                throw new GanttException($"The parents of the resource '{resource.Id}' make a cycle.");
+                if (!planned.ContainsKey(id) && !resourceById.ContainsKey(id))
+                {
+                    throw MissingResource(id);
+                }
+
+                if (!path.Add(id))
+                {
+                    throw new GanttException($"The parents of the resource '{id}' make a cycle.");
+                }
             }
 
-            if (!resourceById.ContainsKey(parentId))
+            done.UnionWith(path);
+        }
+    }
+
+    private int PositionOf(string id)
+    {
+        if (resourcePositions is null)
+        {
+            resourcePositions = new Dictionary<string, int>(resources.Count, StringComparer.Ordinal);
+            for (var i = 0; i < resources.Count; i++)
             {
-                throw MissingResource(parentId);
+                resourcePositions[resources[i].Id] = i;
             }
         }
+
+        return resourcePositions[id];
     }
 
     private static GanttException MilestoneParent(string id) => new($"The milestone '{id}' cannot have children.");
@@ -897,13 +952,19 @@ internal sealed class SnapshotEditor
 
     private void Recount(GanttTask task, WorkCalendar before)
     {
-        if (Patching || !IsRecounted(task))
+        if (Patching)
         {
             return;
         }
 
         var after = WorkOf(task);
         if (ReferenceEquals(before, after))
+        {
+            return;
+        }
+
+        pushFrom.Add(task.Id);
+        if (!IsRecounted(task))
         {
             return;
         }
@@ -915,12 +976,11 @@ internal sealed class SnapshotEditor
         }
 
         var start = after.Snap(task.Start, TimeSide.Start);
-        var finish = after.AddDays(start, duration, TimeSide.Finish);
+        var finish = ScheduleRules.FinishFrom(after, start, duration);
         if ((start != task.Start) || (finish != task.Finish))
         {
             tasks[task.Id] = task with { Start = start, Finish = finish };
             Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Dates);
-            pushFrom.Add(task.Id);
         }
     }
 

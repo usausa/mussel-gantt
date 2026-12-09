@@ -201,7 +201,8 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
     BindingRefusal? IBindingSide.CheckTaskId(string taskId) => null;
 
-    BindingRefusal? IBindingSide.CheckResourceId(string resourceId) => !id!.CanHold(resourceId) ? BindingRefusal.Id(resourceId, id.Name) : null;
+    BindingRefusal? IBindingSide.CheckResourceId(string resourceId) =>
+        !id!.CanHold(resourceId) ? BindingRefusal.Id(resourceId, id.Name) : (parent is not null) && !parent.CanHold(resourceId) ? BindingRefusal.Id(resourceId, parent.Name) : null;
 
     void IBindingSide.Rebind(GanttSnapshot snapshot)
     {
@@ -261,6 +262,12 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
         foreach (var resourceId in e.UpdatedResources)
         {
+            if (incoming.Remove(resourceId, out var arrived))
+            {
+                Untrack(resourceId);
+                Track(arrived, resourceId);
+            }
+
             if (items.TryGetValue(resourceId, out var item) && !dirty.Contains(item) && (e.After.FindResource(resourceId) is { } resource))
             {
                 remembered.AddOrUpdate(resource, item);
@@ -284,6 +291,18 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         ids[item] = change.NewId;
         id!.Write(item, change.NewId);
         remembered.AddOrUpdate(after.FindResource(change.NewId)!, item);
+        foreach (var child in after.ChildResourcesOf(change.NewId))
+        {
+            if (items.TryGetValue(child.Id, out var childItem))
+            {
+                if ((parent is not null) && String.Equals(parent.Read(childItem), change.OldId, StringComparison.Ordinal))
+                {
+                    parent.Write(childItem, change.NewId);
+                }
+
+                remembered.AddOrUpdate(child, childItem);
+            }
+        }
     }
 
     void IBindingSide.MarkAll() => all = true;
@@ -360,11 +379,12 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
             nextId = resourceId;
         }
 
+        var replaced = new List<GanttResource>();
         foreach (var item in changed)
         {
-            if (ids.TryGetValue(item, out var resourceId) && (editor.FindResource(resourceId) is { } existing))
+            if (present.Contains(item) && ids.TryGetValue(item, out var resourceId) && (editor.FindResource(resourceId) is { } existing))
             {
-                editor.ReplaceResource(ReadResource(item, resourceId, existing));
+                replaced.Add(ReadResource(item, resourceId, existing));
             }
         }
 
@@ -372,9 +392,11 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         {
             if (ReadResource(item, resourceId, null).ParentId is { } parentId)
             {
-                editor.ReplaceResource(editor.FindResource(resourceId)! with { ParentId = parentId });
+                replaced.Add(editor.FindResource(resourceId)! with { ParentId = parentId });
             }
         }
+
+        editor.ReplaceResources(replaced);
     }
 
     void IBindingSide.EndApply(bool applied)

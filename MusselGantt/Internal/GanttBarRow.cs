@@ -123,6 +123,11 @@ internal sealed class GanttBarRow : ComponentBase
                 builder.AddAttribute(153, "data-calendar", calendar);
             }
 
+            if (data.Times is { } times)
+            {
+                builder.AddAttribute(154, "data-times", times);
+            }
+
             if (data.Permissions != GanttTaskPermissions.All)
             {
                 builder.AddAttribute(7, "data-perm", (int)data.Permissions);

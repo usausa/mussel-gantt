@@ -95,6 +95,31 @@ public sealed class TimePrecisionTests : BunitContext
     }
 
     [Fact]
+    public void BarsThatDoNotFillTheirDaysGiveTheirTimesToTheScriptInTheDayPrecision()
+    {
+        var gantt = Hours();
+        gantt.Add(Task("b", Nov(4), Nov(5)));
+        var day = RenderView(gantt, GanttPrecision.Day, 24);
+        var hour = RenderView(gantt, GanttPrecision.Hour, 240);
+
+        Assert.Equal($"{Minutes(At(Nov(2), 10))} {Minutes(At(Nov(3), 15))}", day.Find(".mussel-gantt-task[data-id='a']").GetAttribute("data-times"));
+        Assert.Null(day.Find(".mussel-gantt-task[data-id='b']").GetAttribute("data-times"));
+        Assert.Null(hour.Find(".mussel-gantt-task[data-id='a']").GetAttribute("data-times"));
+    }
+
+    [Fact]
+    public void GoingBackToTheDayPrecisionBringsTheDayWidthUnderItsLimitAndReportsIt()
+    {
+        var reported = new List<double>();
+        var view = RenderView(Hours(), GanttPrecision.Hour, 1000, parameters => parameters.Add(static p => p.DayWidthChanged, reported.Add));
+
+        view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Day));
+
+        Assert.Equal(64, view.Instance.Axis.DayWidth);
+        Assert.Equal([64d], reported);
+    }
+
+    [Fact]
     public void TheOffHoursOfWorkingDaysAreShadedOnlyAtTheHourPrecision()
     {
         var view = RenderView(Hours(), GanttPrecision.Hour, 240);

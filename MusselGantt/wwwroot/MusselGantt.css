@@ -847,7 +847,8 @@ rect.mussel-gantt-baseline-bar {
     transform: scaleX(var(--mussel-gantt-inverse, 1));
 }
 
-.mussel-gantt-zooming .mussel-gantt-scale .mussel-gantt-day {
+.mussel-gantt-zooming .mussel-gantt-scale .mussel-gantt-day,
+.mussel-gantt-zooming .mussel-gantt-chart .mussel-gantt-load-text {
     transform-origin: center;
 }
 
@@ -1806,6 +1807,7 @@ rect.mussel-gantt-baseline-bar {
         --mussel-gantt-muted-text: HighlightText;
         --mussel-gantt-late: HighlightText;
         --mussel-gantt-violation: HighlightText;
+        --mussel-gantt-overallocation: HighlightText;
         --mussel-gantt-grid-lower: HighlightText;
         --mussel-gantt-selection: HighlightText;
         forced-color-adjust: none;

@@ -353,12 +353,12 @@ public sealed partial class MusselGanttView
         return task.Id;
     }
 
-    private GanttReason? ReadCellTime(string text, DateOnly reference, Func<DateOnly, DateTime> place, out DateTime value)
+    private GanttReason? ReadCellTime(string text, DateOnly reference, DateTime? current, Func<DateOnly, DateTime> place, out DateTime value)
     {
         if (!Hourly)
         {
             var dated = TextFormats.ReadDate(text, language, reference, out var day);
-            value = dated is null ? place(day) : default;
+            value = dated is not null ? default : (current is { } kept) && (day == reference) ? kept : place(day);
             return dated;
         }
 
@@ -484,7 +484,7 @@ public sealed partial class MusselGanttView
                 var start = kind == GanttColumnKind.Start;
                 var work = editor.WorkOf(task, false);
                 var end = !start || (task.Kind == GanttTaskKind.Milestone);
-                var reason = ReadCellTime(text, fresh ? today : start ? Dates.StartDay(task) : Dates.FinishDay(task), date => work.Place(date, end), out var time);
+                var reason = ReadCellTime(text, fresh ? today : start ? Dates.StartDay(task) : Dates.FinishDay(task), fresh ? null : start ? task.Start : task.Finish, date => work.Place(date, end), out var time);
                 if (reason is not null)
                 {
                     return reason;
@@ -519,7 +519,7 @@ public sealed partial class MusselGanttView
                 }
 
                 var work = editor.WorkOf(task, editor.IsGroup(task.Id));
-                var reason = ReadCellTime(text, fresh ? today : task.Deadline is { } deadline ? Dates.EndDay(deadline) : Dates.FinishDay(task), work.DayEnd, out var time);
+                var reason = ReadCellTime(text, fresh ? today : task.Deadline is { } deadline ? Dates.EndDay(deadline) : Dates.FinishDay(task), fresh ? null : task.Deadline, work.DayEnd, out var time);
                 if (reason is null)
                 {
                     editor.ReplaceTask(task with { Deadline = time });
@@ -564,7 +564,7 @@ public sealed partial class MusselGanttView
 
                 var finish = ConstraintRules.AtFinish(constraint.Type, task.Kind == GanttTaskKind.Milestone);
                 var work = editor.WorkOf(task, false);
-                var reason = ReadCellTime(text, fresh ? today : Dates.ConstraintDay(constraint), date => work.Place(date, finish), out var time);
+                var reason = ReadCellTime(text, fresh ? today : Dates.ConstraintDay(constraint), fresh ? null : constraint.Date, date => work.Place(date, finish), out var time);
                 if (reason is null)
                 {
                     editor.ReplaceTask(task with { Constraint = constraint with { Date = time } });

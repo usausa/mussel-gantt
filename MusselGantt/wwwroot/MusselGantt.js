@@ -597,7 +597,7 @@ export function moveTimeTo(calendar, task, start) {
     }
 
     const duration = calendar.days(task.finish) - calendar.days(task.start);
-    return { start, finish: duration > 0 ? calendar.addDays(start, duration, 'finish') : start + (task.finish - task.start) };
+    return { start, finish: duration > 0 ? Math.max(start, calendar.addDays(start, duration, 'finish')) : start + (task.finish - task.start) };
 }
 
 export function shiftTimes(calendar, task, steps, elapsed, calendarDays) {
@@ -657,6 +657,91 @@ export function timeProgressAt(calendar, task, position) {
 
     const done = calendar.days(Math.max(task.start, Math.min(task.finish, position))) - calendar.days(task.start);
     return Math.max(0, Math.min(100, Math.round(done * 100 / duration)));
+}
+
+function calendarPair(info) {
+    return { day: createCalendar(info), time: createTimeCalendar(info) };
+}
+
+function endDayOf(minutes) {
+    const day = Math.floor(minutes / DayMinutes);
+    return (minutes > 0) && (minutes === day * DayMinutes) ? day - 1 : day;
+}
+
+export function dayDonePosition(calendar, task, times, progress) {
+    const left = task.start;
+    const right = task.finish + 1;
+    if (progress <= 0) {
+        return left;
+    }
+
+    if (progress >= 100) {
+        return right;
+    }
+
+    const from = calendar.days(times[0]);
+    const duration = calendar.days(times[1]) - from;
+    if (duration <= 0) {
+        return left + ((right - left) * progress / 100);
+    }
+
+    const done = from + (duration * progress / 100);
+    const fraction = done - Math.floor(done);
+    const time = calendar.atDays(done, 'finish');
+    const edge = fraction < 1e-9 ? endDayOf(time) + 1 : Math.floor(time / DayMinutes) + fraction;
+    return Math.max(left, Math.min(right, edge));
+}
+
+export function dayProgressAt(calendar, task, times, position) {
+    const from = calendar.days(times[0]);
+    const duration = calendar.days(times[1]) - from;
+    if (duration <= 0) {
+        const span = task.finish + 1 - task.start;
+        return Math.max(0, Math.min(100, Math.round((position - task.start) * 100 / span)));
+    }
+
+    const day = Math.floor(position);
+    const done = calendar.days(day * DayMinutes) + (calendar.isWorking(day) ? position - day : 0);
+    return Math.max(0, Math.min(100, Math.round((done - from) * 100 / duration)));
+}
+
+export function dayRangeTimes(calendar, task, start, finish, zone, alt) {
+    const dayStart = day => calendar.at(calendar.work(day * DayMinutes), 'start');
+    const dayEnd = day => calendar.at(calendar.work((day + 1) * DayMinutes), 'finish');
+    if (!task) {
+        return [dayStart(start), dayEnd(finish)];
+    }
+
+    const [first, last] = task.times ?? [dayStart(task.start), dayEnd(task.finish)];
+    if ((start === task.start) && (finish === task.finish)) {
+        return [first, last];
+    }
+
+    if (zone === 'start') {
+        return [dayStart(start), last];
+    }
+
+    if (zone === 'finish') {
+        return [first, dayEnd(finish)];
+    }
+
+    const shift = (start - task.start) * DayMinutes;
+    if (alt) {
+        return [first + shift, last + shift];
+    }
+
+    const moved = calendar.snap(first + shift, 'start');
+    return [moved, Math.max(moved, calendar.addDays(moved, calendar.days(last) - calendar.days(first), 'finish'))];
+}
+
+export function recountTimes(before, after, start, finish) {
+    const duration = before.days(finish) - before.days(start);
+    if (!(duration > 0)) {
+        return [start, finish];
+    }
+
+    const first = after.snap(start, 'start');
+    return [first, Math.max(first, after.addDays(first, duration, 'finish'))];
 }
 
 export function timeDonePosition(calendar, task, progress) {
@@ -1585,6 +1670,7 @@ class GanttView {
             rows,
             tops: this.tallTops(d.tall, rows),
             version: Number(d.version),
+            rowStamp: Number(d.rowStamp),
             window: { first: Number(d.first), last: Number(d.last), dayFirst: Number(d.firstDay), dayLast: Number(d.lastDay) }
         };
     }
@@ -1623,15 +1709,15 @@ class GanttView {
     }
 
     setTaskCalendars(calendars) {
-        this.taskCalendars = new Map(Object.entries(calendars).map(([key, info]) => [key, { day: createCalendar(info), time: createTimeCalendar(info) }]));
+        this.taskCalendars = new Map(Object.entries(calendars).map(([key, info]) => [key, calendarPair(info)]));
     }
 
     dayCalendarOf(task) {
-        return this.taskCalendars.get(task.calendar)?.day ?? this.calendar;
+        return task.calendars?.day ?? this.taskCalendars.get(task.calendar)?.day ?? this.calendar;
     }
 
     timeCalendarOf(task) {
-        return this.taskCalendars.get(task.calendar)?.time ?? this.timeCalendar;
+        return task.calendars?.time ?? this.taskCalendars.get(task.calendar)?.time ?? this.timeCalendar;
     }
 
     setTexts(texts) {
@@ -2108,10 +2194,12 @@ class GanttView {
             finish: Number(d.finish),
             progress: Number(d.progress ?? 0),
             calendar: d.calendar,
+            times: d.times ? d.times.split(' ').map(Number) : null,
             permissions: d.perm === undefined ? Permission.all : Number(d.perm),
             group: bar.classList.contains('mussel-gantt-group'),
             milestone: bar.classList.contains('mussel-gantt-milestone'),
             dot: bar.classList.contains('mussel-gantt-dot'),
+            manual: bar.classList.contains('mussel-gantt-manual'),
             height: parseFloat(getComputedStyle(bar).getPropertyValue('--mussel-gantt-bar-height')) || this.barHeight
         };
     }
@@ -2252,8 +2340,12 @@ class GanttView {
         return this.progressX(task, task.progress);
     }
 
-    progressX(task, progress) {
-        return this.startX(this.state.hourly ? timeDonePosition(this.timeCalendarOf(task), task, progress) : donePosition(this.dayCalendarOf(task), task, progress));
+    progressX(task, progress, times = task.times) {
+        if (this.state.hourly) {
+            return this.startX(timeDonePosition(this.timeCalendarOf(task), task, progress));
+        }
+
+        return this.startX(times ? dayDonePosition(this.timeCalendarOf(task), task, times, progress) : donePosition(this.dayCalendarOf(task), task, progress));
     }
 
     links() {
@@ -2892,6 +2984,7 @@ class GanttView {
             shift: this.shift,
             overTable: table,
             version: this.data().version,
+            rowStamp: this.data().rowStamp,
             event: e
         };
         const target = table ? window : this.scroller;
@@ -3148,7 +3241,7 @@ class GanttView {
         return formatDate(day, this.texts);
     }
 
-    rangeText(start, finish, milestone, task) {
+    rangeText(start, finish, milestone, task, zone, alt, times = null) {
         if (this.state.hourly) {
             if (milestone || (start === finish)) {
                 return formatDateTime(start, false, this.texts);
@@ -3164,8 +3257,11 @@ class GanttView {
             return this.dateText(start);
         }
 
-        const duration = (task ? this.dayCalendarOf(task) : this.calendar).count(start, finish);
-        return `${this.dateText(start)} – ${this.dateText(finish)}  ${duration}${this.texts.workingDayUnit ?? ''}`;
+        const calendar = task ? this.timeCalendarOf(task) : this.timeCalendar;
+        const [first, last] = times ?? dayRangeTimes(calendar, task, start, finish, zone, alt);
+        const unit = this.state.durationUnit ?? 0;
+        const value = unit === 0 ? calendar.days(last) - calendar.days(first) : (calendar.work(last) - calendar.work(first)) / (unit === 1 ? 60 : 1);
+        return `${this.dateText(start)} – ${this.dateText(finish)}  ${formatDuration(value, unit, this.texts)}`;
     }
 
     ghostOf(task) {
@@ -3183,7 +3279,7 @@ class GanttView {
         return ghost;
     }
 
-    shapeGhost(ghost, task, start, finish, progress) {
+    shapeGhost(ghost, task, start, finish, progress, zone = 'move', alt = false, times = null) {
         const d = this.data();
         const rowY = this.rowTop(task.row, d) + ((task.lane ?? 0) * d.rowHeight);
         if (task.milestone || task.dot || task.group) {
@@ -3194,7 +3290,9 @@ class GanttView {
         ghost.setAttribute('transform', `translate(0,${rowY})`);
         const left = this.startX(start, d);
         const right = this.finishX(finish, d);
-        const done = this.progressX({ ...task, start, finish }, progress);
+        const moved = (start !== task.start) || (finish !== task.finish);
+        const span = times ?? (!this.state.hourly && task.times && moved ? dayRangeTimes(this.timeCalendarOf(task), task, start, finish, zone, alt) : task.times);
+        const done = this.progressX({ ...task, start, finish }, progress, span);
         for (const rect of ghost.querySelectorAll('.mussel-gantt-rest, .mussel-gantt-frame')) {
             rect.setAttribute('x', left);
             rect.setAttribute('width', Math.max(0, right - left));
@@ -3218,7 +3316,7 @@ class GanttView {
         task.key = shadowKey(task);
         this.drag = { kind: 'bar', zone, task, ghost, press, start: task.start, finish: task.finish, progress: task.progress, moved: false, others: [], copies: [], count: 1, steps: 0, refused: null, row: task.row, lane: task.lane ?? 0 };
         if (this.state.byResource && (zone === 'move')) {
-            this.drag.drops = this.loadDrops(task);
+            this.drag.drops = this.loadDrops(task, press.rowStamp);
         }
 
         if ((zone === 'move') && (task.group || this.isSelected(task.id, task.row))) {
@@ -3231,11 +3329,11 @@ class GanttView {
         this.moveDrag(e);
     }
 
-    loadDrops(task) {
+    loadDrops(task, rowStamp) {
         const holder = { value: null };
-        this.dotnet.invokeMethodAsync('DropRows', task.id, task.row)
+        this.dotnet.invokeMethodAsync('DropRows', task.id, task.row, rowStamp)
             .then(value => {
-                holder.value = value || null;
+                holder.value = value?.marks ? { marks: value.marks, calendars: value.calendars, definitions: value.definitions.map(calendarPair) } : null;
                 if ((this.drag?.drops === holder) && this.pointer) {
                     this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
                 }
@@ -3246,7 +3344,7 @@ class GanttView {
 
     dropTarget(drag, p) {
         const task = drag.task;
-        const marks = drag.drops?.value;
+        const marks = drag.drops?.value?.marks;
         const kept = { row: task.row, lane: task.lane ?? 0 };
         if (!marks || (drag.count > 1)) {
             return kept;
@@ -3261,6 +3359,12 @@ class GanttView {
         const units = unitTop(d.tops, row + 1) - unitTop(d.tops, row);
         const lane = Math.max(0, Math.min(units - 1, Math.floor((p.y - this.rowTop(row, d)) / d.rowHeight)));
         return { row, lane };
+    }
+
+    dropCalendars(drag, row) {
+        const drops = drag.drops?.value;
+        const index = drops && (row !== drag.task.row) ? drops.calendars[row] : -1;
+        return index >= 0 ? drops.definitions[index] : null;
     }
 
     loadMove(id) {
@@ -3309,7 +3413,7 @@ class GanttView {
             } else if (this.state.byResource && (id === drag.task.id)) {
                 const copy = this.shadowOf(bar);
                 drag.copies.push(copy);
-                this.shapeGhost(copy.ghost, copy, drag.start, drag.finish, drag.progress);
+                this.shapeGhost(copy.ghost, copy, drag.start, drag.finish, drag.progress, drag.zone, Boolean(drag.alt));
             } else if (value && (ids ? ids.has(id) : runAt(value.rows, Number(bar.dataset.row)))) {
                 const other = this.shadowOf(bar);
                 drag.others.push(other);
@@ -3329,7 +3433,7 @@ class GanttView {
         const moved = this.state.hourly
             ? shiftTimes(this.timeCalendarOf(other), other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt))
             : shiftDates(this.dayCalendarOf(other), other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt));
-        this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress);
+        this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress, 'move', Boolean(drag.alt));
     }
 
     dropShadows(drag) {
@@ -3396,7 +3500,8 @@ class GanttView {
             const g = this.geometry(task);
             const progress = task.dot
                 ? Math.max(0, Math.min(100, Math.round((p.x - g.left) * 100 / Math.max(1, g.right - g.left))))
-                : this.state.hourly ? timeProgressAt(this.timeCalendarOf(task), task, this.valueAt(p.x, d)) : progressAt(this.dayCalendarOf(task), task, d.origin + (p.x / d.dayWidth));
+                : this.state.hourly ? timeProgressAt(this.timeCalendarOf(task), task, this.valueAt(p.x, d))
+                    : task.times ? dayProgressAt(this.timeCalendarOf(task), task, task.times, d.origin + (p.x / d.dayWidth)) : progressAt(this.dayCalendarOf(task), task, d.origin + (p.x / d.dayWidth));
             drag.progress = progress;
             this.shapeGhost(drag.ghost, task, task.start, task.finish, progress);
             for (const copy of drag.copies) {
@@ -3424,21 +3529,31 @@ class GanttView {
         const target = drag.zone === 'move' ? this.dropTarget(drag, p) : { row: task.row, lane: task.lane ?? 0 };
         drag.row = target.row;
         drag.lane = target.lane;
-        const placed = { ...task, row: target.row, lane: target.lane };
-        this.shapeGhost(drag.ghost, placed, result.start, result.finish, task.progress);
+        const calendars = drag.zone === 'move' ? this.dropCalendars(drag, target.row) : null;
+        const placed = { ...task, row: target.row, lane: target.lane, calendars };
+        let times = null;
+        if (calendars && !task.milestone && !task.group) {
+            const before = this.timeCalendarOf(task);
+            const span = this.state.hourly ? [result.start, result.finish] : dayRangeTimes(before, task, result.start, result.finish, drag.zone, alt);
+            const recounted = task.manual ? span : recountTimes(before, calendars.time, span[0], span[1]);
+            result = this.state.hourly ? { start: recounted[0], finish: recounted[1] } : { start: Math.floor(recounted[0] / DayMinutes), finish: endDayOf(recounted[1]) };
+            times = this.state.hourly ? null : recounted;
+        }
+
+        this.shapeGhost(drag.ghost, placed, result.start, result.finish, task.progress, drag.zone, alt, times);
         for (const copy of drag.copies) {
-            this.shapeGhost(copy.ghost, copy, result.start, result.finish, task.progress);
+            this.shapeGhost(copy.ghost, { ...copy, calendars }, result.start, result.finish, task.progress, drag.zone, alt, times);
         }
 
         if (drag.zone === 'move') {
-            drag.steps = this.state.hourly ? this.timeCalendar.work(result.start) - this.timeCalendar.work(task.start) : workingSteps(this.calendar, task.start, result.start);
+            drag.steps = this.state.hourly ? this.timeCalendar.work(drag.start) - this.timeCalendar.work(task.start) : workingSteps(this.calendar, task.start, drag.start);
             for (const other of drag.others) {
                 this.shapeShadow(drag, other);
             }
         }
 
         const g = this.geometry({ ...placed, start: result.start, finish: result.finish });
-        this.tag(this.rangeText(result.start, result.finish, task.milestone, task), g.left, g.top, false, drag.count);
+        this.tag(this.rangeText(result.start, result.finish, task.milestone, placed, drag.zone, alt, times), g.left, g.top, false, drag.count);
     }
 
     timeResult(drag, dx, alt, d) {
@@ -3540,7 +3655,7 @@ class GanttView {
         const shadows = [...drag.others, ...drag.copies];
         const entry = this.entry([drag.ghost, ...shadows.map(x => x.ghost)], [task.element, ...shadows.map(x => x.element)], point);
         if (reassigned) {
-            this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitReassignAsync', task.id, value, Boolean(drag.alt), drag.press.version, task.row, drag.row, this.rejections, this.selectionPayload()));
+            this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitReassignAsync', task.id, value, Boolean(drag.alt), drag.press.version, task.row, drag.row, drag.press.rowStamp, this.rejections, this.selectionPayload()));
             return;
         }
 

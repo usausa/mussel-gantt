@@ -10,6 +10,8 @@ public sealed partial class MusselGanttView
 {
     private const int NoDrop = -2;
 
+    internal static readonly ScriptDrops NoDrops = new(string.Empty, [], []);
+
     [Parameter]
     public EventCallback<GanttTaskChangingEventArgs> TaskChanging { get; set; }
 
@@ -40,7 +42,7 @@ public sealed partial class MusselGanttView
     [Parameter]
     public EventCallback<GanttDependencyCommittedEventArgs> DependencyCommitted { get; set; }
 
-    internal Task<ScriptCommitResult> CommitTaskAsync(GanttOperation operation, string id, long value, bool calendarDays, long startVersion, int rejectionsSeen, GanttSelection? selection, int fromRow = -1, int toRow = -1)
+    internal Task<ScriptCommitResult> CommitTaskAsync(GanttOperation operation, string id, long value, bool calendarDays, long startVersion, int rejectionsSeen, GanttSelection? selection, int fromRow = -1, int toRow = -1, int stamp = -1)
     {
         IReadOnlyList<string> ids = [id];
         return CommitAsync(
@@ -57,7 +59,7 @@ public sealed partial class MusselGanttView
 
                 var roots = MovedRoots(id, Selection.TaskIds);
                 ids = roots;
-                var (refusal, assignments) = roots.Count == 1 ? Reassignment(id, fromRow, toRow) : (null, null);
+                var (refusal, assignments) = roots.Count == 1 ? Reassignment(id, fromRow, toRow, stamp) : (null, null);
                 return refusal is null ? PlanMove(id, roots, value, calendarDays, startVersion, assignments) : Plan(refusal, static _ => { });
             },
             async changes =>
@@ -283,24 +285,48 @@ public sealed partial class MusselGanttView
         return new ScriptMove(roots.Count, null, rows);
     }
 
-    internal string DropRows(string id, int row)
+    internal ScriptDrops DropRows(string id, int row, int stamp)
     {
         var current = Gantt.Snapshot;
-        if (!ByResource || ReadOnly || (row < 0) || (row >= layout.Count) || (current.Find(id) is not { } task) || !Holds(row, current.RowOf(id)) ||
+        if (!ByResource || ReadOnly || (stamp != rowStamp) || (row < 0) || (row >= layout.Count) || (current.Find(id) is not { } task) || !Holds(row, current.RowOf(id)) ||
             !Allows(id, GanttTaskPermissions.Dates | GanttTaskPermissions.Other))
         {
-            return string.Empty;
+            return NoDrops;
         }
 
         var from = DropKey(row);
+        var before = current.WorkOf(task);
+        var works = new List<WorkCalendar>();
         var marks = new char[layout.Count];
+        var calendars = new int[layout.Count];
         for (var index = 0; index < marks.Length; index++)
         {
             var key = DropKey(index);
-            marks[index] = (key != NoDrop) && (key != from) && ((key < 0) || !Assigned(task, current.Resources[key].Id)) ? '1' : '0';
+            var droppable = (key != NoDrop) && (key != from) && ((key < 0) || !Assigned(task, current.Resources[key].Id));
+            marks[index] = droppable ? '1' : '0';
+            calendars[index] = droppable && (Reassigned(current, task, from, key) is { } next) ? WorkIndex(works, before, current.WorkOf(task with { Assignments = next })) : -1;
         }
 
-        return new string(marks);
+        return new ScriptDrops(new string(marks), calendars, [.. works.Select(CalendarOf)]);
+    }
+
+    private static int WorkIndex(List<WorkCalendar> works, WorkCalendar before, WorkCalendar after)
+    {
+        if (ReferenceEquals(before, after))
+        {
+            return -1;
+        }
+
+        for (var i = 0; i < works.Count; i++)
+        {
+            if (ReferenceEquals(works[i], after))
+            {
+                return i;
+            }
+        }
+
+        works.Add(after);
+        return works.Count - 1;
     }
 
     private static bool Assigned(GanttTask task, string resourceId)
@@ -336,7 +362,7 @@ public sealed partial class MusselGanttView
 
     private int DropKey(int index) => layout[index] is RowLayout.TotalRow or RowLayout.EmptyRow ? NoDrop : layout.ResourceAt(index);
 
-    private (GanttReason? Refusal, ImmutableArray<GanttAssignment>? Assignments) Reassignment(string id, int fromRow, int toRow)
+    private (GanttReason? Refusal, ImmutableArray<GanttAssignment>? Assignments) Reassignment(string id, int fromRow, int toRow, int stamp)
     {
         var current = Gantt.Snapshot;
         if (!ByResource || (fromRow < 0) || (toRow < 0) || (fromRow == toRow))
@@ -344,7 +370,7 @@ public sealed partial class MusselGanttView
             return (null, null);
         }
 
-        if ((fromRow >= layout.Count) || (toRow >= layout.Count) || (current.Find(id) is not { } task) || !Holds(fromRow, current.RowOf(id)))
+        if ((stamp != rowStamp) || (fromRow >= layout.Count) || (toRow >= layout.Count) || (current.Find(id) is not { } task) || !Holds(fromRow, current.RowOf(id)))
         {
             return (Reason(GanttReasonKind.Changed), null);
         }
@@ -362,10 +388,16 @@ public sealed partial class MusselGanttView
             return (Reason(GanttReasonKind.NotAllowed), null);
         }
 
+        return Reassigned(current, task, from, to) is { } next ? (null, next) : (Reason(GanttReasonKind.Changed), null);
+    }
+
+    private static ImmutableArray<GanttAssignment>? Reassigned(GanttSnapshot current, GanttTask task, int from, int to)
+    {
         var assignments = task.Assignments;
+        var toId = to >= 0 ? current.Resources[to].Id : null;
         if (from < 0)
         {
-            return (null, assignments.Add(new GanttAssignment(toId!)));
+            return assignments.Add(new GanttAssignment(toId!));
         }
 
         var fromId = current.Resources[from].Id;
@@ -373,11 +405,11 @@ public sealed partial class MusselGanttView
         {
             if (String.Equals(assignments[i].ResourceId, fromId, StringComparison.Ordinal))
             {
-                return (null, toId is null ? assignments.RemoveAt(i) : assignments.SetItem(i, assignments[i] with { ResourceId = toId }));
+                return toId is null ? assignments.RemoveAt(i) : assignments.SetItem(i, assignments[i] with { ResourceId = toId });
             }
         }
 
-        return (Reason(GanttReasonKind.Changed), null);
+        return null;
     }
 
     private static void Reassign(SnapshotEditor editor, string id, ImmutableArray<GanttAssignment>? assignments)

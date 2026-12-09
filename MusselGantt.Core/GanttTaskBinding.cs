@@ -379,6 +379,12 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
         foreach (var taskId in e.UpdatedTasks)
         {
+            if (incoming.Remove(taskId, out var arrived))
+            {
+                Untrack(taskId);
+                Track(arrived, taskId);
+            }
+
             if (items.TryGetValue(taskId, out var item) && !dirty.Contains(item) && (e.After.Find(taskId) is { } task))
             {
                 remembered.AddOrUpdate(task, item);
@@ -789,12 +795,12 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         {
             Name = name is null ? task.Name : name.Read(item) ?? string.Empty,
             Kind = taskKind,
-            Start = BoundDates.Resolve(work, start!.Read(item), Dated(BoundDateParts.Start), milestone),
-            Finish = BoundDates.Resolve(work, finish!.Read(item), Dated(BoundDateParts.Finish), true),
-            Deadline = deadline is null ? task.Deadline : BoundDates.Resolve(work, deadline.Read(item), Dated(BoundDateParts.Deadline), true),
+            Start = BoundDates.Resolve(work, start!.Read(item), Dated(BoundDateParts.Start), milestone, existing?.Start, milestone ? DateTime.MinValue : null),
+            Finish = BoundDates.Resolve(work, finish!.Read(item), Dated(BoundDateParts.Finish), true, existing?.Finish, milestone ? DateTime.MinValue : existing?.Start),
+            Deadline = deadline is null ? task.Deadline : BoundDates.Resolve(work, deadline.Read(item), Dated(BoundDateParts.Deadline), true, existing?.Deadline, DateTime.MinValue),
             Progress = progress?.Read(item) ?? task.Progress,
             Mode = mode?.Read(item) ?? task.Mode,
-            Constraint = constraintType is null ? task.Constraint : ReadConstraint(item, work, milestone),
+            Constraint = constraintType is null ? task.Constraint : ReadConstraint(item, work, milestone, existing?.Constraint),
             ParentId = parent is null ? task.ParentId : parent.Read(item),
             Notes = notes is null ? task.Notes : notes.Read(item),
             Color = color is null ? task.Color : color.Read(item)
@@ -812,7 +818,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         deadline?.Write(item, Dated(BoundDateParts.Deadline) && (task.Deadline is { } due) ? BoundDates.DateOf(due, DateTime.MinValue) : task.Deadline);
         progress?.Write(item, task.Progress);
         mode?.Write(item, task.Mode);
-        if ((constraintType is not null) && (ReadConstraint(item, work, milestone) != task.Constraint))
+        if ((constraintType is not null) && (ReadConstraint(item, work, milestone, task.Constraint) != task.Constraint))
         {
             constraintType.Write(item, task.Constraint?.Type);
             constraintDate!.Write(
@@ -829,9 +835,17 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         ignoreResourceCalendars?.Write(item, task.IgnoreResourceCalendars);
     }
 
-    private GanttConstraint? ReadConstraint(TItem item, WorkCalendar work, bool milestone) =>
+    private GanttConstraint? ReadConstraint(TItem item, WorkCalendar work, bool milestone, GanttConstraint? current) =>
         (constraintType!.Read(item) is { } type) && (constraintDate!.Read(item) is { } date)
-            ? new GanttConstraint(type, BoundDates.Resolve(work, date, Dated(BoundDateParts.Constraint), ConstraintRules.AtFinish(type, milestone)))
+            ? new GanttConstraint(
+                type,
+                BoundDates.Resolve(
+                    work,
+                    date,
+                    Dated(BoundDateParts.Constraint),
+                    ConstraintRules.AtFinish(type, milestone),
+                    (current is { } held) && (held.Type == type) ? held.Date : null,
+                    milestone || (ConstraintRules.EndOf(type) == GanttTaskEnd.Finish) ? DateTime.MinValue : null))
             : null;
 
     private bool Dated(BoundDateParts part) => (dateParts & part) != BoundDateParts.None;

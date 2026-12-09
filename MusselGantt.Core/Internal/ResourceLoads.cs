@@ -45,10 +45,17 @@ internal static class ResourceLoads
 
     private static void Collect(GanttSnapshot snapshot, GanttResource resource, List<GanttResource> members)
     {
-        members.Add(resource);
-        foreach (var child in snapshot.ChildResourcesOf(resource.Id))
+        var stack = new Stack<GanttResource>();
+        stack.Push(resource);
+        while (stack.Count > 0)
         {
-            Collect(snapshot, child, members);
+            var current = stack.Pop();
+            members.Add(current);
+            var children = snapshot.ChildResourcesOf(current.Id);
+            for (var i = children.Count - 1; i >= 0; i--)
+            {
+                stack.Push(children[i]);
+            }
         }
     }
 

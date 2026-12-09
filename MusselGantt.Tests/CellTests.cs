@@ -326,6 +326,37 @@ public sealed class CellTests : BunitContext
         Assert.Equal(GanttTexts.English.Modes[GanttTaskMode.Manual], y.QuerySelector("[data-col='Mode']")!.GetAttribute("aria-label"));
     }
 
+    [Fact]
+    public async Task AnUnchangedDateKeepsItsTimeInTheDayPrecision()
+    {
+        var gantt = new Gantt();
+        using (gantt.BeginUpdate())
+        {
+            gantt.Add(new GanttTask { Id = "a", Name = "a", Start = At(Nov(2), 8), Finish = At(Nov(2), 12) });
+            gantt.Add(new GanttTask { Id = "b", Name = "b", Start = At(Nov(2), 13), Finish = At(Nov(3), 12), Deadline = At(Nov(4), 12), Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, At(Nov(2), 13)) });
+        }
+
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.Columns, [.. GanttColumn.Defaults.Select(static x => x with { Visible = true })]));
+        string Text(string id, string column) => view.Find($".mussel-gantt-table .mussel-gantt-row[data-id='{id}'] [data-col='{column}']").GetAttribute("data-edit")!;
+        var start = Text("b", "Start");
+        var finish = Text("a", "Finish");
+        var deadline = Text("b", "Deadline");
+        var constraint = Text("b", "ConstraintDate");
+
+        var results = new[]
+        {
+            await Commit(view, "b", "Start", start),
+            await Commit(view, "a", "Finish", finish),
+            await Commit(view, "b", "Deadline", deadline),
+            await Commit(view, "b", "ConstraintDate", constraint)
+        };
+
+        Assert.All(results, static x => Assert.True(x.Accepted));
+        Assert.Equal((At(Nov(2), 12), At(Nov(2), 13), At(Nov(3), 12), At(Nov(4), 12), At(Nov(2), 13)), (gantt.Find("a")!.Finish, gantt.Find("b")!.Start, gantt.Find("b")!.Finish, gantt.Find("b")!.Deadline, gantt.Find("b")!.Constraint!.Value.Date));
+        await Commit(view, "b", "Start", "11/3/2026");
+        Assert.Equal(S(Nov(3)), gantt.Find("b")!.Start);
+    }
+
     private static Task<ScriptCommitResult> Commit(IRenderedComponent<MusselGanttView> view, string? id, string column, string text, int rejections = 0) =>
         view.InvokeAsync(() => view.Instance.CommitCellAsync(id, column, text, view.Instance.Gantt.Snapshot.Version, rejections, null));
 

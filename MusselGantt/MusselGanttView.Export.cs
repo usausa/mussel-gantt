@@ -14,6 +14,10 @@ public sealed partial class MusselGanttView
 {
     private const long MaxExportSize = 1L << 30;
 
+    private const double MaxExportWidth = 1_000_000;
+
+    private const int MaxExportCells = 100_000;
+
     private const double ExportPadding = 4;
 
     private const double ExportIndent = 16;
@@ -79,6 +83,11 @@ public sealed partial class MusselGanttView
         if (IsDisposed || (ExportRows <= 0) || (last < first))
         {
             return new GanttExportResult(null, null);
+        }
+
+        if (ExportTooLarge(includeTable, first, last))
+        {
+            return new GanttExportResult(null, Gantt.EffectiveOptions.Localize(new GanttReason(GanttReasonKind.TooLarge)));
         }
 
         var frame = new ExportFrame(++exportCount, includeTable, first, last);
@@ -172,15 +181,8 @@ public sealed partial class MusselGanttView
 
         var left = Place.Start(start);
         var right = Place.Finish(start, finish);
-        for (var index = 0; index < ExportRows; index++)
+        void Take(BarRowData data)
         {
-            var row = layout[index];
-            var data = row == RowLayout.TotalRow ? TotalBar() : row >= 0 ? BarRow(row) : null;
-            if (data is null)
-            {
-                continue;
-            }
-
             if (data.Label.Length > 0)
             {
                 right = Math.Max(right, data.LabelX + TimeScale.TextWidth(data.Label, textSize));
@@ -197,8 +199,70 @@ public sealed partial class MusselGanttView
             right = Math.Max(right, reachRight);
         }
 
+        for (var index = 0; index < ExportRows; index++)
+        {
+            var row = layout[index];
+            if ((row == RowLayout.TotalRow) && (TotalBar() is { } total))
+            {
+                Take(total);
+            }
+            else if (row >= 0)
+            {
+                Take(BarRow(row));
+            }
+
+            foreach (var (stacked, _) in layout.LanesAt(index))
+            {
+                Take(BarRow(stacked));
+            }
+        }
+
         return (Math.Max(0, (int)Math.Floor(left / Axis.DayWidth) - 1), Math.Min(Axis.DayCount - 1, (int)Math.Ceiling(right / Axis.DayWidth)));
     }
+
+    private bool ExportTooLarge(bool includeTable, int firstDay, int lastDay)
+    {
+        var first = Axis.DateAt(firstDay);
+        var last = Axis.DateAt(lastDay);
+        var width = Axis.XEnd(last) - Axis.X(first);
+        if (includeTable)
+        {
+            foreach (var column in viewColumns.Shown)
+            {
+                width += column.Width;
+            }
+        }
+
+        if (width > MaxExportWidth)
+        {
+            return true;
+        }
+
+        var loadRows = 0;
+        var calendarRows = 0;
+        for (var index = 0; index < ExportRows; index++)
+        {
+            var row = layout[index];
+            if (row == RowLayout.ResourceRow)
+            {
+                loadRows++;
+            }
+            else if ((row >= 0) && (snapshot.SizeAt(row) == 1) && !ReferenceEquals(snapshot.WorkAt(row), snapshot.Work))
+            {
+                calendarRows++;
+            }
+        }
+
+        var cells = ExportCells(TimeScale.Upper(band), first, last) + (ExportCells(TimeScale.Lower(band), first, last) * (1L + loadRows));
+        if (Axis.DayWidth >= RowCalendarDayWidth)
+        {
+            cells += (lastDay - firstDay + 1L) * calendarRows;
+        }
+
+        return cells > MaxExportCells;
+    }
+
+    private long ExportCells(TimeUnit unit, DateOnly first, DateOnly last) => TimeScale.TimeCells(unit, first, last, FirstDayOfWeek).Take(MaxExportCells + 1).LongCount();
 
     private void CompleteExportRender()
     {
@@ -244,7 +308,7 @@ public sealed partial class MusselGanttView
         builder.CloseElement();
         if (shown.Count > 0)
         {
-            AddExportTable(builder, id, shown, rows, head, body);
+            AddExportTable(builder, id, shown, rows, head, body, frame);
         }
 
         builder.OpenElement(20, "svg");
@@ -290,7 +354,7 @@ public sealed partial class MusselGanttView
         builder.CloseElement();
     }
 
-    private void AddExportTable(RenderTreeBuilder builder, string id, IReadOnlyList<GanttColumn> shown, int rows, double head, double body)
+    private void AddExportTable(RenderTreeBuilder builder, string id, IReadOnlyList<GanttColumn> shown, int rows, double head, double body, ExportFrame frame)
     {
         var lefts = new double[shown.Count + 1];
         for (var i = 0; i < shown.Count; i++)
@@ -354,7 +418,7 @@ public sealed partial class MusselGanttView
                 var data = TableRow(index);
                 builder.OpenElement(127, "g");
                 builder.AddAttribute(128, "class", data.Classes.Length > 0 ? "mussel-gantt-export-cell " + data.Classes : "mussel-gantt-export-cell");
-                AddExportCell(builder, shown[i], data, lefts[i], lefts[i + 1], head + RowTop(index));
+                AddExportCell(builder, shown[i], data, lefts[i], lefts[i + 1], head + RowTop(index), frame);
                 builder.CloseElement();
             }
 
@@ -387,7 +451,7 @@ public sealed partial class MusselGanttView
         }
     }
 
-    private void AddExportCell(RenderTreeBuilder builder, GanttColumn column, TableRowData data, double left, double right, double top)
+    private void AddExportCell(RenderTreeBuilder builder, GanttColumn column, TableRowData data, double left, double right, double top, ExportFrame frame)
     {
         var middle = top + (RowHeight / 2.0);
         switch (column.Kind)
@@ -408,7 +472,8 @@ public sealed partial class MusselGanttView
                 }
 
                 var classes = data.Group ? "mussel-gantt-export-text mussel-gantt-export-strong" : "mussel-gantt-export-text";
-                AddExportText(builder, 206, data.Overallocated ? classes + " mussel-gantt-export-over" : classes, indent + ExportIndent, middle, data.Name);
+                var over = (data.Kind == RowKind.Resource) && OverallocatedIn(data.ResourceId!, frame.FirstDay, frame.LastDay);
+                AddExportText(builder, 206, over ? classes + " mussel-gantt-export-over" : classes, indent + ExportIndent, middle, data.Name);
                 break;
             }
 

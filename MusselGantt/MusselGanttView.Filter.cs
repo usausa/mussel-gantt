@@ -105,7 +105,7 @@ public sealed partial class MusselGanttView
     private void HoldAnchor()
     {
         var id = Selection.ActiveTaskId;
-        heldAnchor = (id, (id is not null) && (layout.IndexOf(id) is >= 0 and var index) ? layout.Top(index) : -1);
+        heldAnchor = (id, (id is not null) && (layout.AnchorOf(id) is >= 0 and var index) ? layout.Top(index) : -1);
     }
 
     private void PlaceAnchor()
@@ -116,7 +116,7 @@ public sealed partial class MusselGanttView
         }
 
         heldAnchor = null;
-        var row = held.Id is null ? -1 : layout.IndexOf(held.Id);
+        var row = held.Id is null ? -1 : layout.AnchorOf(held.Id);
         firstRow = Math.Max(0, row - AssumedRows);
         LastRow = Math.Max(0, row) + AssumedRows;
         anchorCount++;

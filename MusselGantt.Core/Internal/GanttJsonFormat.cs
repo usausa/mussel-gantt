@@ -371,24 +371,65 @@ internal static class GanttJsonFormat
                 }
             }
 
+            var refused = CyclicParents(parents, seen);
+            var accepted = new List<GanttResource>(parents.Count);
             foreach (var (id, parentId) in parents)
             {
-                var cycle = false;
-                for (var cursor = parentId; (cursor is not null) && !cycle; cursor = editor.FindResource(cursor)?.ParentId)
-                {
-                    cycle = String.Equals(cursor, id, StringComparison.Ordinal);
-                }
-
-                if (!seen.Contains(parentId) || cycle)
+                if (!seen.Contains(parentId) || refused.Contains(id))
                 {
                     issues.Add(new GanttIssue(GanttIssueSeverity.Error, GanttIssueKind.InvalidResourceParent, null) { ResourceId = id, Arguments = [id, parentId] });
                     continue;
                 }
 
-                editor.ReplaceResource(editor.FindResource(id)! with { ParentId = parentId });
+                accepted.Add(editor.FindResource(id)! with { ParentId = parentId });
             }
 
+            editor.ReplaceResources(accepted);
             return seen;
+        }
+
+        private static HashSet<string> CyclicParents(List<(string Id, string ParentId)> parents, HashSet<string> seen)
+        {
+            var next = new Dictionary<string, (string ParentId, int Order)>(StringComparer.Ordinal);
+            for (var i = 0; i < parents.Count; i++)
+            {
+                if (seen.Contains(parents[i].ParentId))
+                {
+                    next[parents[i].Id] = (parents[i].ParentId, i);
+                }
+            }
+
+            var refused = new HashSet<string>(StringComparer.Ordinal);
+            var done = new HashSet<string>(StringComparer.Ordinal);
+            var path = new List<string>();
+            var onPath = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var (start, _) in parents)
+            {
+                path.Clear();
+                onPath.Clear();
+                var cursor = start;
+                while (!done.Contains(cursor) && !onPath.ContainsKey(cursor))
+                {
+                    onPath[cursor] = path.Count;
+                    path.Add(cursor);
+                    if (!next.TryGetValue(cursor, out var edge))
+                    {
+                        break;
+                    }
+
+                    cursor = edge.ParentId;
+                }
+
+                if (onPath.TryGetValue(cursor, out var first) && next.ContainsKey(cursor))
+                {
+                    var last = path.Skip(first).MaxBy(x => next[x].Order)!;
+                    refused.Add(last);
+                }
+
+                done.UnionWith(path);
+            }
+
+            return refused;
         }
 
         private int Units(double? value, string resourceId, string? taskId)

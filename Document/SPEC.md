@@ -248,7 +248,7 @@ Through the methods of a snapshot.
 - Working time is counted in the working times of the calendar (Calendars in Model). A duration in working days counts each working day as 1, however long its working time is, and a part of a day as its share of the working time of that day: with the default times, 13:00 to 17:00 of the next day is 0.5 + 1 = 1.5 days. Working hours and minutes count the working time itself. Added in 2.0.0 (whole working days before)
 - A time outside the working time is the same point as the end of the working time before it and the start of the one after it (17:00 and 8:00 of the next working day are the same point). Placing a start there counts from the next start of working time, and a finish from the previous end
 - A task of n working days finishes n working days after its start. With the default times, 1 day from Monday 8:00 finishes on Monday at 17:00, and 2 days from Monday 13:00 on Wednesday at 12:00
-- Moving a task with its duration kept computes the finish again from the new start. An ordinary task with a duration of 0 (a task in non-working time only) keeps its elapsed time
+- Moving a task with its duration kept computes the finish again from the new start, to the minute and never before the start. An ordinary task with a duration of 0 (a task in non-working time only) keeps its elapsed time
 - In the day precision of the view, starts are put at the start of the working time of their day and finishes at its end, so durations stay whole days (Table input, Dragging bars)
 
 ### Dependency rules
@@ -305,7 +305,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 ### When a calendar changes
 
 - When the working time of an automatic or as soon as possible task changes (a calendar it uses changes, it points to another calendar, ignore resource calendars changes, its resources are replaced or added, or the calendar of one of them changes), its start goes to the working time of the new calendar, and its finish is placed again so that the duration counted with the old calendar in working days stays the same
-- Other tasks (manual tasks, milestones, tasks with a duration of 0) keep their dates
+- Other tasks (manual tasks, milestones, tasks with a duration of 0, and tasks added in the same change) keep their dates
 - Pushing runs after that. All of it is in the same change as the calendar change
 
 ### Group roll-up
@@ -394,7 +394,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - Matching is decided only when another function is passed (compared by reference), by the reapply filter command, and when the Gantt loads or another Gantt is passed. The view keeps the tasks hidden at that time, so tasks added or changed afterwards stay shown. The app keeps the function in a field and passes a new one when the conditions change (a lambda written in the markup applies again at every render)
 - Filtering does not change collapsing or `CollapsedIds`. A matching task inside a collapsed group shows when the group is expanded
 - Reapply filter (Ctrl+F3) decides again with the same function, and clear filter (F3) removes the function and reports `null` with `TaskFilterChanged` (for `@bind-TaskFilter`). Their keys are taken only while the view has the focus and a filter is set. They work in a read-only view, and are not in the context menu
-- When another function is passed or the filter is reapplied or cleared, the row of the active task keeps its height in the view, and comes to the nearest edge when it was outside. When the active task is hidden or there is none, the view goes to the top. The horizontal position does not change
+- When another function is passed or the filter is reapplied or cleared, the row of the active task keeps its height in the view, and comes to the nearest edge when it was outside. When the active task is inside a collapsed group or resource, the collapsed row counts. When it is filtered out or there is none, the view goes to the top. The horizontal position does not change
 - Dependency lines with an end the filter hides are not drawn and leave the selection. An end inside a collapsed group goes to its nearest visible ancestor as before (Lines in Dependency lines)
 - Row numbers and WBS numbers do not change (the numbers skip), and the total row counts all the tasks
 - While the filter hides tasks, indent, outdent, move up and move down are disabled, and rows cannot be dragged. Insert, paste and the empty row work, and the added tasks show. Hidden tasks leave the selection, and select all selects the shown tasks. Delete, cut and copy include the hidden descendants of selected groups, and exports have only the shown rows
@@ -477,7 +477,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 - A day of the week before or after the date (in the shown form, such as `(木)` or `Thu`) is removed before reading
 - A date without a year takes the year that puts it nearest the current date of the cell (the finish for an empty deadline, and today in the empty row)
 - Ctrl+; enters today. The view gets today from its `TimeProvider`
-- In the day precision, a date goes to the start of the working time of its day for the start, start constraints and the start of a milestone, and to the end for the finish, the deadline and finish constraints, by the calendar of the task
+- In the day precision, a date goes to the start of the working time of its day for the start and start constraints, and to the end for the finish, a milestone, the deadline and finish constraints, by the calendar of the task. The date shown in the cell keeps its time
 - In the hour precision, a time (`H:mm`) follows the date after a space. `24:00` is read only on the finish side, as the end of that day. A time alone takes the date of the cell (today in the empty row), and a date alone is placed as in the day precision. Choosing a day in the calendar popup keeps the time of the cell. Added in 2.0.0
 
 ### Duration format
@@ -581,7 +581,7 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 
 ### Zoom and header tiers
 
-- The zoom is the width of one day in pixels. The default is 24, and parameters of the view change the limits (0.5 to 64 by default, and 0.5 to 3,456 in the hour precision, where 15 minutes are 36 pixels)
+- The zoom is the width of one day in pixels. The default is 24, and parameters of the view change the limits (0.5 to 64 by default, and 0.5 to 3,456 in the hour precision, where 15 minutes are 36 pixels). When the precision or the limits change, the zoom is brought within the new limits and the change is reported
 - The header has two tiers, whose units depend on the width of a day
 
 | Width of a day | Upper tier | Lower tier |
@@ -616,7 +616,7 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 - The wheel scrolls vertically, moving the table and the timeline together. Shift+wheel scrolls sideways (time over the timeline, columns over the table)
 - The horizontal scroll bar for time is at the bottom edge of the view, across the full width (under the table too). The scroll bar for the table columns shows only when the columns are wider than the table, under the table and above the time scroll bar
 - On touch, one finger scrolls (operations on bars are in Dragging bars). A sideways swipe over the table moves the table columns, without inertia
-- Commands go to today, to the selected task, and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them
+- Commands go to today, to the selected task (the collapsed row it is inside when its row is not shown), and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them
 - The time at the left edge and the vertical position are states of the view. They can be passed as parameters, and an event reports when they change. By default the view starts 2 days before the start of all the tasks (2 days before today without tasks), at the top. In the hour precision, it starts 2 hours before the start of all the tasks
 
 ### Off-screen indicators
@@ -862,7 +862,7 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 
 - With the critical path on, the tasks whose total slack is at most a limit have a line in the critical color (3 thick) in the gap under their bars, and the dependencies between two critical ends without slack are drawn thicker in the critical color. Milestones and groups get the line too, and a group is critical when a descendant is critical. Completed tasks are left out. The fill, frame and hatching of bars and the table do not change
 - The slack is the working days (with fractions) from the current finish to the late finish by the calendar of the task (by the project calendar for groups), found by one backward pass from the project finish (the latest finish), with the current dates as the earliest dates. It is negative when the late finish comes first. Dependencies count the same for automatic and manual tasks and any progress, and a gap before a successor counts as slack of the predecessor. The slack of a group is the smallest slack of its descendants
-- The late finish is the earliest of the time from the successors (or the project finish), the time of an upper or fixed constraint (on its working time), and the deadline (up to the end of the working time before a deadline in non-working time). So a task with a fixed constraint and a task that finishes on its deadline have no slack, and a task that finishes after either has negative slack. The deadline of a group counts for all its descendants. Lower constraints, and deadlines after the late finish, change nothing, in multiple critical paths too. Added in 1.5.0
+- The late finish is the earliest of the time from the successors (or the project finish), the time of an upper or fixed constraint (on its working time), and the deadline (up to the end of the working time before a deadline in non-working time). So a task with a fixed constraint and a task that finishes on its deadline have no slack, and a task that finishes after either has negative slack. The deadline of a group counts for all its descendants. Lower constraints, and deadlines after the late finish, change nothing, in multiple critical paths too. A constraint time or a late finish beyond the range of `DateTime` counts as none. Added in 1.5.0
 - The limit is a parameter of the view (working days, 0 by default). Another parameter counts from the end of each chain instead of the project finish (multiple critical paths, as in MS Project. A task without successors has its own finish as its late finish)
 - While it is on, tasks and milestones with slack have a thin dashed line behind their bars from the current finish to the late finish, with a short vertical line at its end, and the tooltip has a line for the slack. The Slack column of the table (hidden by default, read-only, empty for completed tasks) shows the slack even when the critical path is off, and is in copies and exports
 - The `ShowCriticalPath` parameter of the view and the `CriticalPath` command turn it on and off (off by default), and an event reports the change. It is next to the task path in the context menu, with a check mark while it is on. Export draws it while it is on. With the task path on too, lines take the colors of the task path, and the lines under bars and the slack lines stay. Lines with violations stay red
@@ -897,7 +897,7 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 
 ### Stacking
 
-- A collapsed person row draws the bars of its tasks in one row, in lanes: by start, each bar goes to the top lane that is free (a milestone counts as one tick long). The row is as high as its lanes times the row height, in the table too. Task rows keep the row height
+- A collapsed person row draws the bars of its tasks in one row, in lanes: by start, each bar goes to the top lane that is free where it is drawn (by days in the day precision, and by times in the hour precision, where a milestone takes the time around its point). The row is as high as its lanes times the row height, in the table too. Task rows keep the row height
 - The positions of rows add up their heights. The virtualization, scrolling, the moves of the keys and the hit tests of JS follow the heights
 - The bars in lanes can be selected, and select all selects them. Baselines and the old shapes of the change preview are drawn in their lanes too
 
@@ -913,8 +913,8 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 
 - Dragging a bar up or down onto the row of another resource changes the resource, together with a move sideways: one commit and one undo step. Only the resource of the grabbed row is replaced, with its units (a 50% assignment moved to another person stays 50%), and the other resources stay. Dropped on the unassigned row, the resource of the grabbed row is removed. Dragged from the unassigned row, the resource is added at 100%, and assignments to missing resources stay
 - The targets are the rows of another resource (its resource row, its task rows and its collapsed row) and the unassigned row with its task rows. Over the total row, the grabbed resource or a resource the task already has, the bar does not move up or down and its preview stays in the grabbed row
-- The preview shows in the row under the pointer (in its lane for a collapsed row), and the other rows of the same task move with it sideways. The view scrolls at its top and bottom edges
-- The dates move first, then the resource changes, and an automatic task places its finish again as when its resources change in the table (When a calendar changes in Scheduling). The commit goes as for other drags, with the change of assignments in `TaskChanging`. A task with progress can change too. Changing the resource also needs the permission of other fields, and without it the bar moves only sideways
+- The preview shows in the row under the pointer (in its lane for a collapsed row) with the dates, progress and duration the drop gives on the calendar there, and the other rows of the same task move with it sideways. The view scrolls at its top and bottom edges
+- The dates move first, then the resource changes, and an automatic task places its finish again as when its resources change in the table (When a calendar changes in Scheduling). The commit goes as for other drags, with the change of assignments in `TaskChanging`, and is refused as changed when the rows have changed since the drag started. A task with progress can change too. Changing the resource also needs the permission of other fields, and without it the bar moves only sideways
 - Several selected bars move together only sideways. Changing resources takes one bar
 
 ## 🎨 Colors
@@ -1229,7 +1229,7 @@ An app that keeps its schedule in its own classes (for a database, for example) 
 
 - `Gantt.Bind(source)` binds an object of the app. `Tasks`, `Dependencies`, `Resources` and `Assignments` bind its lists (each one is optional), with an expression for each property of the items (`x => x.Title`). The expressions are properties only
 - Tasks bind the ID, name, kind, start, finish, deadline, progress, mode, constraint, parent, order, notes, color, calendar and ignore resource calendars. Dependencies bind the predecessor, successor, type, lag and lag unit. Resources bind the ID, name, color, calendar, maximum units and parent. Assignments are a list of pairs of a task and a resource with units, and the order of the resources of a task is the order of the list
-- IDs are strings, `int`, `long` or `Guid`, and the ID of a task is the text of the value. The parents and calendars are the nullable type of the same kind (`null` is the top level, or no calendar). A calendar ID the property cannot hold is refused, as a parent is. Dates are `DateOnly` or `DateTime`: a `DateOnly` is read with the start or the end of the working time of its day (Tasks in Model), and written back as the date of the time. The lag is `int` or `double`. For other types, the app adds a property that converts them
+- IDs are strings, `int`, `long` or `Guid`, and the ID of a task is the text of the value. The parents and calendars are the nullable type of the same kind (`null` is the top level, or no calendar). A calendar ID the property cannot hold is refused, as a parent is. Dates are `DateOnly` or `DateTime`: a `DateOnly` is read with the start or the end of the working time of its day (Tasks in Model), and written back as the date of the time. The date of the current time keeps the time. The lag is `int` or `double`. For other types, the app adds a property that converts them
 - Without bound units, an assignment keeps the units of the task (100 for a new one). In the list of resources, a child may come before its parent
 - The constraint binds two properties, the type (`GanttConstraintType?`) and the date, with `Constraint(type, date)`. An item with only one of them is read as no constraint, and is not written back while the constraint of the model stays as read from it (so a value half entered is kept). A changed constraint writes both, and a removed one empties both. Added in 1.5.0
 - The calendars and the status date are not bound, since the view does not edit them. The app sets them with `SetCalendar`, `SetCalendars` and `SetStatusDate`
@@ -1335,10 +1335,11 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 ### SVG export
 
 - `ExportSvgAsync` of the view returns the table and the timeline as one SVG. The table is drawn as SVG text
-- The rows are all the rows shown with the current expanded and collapsed groups and the filter (without the virtualization that draws only what is visible). The empty row is left out, and only when there is one. In the resource view, the resource rows are exported with their heights, names, colors, expand marks, the red names of overallocation and the load cells. The table has only the shown columns. Whether to include the table, and the time range (the range of all the tasks, or the visible range), can be chosen (by default the table is included, with the range of all the tasks)
+- The rows are all the rows shown with the current expanded and collapsed groups and the filter (without the virtualization that draws only what is visible). The empty row is left out, and only when there is one. In the resource view, the resource rows are exported with their heights, names, colors, expand marks, the red names of overallocation (judged over the exported days) and the load cells. The table has only the shown columns. Whether to include the table, and the time range (the range of all the tasks, or the visible range), can be chosen (by default the table is included, with the range of all the tasks)
 - The range of all the tasks goes from the day before the first task, baseline or deadline to the day that holds the right end of the bar labels, baselines and deadlines. The visible range is the days visible on the screen. Both are kept inside the time range (Timeline)
 - Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it, and the label of a period starts at that edge
 - Without tasks, nothing is returned (no content and no reason)
+- When the picture would be wider than 1,000,000 px, or would draw more than 100,000 time cells (header cells, the load cells of each resource row and the days of each row with a calendar of its own), nothing is drawn and the reason (`TooLarge`) is returned. PNG and JPEG export check it too
 - The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS

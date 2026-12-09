@@ -205,6 +205,8 @@ internal sealed record BarRowData(string Id, BarShape Shape, double Left, double
 
     public string? Calendar { get; init; }
 
+    public string? Times { get; init; }
+
     public GanttTaskPermissions Permissions { get; init; } = GanttTaskPermissions.All;
 
     public GanttScheduleState Schedule { get; init; }

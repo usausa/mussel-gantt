@@ -282,6 +282,34 @@ public sealed class BindingIntakeTests
     }
 
     [Fact]
+    public void ADateOnItsOwnDayKeepsTheTimeWhenTheItemIsReadAgain()
+    {
+        var plan = new PlainPlan
+        {
+            Tasks =
+            [
+                new PlainTask { Id = 1, Name = "g", Begin = Nov(2), End = Nov(3) },
+                new PlainTask { Id = 2, Name = "a", Begin = Nov(2), End = Nov(3), Parent = 1 }
+            ]
+        };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(plan).Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Name(static x => x.Name).Start(static x => x.Begin).Finish(static x => x.End).Deadline(static x => x.Due).Parent(static x => x.Parent));
+        gantt.SetDuration("2", 1.5);
+        gantt.Replace(gantt.Find("2")! with { Deadline = At(Nov(6), 12) });
+        plan.Tasks[0].Name = "g2";
+        plan.Tasks[1].Name = "a2";
+
+        binding.Refresh();
+
+        Assert.Equal(("g2", "a2"), (gantt.Find("1")!.Name, gantt.Find("2")!.Name));
+        Assert.Equal((At(Nov(3), 12), At(Nov(3), 12), At(Nov(6), 12)), (gantt.Find("1")!.Finish, gantt.Find("2")!.Finish, gantt.Find("2")!.Deadline));
+        plan.Tasks[1].End = Nov(4);
+        plan.Tasks[1].Due = Nov(9);
+        binding.Refresh();
+        Assert.Equal((F(Nov(4)), F(Nov(9))), (gantt.Find("2")!.Finish, gantt.Find("2")!.Deadline));
+    }
+
+    [Fact]
     public void RefreshWithAReplacedListReadsItAgain()
     {
         var plan = new PlainPlan { Tasks = [Plain(1, Nov(2), Nov(3))] };
@@ -362,6 +390,64 @@ public sealed class BindingIntakeTests
         Assert.Equal(["3", "20"], gantt.Snapshot.Resources.Select(static x => x.Id));
         Assert.Empty(gantt.Find("2")!.Assignments);
         Assert.Single(project.Duties);
+    }
+
+    [Fact]
+    public void AnItemThatTakesTheIdOfARemovedItemInTheSameIntakeIsFollowed()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))],
+            Steps = [new Step { From = 1, To = 2 }],
+            Members = [new Member { Id = 1, Name = "A" }],
+            Duties = [new Duty { JobId = 1, MemberId = 1 }]
+        };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var job = Item(1, "a2", Nov(2), Nov(3));
+        var step = new Step { From = 1, To = 2 };
+        var member = new Member { Id = 1, Name = "A2" };
+        var duty = new Duty { JobId = 1, MemberId = 1 };
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs[0] = job;
+            project.Steps[0] = step;
+            project.Members[0] = member;
+            project.Duties[0] = duty;
+        }
+
+        gantt.Replace(gantt.Find("1")! with { Name = "a3" });
+        gantt.Replace(gantt.Snapshot.FindResource("1")! with { Name = "A3" });
+        gantt.Replace(Link("1", "2", lag: 1));
+        gantt.Replace(gantt.Find("1")! with { Assignments = [] });
+
+        Assert.Equal(("a3", "A3", 1), (job.Title, member.Name, step.Lag));
+        Assert.Empty(project.Duties);
+        job.Title = "a4";
+        member.Name = "A4";
+        Assert.Equal(("a4", "A4"), (gantt.Find("1")!.Name, gantt.Snapshot.FindResource("1")!.Name));
+    }
+
+    [Fact]
+    public void ATaskTakenWithItsAssignmentsKeepsItsDates()
+    {
+        var project = new Project { Members = [new Member { Id = 1, Name = "A" }] };
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, new GanttCalendar { Id = "half", WorkingTimes = [new GanttWorkingTime(TimeSpan.FromHours(8), TimeSpan.FromHours(12))] }], GanttCalendar.Default.Id);
+        BindAll(gantt, project);
+        gantt.Replace(gantt.Snapshot.FindResource("1")! with { CalendarId = "half" });
+        var job = Item(2, "b", Nov(2), Nov(3));
+        job.End = At(Nov(3), 12);
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs.Add(job);
+            project.Duties.Add(new Duty { JobId = 2, MemberId = 1 });
+        }
+
+        Assert.Equal((At(Nov(3), 12), At(Nov(3), 12)), (gantt.Find("2")!.Finish, job.End));
+        Assert.Equal(["1"], gantt.Find("2")!.Assignments.Select(static x => x.ResourceId));
     }
 
     [Fact]
@@ -638,8 +724,14 @@ public sealed class BindingIntakeTests
     {
         public int Id { get; set; }
 
+        public string? Name { get; set; }
+
         public DateOnly Begin { get; set; }
 
         public DateOnly End { get; set; }
+
+        public DateOnly? Due { get; set; }
+
+        public int? Parent { get; set; }
     }
 }

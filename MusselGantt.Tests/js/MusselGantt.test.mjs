@@ -8,7 +8,8 @@ import {
     reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, indicatorSide,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newTimes,
-    timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit
+    timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
+    recountTimes
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
@@ -470,6 +471,14 @@ test('moving in minutes keeps the working days like the C# code', () => {
     }
 });
 
+test('a task shorter than a minute of a shorter day finishes at its start', () => {
+    const weekday = [480, 720, 780, 1020];
+    const calendar = createTimeCalendar({ weekTimes: [[], weekday, weekday, weekday, weekday, weekday, [540, 720]] });
+    const monday = day(2026, 11, 2);
+    const saturday = day(2026, 11, 7);
+    assert.deepEqual(moveTimeTo(calendar, { start: at(monday, 8), finish: at(monday, 8, 1) }, at(saturday, 9)), { start: at(saturday, 9), finish: at(saturday, 9) });
+});
+
 test('the done edge in minutes matches the C# bars', () => {
     for (const item of hours.calendars) {
         const calendar = createTimeCalendar(item.calendar);
@@ -477,6 +486,42 @@ test('the done edge in minutes matches the C# bars', () => {
             assert.ok(Math.abs(timeDonePosition(calendar, { start, finish }, progress) - expected) < 1e-6, `${item.name} ${start}-${finish} ${progress}%`);
         }
     }
+});
+
+test('the done edge of a bar with times in the day precision matches the C# bars', () => {
+    for (const item of hours.calendars) {
+        const calendar = createTimeCalendar(item.calendar);
+        for (const [start, finish, progress, expected] of item.dayDone) {
+            const task = { start: Math.floor(start / 1440), finish: (finish % 1440 === 0) ? (finish / 1440) - 1 : Math.floor(finish / 1440) };
+            const position = dayDonePosition(calendar, task, [start, finish], progress);
+            assert.ok(Math.abs(position - expected) < 1e-6, `${item.name} ${start}-${finish} ${progress}%`);
+            if ((progress > 0) && (progress < 100)) {
+                assert.equal(dayProgressAt(calendar, task, [start, finish], position), progress, `${item.name} ${start}-${finish} ${progress}% back`);
+            }
+        }
+    }
+});
+
+test('a bar dropped on a row with another calendar keeps its working days like the commit', () => {
+    for (const item of hours.recounts) {
+        const before = createTimeCalendar(item.before);
+        const after = createTimeCalendar(item.after);
+        for (const [start, finish, movedStart, movedFinish] of item.rows) {
+            assert.deepEqual(recountTimes(before, after, start, finish), [movedStart, movedFinish], `${item.name} ${start}-${finish}`);
+        }
+    }
+});
+
+test('the times of a dragged range in the day precision follow the commit', () => {
+    const calendar = createTimeCalendar();
+    const monday = day(2026, 11, 2);
+    const task = { start: monday, finish: monday + 1, times: [at(monday, 8), at(monday + 1, 12)] };
+    assert.deepEqual(dayRangeTimes(calendar, task, monday, monday + 1, 'move', false), [at(monday, 8), at(monday + 1, 12)]);
+    assert.deepEqual(dayRangeTimes(calendar, task, monday + 2, monday + 3, 'move', false), [at(monday + 2, 8), at(monday + 3, 12)]);
+    assert.deepEqual(dayRangeTimes(calendar, task, monday, monday + 2, 'finish', false), [at(monday, 8), at(monday + 2, 17)]);
+    assert.deepEqual(dayRangeTimes(calendar, task, monday + 1, monday + 1, 'start', false), [at(monday + 1, 8), at(monday + 1, 12)]);
+    assert.deepEqual(dayRangeTimes(calendar, task, monday + 5, monday + 6, 'move', true), [at(monday + 5, 8), at(monday + 6, 12)]);
+    assert.deepEqual(dayRangeTimes(calendar, null, monday, monday + 1), [at(monday, 8), at(monday + 1, 17)]);
 });
 
 test('date times and durations are written like the table cells', () => {

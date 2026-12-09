@@ -491,7 +491,7 @@ public sealed partial class MusselGanttView
         Ordered(context.Selection.TaskIds).Select(Gantt.Snapshot.Find).FirstOrDefault(static x => x is not null);
 
     private Task RevealAsync(DateTime time, string? taskId, bool end = false) =>
-        RunScriptAsync("reveal", end ? Place.End(time) : Place.Start(time), taskId is null ? -1 : layout.IndexOf(taskId), end);
+        RunScriptAsync("reveal", end ? Place.End(time) : Place.Start(time), taskId is null ? -1 : layout.AnchorOf(taskId), end);
 
     private List<string> VisibleTasks()
     {
@@ -744,9 +744,9 @@ public sealed partial class MusselGanttView
         var builder = new StringBuilder();
         foreach (var id in ids)
         {
-            if (layout.IndexOf(id) is var index and >= 0)
+            var row = layout.IndexOf(id) is var index and >= 0 ? TableRow(index) : snapshot.RowOf(id) is var taskRow and >= 0 ? TaskTableRow(taskRow) : null;
+            if (row is not null)
             {
-                var row = TableRow(index);
                 var first = true;
                 foreach (var column in viewColumns.Shown)
                 {

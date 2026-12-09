@@ -211,6 +211,12 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
 
         foreach (var key in e.UpdatedDependencies)
         {
+            if (incoming.Remove(key, out var arrived))
+            {
+                Untrack(key);
+                Track(arrived, key);
+            }
+
             if (items.TryGetValue(key, out var item) && !dirty.Contains(item) && (e.After.FindDependency(key.PredecessorId, key.SuccessorId) is { } dependency))
             {
                 remembered.AddOrUpdate(dependency, item);

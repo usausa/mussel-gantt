@@ -67,6 +67,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private double dayWidth = 24;
 
+    private (GanttPrecision Precision, double Min, double? Max)? dayWidthLimits;
+
+    private bool dayWidthClamped;
+
     private GanttScrollPosition? positionParameter;
 
     private GanttScrollPosition? reportedPosition;
@@ -77,7 +81,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private RowLayout layout = new(GanttSnapshot.Empty, [], false, false);
 
-    private (GanttSnapshot Snapshot, ImmutableHashSet<string> Collapsed, HashSet<string>? Filtered, bool Total, bool Empty, bool ByResource)? layoutKey;
+    private int rowStamp;
+
+    private (GanttSnapshot Snapshot, ImmutableHashSet<string> Collapsed, HashSet<string>? Filtered, bool Total, bool Empty, bool ByResource, bool Hourly)? layoutKey;
 
     private (RowLayout Layout, string? Text)? tallRows;
 
@@ -630,6 +636,14 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             dayWidth = ClampDayWidth(DayWidth);
         }
 
+        if (dayWidthLimits != (Precision, MinDayWidth, MaxDayWidth))
+        {
+            var clamped = ClampDayWidth(dayWidth);
+            dayWidthClamped |= (dayWidthLimits is not null) && !clamped.Equals(dayWidth);
+            dayWidthLimits = (Precision, MinDayWidth, MaxDayWidth);
+            dayWidth = clamped;
+        }
+
         if (ScrollPosition != positionParameter)
         {
             positionParameter = ScrollPosition;
@@ -733,10 +747,16 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
         var empty = !ReadOnly && Gantt.CanChangeTasks && !ByResource;
         var folded = ByResource ? collapsedResources : collapsed;
-        if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, folded) || !ReferenceEquals(built.Filtered, filtered) || (built.Total != ShowTotalRow) || (built.Empty != empty) || (built.ByResource != ByResource))
+        if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, folded) || !ReferenceEquals(built.Filtered, filtered) || (built.Total != ShowTotalRow) || (built.Empty != empty) || (built.ByResource != ByResource) || (built.Hourly != Hourly))
         {
-            layoutKey = (current, folded, filtered, ShowTotalRow, empty, ByResource);
-            layout = ByResource ? RowLayout.ForResources(current, collapsedResources, ShowTotalRow, filtered) : new RowLayout(current, collapsed, ShowTotalRow, empty, filtered);
+            layoutKey = (current, folded, filtered, ShowTotalRow, empty, ByResource, Hourly);
+            var next = ByResource ? RowLayout.ForResources(current, collapsedResources, ShowTotalRow, filtered, Hourly) : new RowLayout(current, collapsed, ShowTotalRow, empty, filtered);
+            if (!next.SameRows(layout))
+            {
+                rowStamp++;
+            }
+
+            layout = next;
         }
 
         PlaceAnchor();
@@ -799,9 +819,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     }
 
     private RowLayout ShownLayout(GanttSnapshot current) =>
-        (layoutKey is { } built) && ReferenceEquals(built.Snapshot, current) && ReferenceEquals(built.Collapsed, ByResource ? collapsedResources : collapsed) && ReferenceEquals(built.Filtered, filtered) && (built.ByResource == ByResource)
+        (layoutKey is { } built) && ReferenceEquals(built.Snapshot, current) && ReferenceEquals(built.Collapsed, ByResource ? collapsedResources : collapsed) && ReferenceEquals(built.Filtered, filtered) && (built.ByResource == ByResource) && (built.Hourly == Hourly)
             ? layout
-            : ByResource ? RowLayout.ForResources(current, collapsedResources, false, filtered) : new RowLayout(current, collapsed, false, false, filtered);
+            : ByResource ? RowLayout.ForResources(current, collapsedResources, false, filtered, Hourly) : new RowLayout(current, collapsed, false, false, filtered);
 
     private GanttTask? LastShownTask(GanttSnapshot current)
     {

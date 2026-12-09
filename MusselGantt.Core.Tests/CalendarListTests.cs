@@ -102,6 +102,22 @@ public sealed class CalendarListTests
     }
 
     [Fact]
+    public void SkippedChangesToOtherCalendarsKeepTheRemovalOfACalendarUndoable()
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendars([Company, SevenDays], "company");
+        gantt.ClearHistory();
+        gantt.SetCalendars([Company], "company");
+        var changed = Company with { Days = [] };
+
+        gantt.SetCalendars([changed, Late], "late", new GanttWriteOptions { History = GanttHistoryMode.Skip });
+        gantt.Undo();
+
+        Assert.Equal([changed, SevenDays, Late], gantt.Snapshot.Calendars);
+        Assert.Equal("late", gantt.Snapshot.Calendar.Id);
+    }
+
+    [Fact]
     public void ATaskCountsTheTimeItsCalendarSharesWithAnyOfItsResources()
     {
         var gantt = new Gantt();
@@ -172,6 +188,55 @@ public sealed class CalendarListTests
         Assert.Equal(F(Nov(9)), gantt.Find("a")!.Finish);
         gantt.DeleteResources(["r"]);
         Assert.Equal((F(Nov(6)), F(Nov(6))), (gantt.Find("a")!.Finish, gantt.Find("m")!.Finish));
+    }
+
+    [Fact]
+    public void ChangingTheCalendarOfATaskThroughItsResourcesPlacesItAndItsGroupAgain()
+    {
+        var monday = new GanttCalendar { Id = "monday", WeekDays = Off(DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday) };
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, ThuFri, monday], GanttCalendar.Default.Id);
+        gantt.Add(new GanttResource { Id = "r", CalendarId = "thuFri" });
+        gantt.Add(new GanttResource { Id = "q" });
+        gantt.Add(new GanttResource { Id = "w", CalendarId = "monday" });
+        gantt.Add(Task("p", Nov(2), Nov(6)));
+        gantt.Add(Task("s", Nov(9), Nov(9)) with { Mode = GanttTaskMode.AsSoonAsPossible, Assignments = [new("r")] });
+        gantt.Connect(Link("p", "s"));
+        gantt.Add(Task("g", Nov(2), Nov(3)));
+        gantt.Add(Task("m", Nov(2), Nov(3), "g") with { Mode = GanttTaskMode.Manual, Progress = 50 });
+        gantt.Add(Task("n", Nov(2), Nov(3), "g"));
+        Assert.Equal((S(Nov(12)), 25), (gantt.Find("s")!.Start, gantt.Find("g")!.Progress));
+
+        gantt.Replace(gantt.Find("s")! with { Assignments = [new("q")] });
+        Assert.Equal(S(Nov(9)), gantt.Find("s")!.Start);
+        gantt.Replace(gantt.Find("s")! with { Assignments = [new("r")] });
+        gantt.Replace(new GanttResource { Id = "r" });
+        Assert.Equal(S(Nov(9)), gantt.Find("s")!.Start);
+
+        gantt.Replace(gantt.Find("m")! with { Assignments = [new("w")] });
+        Assert.Equal(16, gantt.Find("g")!.Progress);
+        gantt.Replace(new GanttResource { Id = "w" });
+        Assert.Equal(25, gantt.Find("g")!.Progress);
+    }
+
+    [Fact]
+    public void ChangingTheListLeavesTasksWhoseCalendarsStayTheSame()
+    {
+        var child = new GanttCalendar { Id = "child", BaseCalendarId = GanttCalendar.Default.Id };
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, child, MonToWed], GanttCalendar.Default.Id);
+        gantt.Add(new GanttResource { Id = "r", CalendarId = "monToWed" });
+        gantt.Add(Task("t", Nov(2), Nov(2)) with { CalendarId = "child" });
+        gantt.Add(Task("u", Nov(2), Nov(2)) with { CalendarId = "child", Assignments = [new("r")] });
+        gantt.SetDates("t", At(Nov(2), 7), F(Nov(2)));
+        gantt.SetDates("u", At(Nov(2), 7), F(Nov(2)));
+        GanttChangedEventArgs? args = null;
+        gantt.Changed += (_, e) => args = e;
+
+        gantt.SetCalendars([GanttCalendar.Default, child, MonToWed, SevenDays], GanttCalendar.Default.Id);
+
+        Assert.Equal((At(Nov(2), 7), At(Nov(2), 7)), (gantt.Find("t")!.Start, gantt.Find("u")!.Start));
+        Assert.Empty(args!.UpdatedTasks);
     }
 
     [Fact]

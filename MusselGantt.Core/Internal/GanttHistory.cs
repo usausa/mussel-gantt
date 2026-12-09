@@ -159,7 +159,7 @@ internal sealed class GanttHistory
         ApplyDependencies(editor, before, after, changes);
         if (changes.CalendarChanged)
         {
-            Try(() => editor.SetCalendars(after.Calendars, after.Calendar.Id));
+            Try(() => ApplyCalendars(editor, before, after));
         }
 
         if (changes.StatusDateChanged)
@@ -177,6 +177,33 @@ internal sealed class GanttHistory
         }
 
         return editor.Changes.HasChanges ? editor.Build(target.Version) : target;
+    }
+
+    private static void ApplyCalendars(SnapshotEditor editor, GanttSnapshot before, GanttSnapshot after)
+    {
+        var list = editor.Calendars.List.ToList();
+        list.RemoveAll(x => (before.FindCalendar(x.Id) is not null) && (after.FindCalendar(x.Id) is null));
+        for (var i = 0; i < after.Calendars.Length; i++)
+        {
+            var calendar = after.Calendars[i];
+            if ((before.FindCalendar(calendar.Id) is { } from) && SnapshotContent.Same(from, calendar))
+            {
+                continue;
+            }
+
+            var index = list.FindIndex(x => String.Equals(x.Id, calendar.Id, StringComparison.Ordinal));
+            if (index >= 0)
+            {
+                list[index] = calendar;
+                continue;
+            }
+
+            var nextId = after.Calendars.Skip(i + 1).Select(static x => x.Id).FirstOrDefault(id => list.Exists(x => String.Equals(x.Id, id, StringComparison.Ordinal)));
+            list.Insert(nextId is null ? list.Count : list.FindIndex(x => String.Equals(x.Id, nextId, StringComparison.Ordinal)), calendar);
+        }
+
+        var projectId = String.Equals(before.Calendar.Id, after.Calendar.Id, StringComparison.Ordinal) ? editor.Calendars.ProjectId : after.Calendar.Id;
+        editor.SetCalendars(list, projectId);
     }
 
     private static void ApplyResources(SnapshotEditor editor, GanttSnapshot before, GanttSnapshot after, ChangeSet changes)

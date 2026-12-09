@@ -208,6 +208,8 @@ internal sealed record ScriptMove(int Count, string? Reason, IReadOnlyList<Scrip
     public IReadOnlyList<string>? Ids { get; init; }
 }
 
+internal sealed record ScriptDrops(string Marks, IReadOnlyList<int> Calendars, IReadOnlyList<ScriptCalendar> Definitions);
+
 internal sealed record ScriptDependency(string PredecessorId, string SuccessorId, string Predecessor, string Successor, int Type, string Lag);
 
 internal sealed record ScriptExportOptions
@@ -238,6 +240,7 @@ internal sealed record ScriptExportOptions
 [JsonSerializable(typeof(ScriptTargets))]
 [JsonSerializable(typeof(ScriptReorder))]
 [JsonSerializable(typeof(ScriptMove))]
+[JsonSerializable(typeof(ScriptDrops))]
 [JsonSerializable(typeof(ScriptDependency))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(ScriptExportOptions))]
@@ -268,6 +271,8 @@ internal static class ScriptJson
     public static JsonElement ToElement(ScriptReorder value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptReorder);
 
     public static JsonElement ToElement(ScriptMove value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptMove);
+
+    public static JsonElement ToElement(ScriptDrops value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDrops);
 
     public static JsonElement ToElement(ScriptDependency value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDependency);
 

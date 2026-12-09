@@ -11,7 +11,7 @@ internal sealed class CalendarIndex
 
     private readonly ConcurrentDictionary<string, WorkCalendar> overlaps = new(StringComparer.Ordinal);
 
-    public CalendarIndex(ImmutableArray<GanttCalendar> list, string projectId)
+    public CalendarIndex(ImmutableArray<GanttCalendar> list, string projectId, CalendarIndex? previous = null)
     {
         List = list;
         ProjectId = projectId;
@@ -25,7 +25,18 @@ internal sealed class CalendarIndex
         foreach (var calendar in list)
         {
             var baseCalendar = calendar.BaseCalendarId is { } baseId ? calendars.GetValueOrDefault(baseId) : null;
-            works[calendar.Id] = WorkCalendar.For(CalendarRules.Flatten(calendar, baseCalendar));
+            works[calendar.Id] = previous?.Reused(calendar, baseCalendar) ?? WorkCalendar.For(CalendarRules.Flatten(calendar, baseCalendar));
+        }
+
+        if (previous is not null)
+        {
+            foreach (var (key, work) in previous.overlaps)
+            {
+                if (key.Split('\n').All(x => works.TryGetValue(x, out var now) && previous.works.TryGetValue(x, out var was) && ReferenceEquals(now, was)))
+                {
+                    overlaps[key] = work;
+                }
+            }
         }
 
         Project = calendars[projectId];
@@ -90,6 +101,22 @@ internal sealed class CalendarIndex
         others.Sort(StringComparer.Ordinal);
         var key = String.Concat(own, "\n", String.Join('\n', others));
         return overlaps.GetOrAdd(key, _ => Overlap(own, others));
+    }
+
+    private WorkCalendar? Reused(GanttCalendar calendar, GanttCalendar? baseCalendar)
+    {
+        if (!calendars.TryGetValue(calendar.Id, out var was) || !SnapshotContent.Same(was, calendar))
+        {
+            return null;
+        }
+
+        var wasBase = was.BaseCalendarId is { } baseId ? calendars.GetValueOrDefault(baseId) : null;
+        if ((wasBase is null) ? (baseCalendar is not null) : ((baseCalendar is null) || !SnapshotContent.Same(wasBase, baseCalendar)))
+        {
+            return null;
+        }
+
+        return works[calendar.Id];
     }
 
     private string Resolve(string? id) => (id is not null) && calendars.ContainsKey(id) ? id : ProjectId;

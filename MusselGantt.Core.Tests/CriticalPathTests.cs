@@ -212,6 +212,21 @@ public sealed class CriticalPathTests
         Assert.Equal([0, -1, 0], Slack(path, "a", "b", "z"));
     }
 
+    [Fact]
+    public void LateFinishesBeyondTheRangeOfDatesAreLeftOut()
+    {
+        var last = new DateOnly(9999, 12, 31);
+        var gantt = Create(
+            Task("d", Nov(2), Nov(6)) with { Deadline = new DateTime(1, 1, 1, 7, 0, 0) },
+            Task("f", Nov(2), Nov(6)) with { Mode = GanttTaskMode.Manual, Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, DateTime.MinValue) },
+            new GanttTask { Id = "s", Name = "s", Start = S(last.AddDays(-4)), Finish = F(last), Mode = GanttTaskMode.Manual, Constraint = new GanttConstraint(GanttConstraintType.StartNoLaterThan, S(last)) });
+
+        var path = gantt.Snapshot.GetCriticalPath(0, false);
+
+        Assert.Equal((null, null, F(last)), (path.GetLateFinish("d"), path.GetLateFinish("f"), path.GetLateFinish("s")));
+        Assert.True(path.GetSlack("d") < 0);
+    }
+
     private static Gantt Chain()
     {
         var gantt = Create(

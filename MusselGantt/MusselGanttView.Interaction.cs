@@ -428,7 +428,7 @@ public sealed partial class MusselGanttView
     {
         var map = renamed.ToDictionary(static x => x.OldId, static x => x.NewId, StringComparer.Ordinal);
         string Map(string id) => map.GetValueOrDefault(id, id);
-        var row = Selection.ActiveTaskId is { } previous ? layout.IndexOf(previous) : -1;
+        var row = Selection.ActiveTaskId is { } previous ? layout.AnchorOf(previous) : -1;
         var collapsedChanged = collapsed.Any(map.ContainsKey);
         if (collapsedChanged)
         {

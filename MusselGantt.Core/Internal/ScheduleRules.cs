@@ -77,8 +77,14 @@ internal static class ScheduleRules
 
         var duration = work.Days(task.Start, task.Finish);
         return duration > 0
-            ? (start, work.AddDays(start, duration, TimeSide.Finish))
+            ? (start, FinishFrom(work, start, duration))
             : (start, Dates.Add(start, task.Finish - task.Start));
+    }
+
+    public static DateTime FinishFrom(WorkCalendar work, DateTime start, double duration)
+    {
+        var finish = work.AddDays(start, duration, TimeSide.Finish);
+        return finish < start ? start : finish;
     }
 
     public static DateTime? EarliestStart(WorkCalendar work, GanttTask task, DateTime? startBound, DateTime? finishBound)
@@ -99,9 +105,13 @@ internal static class ScheduleRules
         }
 
         var duration = work.Days(task.Start, task.Finish);
-        return duration > 0
-            ? work.AddDays(finish, -duration, TimeSide.Start)
-            : Dates.Add(finish, task.Start - task.Finish);
+        if (!(duration > 0))
+        {
+            return Dates.Add(finish, task.Start - task.Finish);
+        }
+
+        var start = work.AddDays(finish, -duration, TimeSide.Start);
+        return start > finish ? finish : start;
     }
 
     public static DateTime? Max(DateTime? x, DateTime? y)

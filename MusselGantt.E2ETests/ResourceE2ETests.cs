@@ -94,6 +94,9 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         var moved = await BarAsync(sample, "batch", "sato");
         Assert.Equal(start, await moved.GetAttributeAsync("data-start"));
         Assert.Equal((finish + 2).ToString(CultureInfo.InvariantCulture), await moved.GetAttributeAsync("data-finish"));
+        var placed = await SamplePage.RectAsync(moved.Locator(".mussel-gantt-rest").First);
+        Assert.Equal(placed[0], ghost[0], 0.5);
+        Assert.Equal(placed[2], ghost[2], 0.5);
         await Expect(Person(sample, "aoki")).Not.ToHaveClassAsync(Overallocated);
         await Expect(Person(sample, "sato")).ToHaveClassAsync(Overallocated);
 
@@ -232,6 +235,46 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await Expect(TaskRow(sample, "pages", "suzuki")).ToHaveCountAsync(0);
         await Expect(TaskRow(sample, "pages", "sato")).ToHaveCountAsync(1);
         Assert.Equal(monday + 10, await StartAsync(sample, "pages", "sato"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task OverallocatedNamesInTheRangeAndLoadTextsWhileZoomingStayReadable(string mode)
+    {
+        var sample = await OpenAsync(mode);
+        await sample.Page.EmulateMediaAsync(new() { ForcedColors = ForcedColors.Active });
+
+        var values = await sample.Page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const probe = document.createElement('div');
+                probe.style.forcedColorAdjust = 'none';
+                probe.style.color = 'HighlightText';
+                document.body.append(probe);
+                const highlightText = getComputedStyle(probe).color;
+                probe.remove();
+                const cell = document.querySelector(".mussel-gantt-table .mussel-gantt-row.mussel-gantt-overallocated[data-resource='aoki'] .mussel-gantt-cell[data-col='Name']");
+                cell.classList.add('mussel-gantt-range');
+                const name = getComputedStyle(cell.querySelector('.mussel-gantt-text')).color;
+                cell.classList.remove('mussel-gantt-range');
+                const scroller = document.querySelector('.mussel-gantt-scroller');
+                scroller.classList.add('mussel-gantt-zooming');
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('class', 'mussel-gantt-load-text');
+                text.setAttribute('x', '100');
+                text.setAttribute('y', '20');
+                text.textContent = '100';
+                document.querySelector('.mussel-gantt-chart').append(text);
+                const origin = parseFloat(getComputedStyle(text).transformOrigin.split(' ')[0]);
+                const half = text.getBBox().width / 2;
+                text.remove();
+                scroller.classList.remove('mussel-gantt-zooming');
+                return [highlightText, name, String(Math.abs(origin - half) < 0.5)];
+            }
+            """);
+
+        Assert.Equal(values[0], values[1]);
+        Assert.Equal("true", values[2]);
     }
 
     private static ILocator Person(SamplePage sample, string resource) =>

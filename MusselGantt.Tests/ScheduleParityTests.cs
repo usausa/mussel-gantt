@@ -166,10 +166,23 @@ public sealed class ScheduleParityTests
                 }
 
                 writer.WriteEndArray();
+                writer.WriteStartArray("dayDone");
+                var dayPlace = new TimePlace(new TimeAxis(DateOnly.FromDateTime(first), 60, 1), false);
+                foreach (var (start, finish) in tasks.Where(static x => x.Finish > x.Start))
+                {
+                    foreach (var progress in new[] { 0, 1, 33, 50, 67, 99, 100 })
+                    {
+                        var right = Geometry.DoneRight(work, start, progress, work.Days(start, finish), dayPlace.Start(start), dayPlace.Finish(start, finish), dayPlace);
+                        WriteRow(writer, Minutes(start), Minutes(finish), progress, Math.Round(DateOnly.FromDateTime(first).DayNumber + right, 6));
+                    }
+                }
+
+                writer.WriteEndArray();
                 writer.WriteEndObject();
             }
 
             writer.WriteEndArray();
+            WriteRecounts(writer, first);
             writer.WriteStartArray("sides");
             foreach (var name in SideNames)
             {
@@ -378,6 +391,53 @@ public sealed class ScheduleParityTests
 
     private static GanttWorkingTime Range(int startHour, int startMinute, int endHour, int endMinute) =>
         new(new TimeSpan(startHour, startMinute, 0), new TimeSpan(endHour, endMinute, 0));
+
+    private static void WriteRecounts(Utf8JsonWriter writer, DateTime first)
+    {
+        var spans = new (DateTime Start, DateTime Finish)[] { (first.AddHours(8), first.AddDays(1).AddHours(12)), (first.AddDays(1).AddHours(13), first.AddDays(3).AddHours(10)), (first.AddDays(2).AddMinutes(615), first.AddDays(2).AddMinutes(1005)), (first.AddDays(4), first.AddDays(9)), (first.AddDays(4).AddHours(9), first.AddDays(4).AddHours(9)) };
+        var calendars = HourCalendars().ToList();
+        writer.WriteStartArray("recounts");
+        foreach (var (fromName, fromCalendar) in calendars)
+        {
+            foreach (var (toName, toCalendar) in calendars.Where(x => x.Name != fromName))
+            {
+                var gantt = new Gantt();
+                gantt.SetCalendars([new GanttCalendar { Id = "always", WeekDays = [], WorkingTimes = [Range(0, 0, 24, 0)] }, fromCalendar with { Id = "from" }, toCalendar with { Id = "to" }], "always");
+                gantt.Add(new GanttResource { Id = "r1", CalendarId = "from" });
+                gantt.Add(new GanttResource { Id = "r2", CalendarId = "to" });
+                for (var i = 0; i < spans.Length; i++)
+                {
+                    gantt.Add(new GanttTask { Id = $"t{i}", Name = "t", Start = spans[i].Start, Finish = spans[i].Finish, Assignments = [new GanttAssignment("r1")] });
+                }
+
+                var before = gantt.Snapshot;
+                for (var i = 0; i < spans.Length; i++)
+                {
+                    gantt.Replace(gantt.Find($"t{i}")! with { Assignments = [new GanttAssignment("r2")] });
+                }
+
+                var after = gantt.Snapshot;
+                writer.WriteStartObject();
+                writer.WriteString("name", $"{fromName} {toName}");
+                writer.WritePropertyName("before");
+                ScriptJson.ToElement(MusselGanttView.CalendarOf(before.WorkOf(before.Find("t0")!))).WriteTo(writer);
+                writer.WritePropertyName("after");
+                ScriptJson.ToElement(MusselGanttView.CalendarOf(after.WorkOf(after.Find("t0")!))).WriteTo(writer);
+                writer.WriteStartArray("rows");
+                for (var i = 0; i < spans.Length; i++)
+                {
+                    var was = before.Find($"t{i}")!;
+                    var now = after.Find($"t{i}")!;
+                    WriteRow(writer, Minutes(was.Start), Minutes(was.Finish), Minutes(now.Start), Minutes(now.Finish));
+                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+        }
+
+        writer.WriteEndArray();
+    }
 
     private static long Minutes(DateTime time) => time.Ticks / TimeSpan.TicksPerMinute;
 

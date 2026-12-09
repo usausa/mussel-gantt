@@ -265,10 +265,7 @@ internal sealed class BindingHub(Gantt gantt)
             editor.AddResource(resource with { ParentId = null }, null);
         }
 
-        foreach (var resource in resources.Where(static x => x.ParentId is not null))
-        {
-            editor.ReplaceResource(resource);
-        }
+        editor.ReplaceResources([.. resources.Where(static x => x.ParentId is not null)]);
 
         var assignments = Assignments?.Read(current);
         foreach (var task in Tasks?.Read(current) ?? [.. current.Tasks])

@@ -9,8 +9,14 @@ internal static class ConstraintRules
 
     public static bool AtFinish(GanttConstraintType type, bool milestone) => milestone || (EndOf(type) == GanttTaskEnd.Finish);
 
-    public static DateTime Effective(WorkCalendar work, GanttTask task, GanttConstraint constraint) =>
-        work.Snap(constraint.Date, ScheduleRules.SideOf(EndOf(constraint.Type), task.Kind == GanttTaskKind.Milestone));
+    public static DateTime Effective(WorkCalendar work, GanttTask task, GanttConstraint constraint)
+    {
+        var side = ScheduleRules.SideOf(EndOf(constraint.Type), task.Kind == GanttTaskKind.Milestone);
+        var snapped = work.Snap(constraint.Date, side);
+        return (side == TimeSide.Point) && (snapped != constraint.Date) && (constraint.Type is GanttConstraintType.StartNoLaterThan or GanttConstraintType.FinishNoLaterThan or GanttConstraintType.MustFinishOn)
+            ? work.Snap(constraint.Date, TimeSide.Finish)
+            : snapped;
+    }
 
     public static (DateTime? Start, DateTime? Finish) Lower(WorkCalendar work, GanttTask task) => task.Constraint switch
     {

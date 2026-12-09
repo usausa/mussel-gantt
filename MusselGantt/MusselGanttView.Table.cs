@@ -138,6 +138,12 @@ public sealed partial class MusselGanttView
             return ResourceTableRow(index);
         }
 
+        var data = TaskTableRow(row);
+        return layout.ByResource ? Variant(KeyOf(index), data with { Level = layout.LevelAt(index), ResourceId = ResourceIdAt(index) }) : data;
+    }
+
+    private TableRowData TaskTableRow(int row)
+    {
         var task = snapshot.Tasks[row];
         if (!tableRows.TryGetValue(task.Id, out var data))
         {
@@ -150,7 +156,7 @@ public sealed partial class MusselGanttView
             tableRows[task.Id] = data;
         }
 
-        return layout.ByResource ? Variant(KeyOf(index), data with { Level = layout.LevelAt(index), ResourceId = ResourceIdAt(index) }) : data;
+        return data;
     }
 
     private TableRowData Variant(object key, TableRowData created)
@@ -210,13 +216,18 @@ public sealed partial class MusselGanttView
 
         if (!overallocations.TryGetValue(resourceId, out var over))
         {
-            var start = Axis.DateAt(FirstDay).ToDateTime(TimeOnly.MinValue);
-            var end = Dates.Add(Axis.DateAt(LastDay).ToDateTime(TimeOnly.MinValue), TimeSpan.FromDays(1));
-            over = snapshot.GetResourceLoad(resourceId, start, end).Overallocated;
+            over = OverallocatedIn(resourceId, FirstDay, LastDay);
             overallocations[resourceId] = over;
         }
 
         return over;
+    }
+
+    private bool OverallocatedIn(string resourceId, int firstDay, int lastDay)
+    {
+        var start = Axis.DateAt(firstDay).ToDateTime(TimeOnly.MinValue);
+        var end = Dates.Add(Axis.DateAt(lastDay).ToDateTime(TimeOnly.MinValue), TimeSpan.FromDays(1));
+        return snapshot.GetResourceLoad(resourceId, start, end).Overallocated;
     }
 
     private TableRowData CreateTableRow(GanttTask task, int row)

@@ -8,7 +8,8 @@ internal sealed class ElementChanges<TKey>
     private const GanttChangeParts AllParts =
         GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Name | GanttChangeParts.Kind | GanttChangeParts.Mode |
         GanttChangeParts.Parent | GanttChangeParts.Order | GanttChangeParts.Notes | GanttChangeParts.Color | GanttChangeParts.Assignments |
-        GanttChangeParts.Data | GanttChangeParts.Type | GanttChangeParts.Lag | GanttChangeParts.Deadline | GanttChangeParts.Constraint;
+        GanttChangeParts.Data | GanttChangeParts.Type | GanttChangeParts.Lag | GanttChangeParts.Deadline | GanttChangeParts.Constraint |
+        GanttChangeParts.Calendar | GanttChangeParts.Units;
 
     private readonly HashSet<TKey> addedKeys;
 
@@ -33,6 +34,8 @@ internal sealed class ElementChanges<TKey>
     public bool HasChanges => (Added.Count > 0) || (Deleted.Count > 0) || (Updated.Count > 0);
 
     public IEnumerable<TKey> Keys => Added.Concat(Deleted).Concat(Updated.Keys);
+
+    public bool IsAdded(TKey key) => addedKeys.Contains(key);
 
     public void MarkAdded(TKey key)
     {

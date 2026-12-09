@@ -15,6 +15,8 @@ public sealed partial class MusselGanttView
 
     private const double BaseMarkHalf = 3;
 
+    private const double RowCalendarDayWidth = 4;
+
     private BarRowData? totalBar;
 
     private BarRowData? previousTotalBar;
@@ -258,7 +260,7 @@ public sealed partial class MusselGanttView
 
     private void AddRowCalendars(RenderTreeBuilder builder, ChartFrame frame, DateOnly first, DateOnly last)
     {
-        if (Axis.DayWidth < 4)
+        if (Axis.DayWidth < RowCalendarDayWidth)
         {
             return;
         }
@@ -756,7 +758,8 @@ public sealed partial class MusselGanttView
             var x2 = place.Finish(task.Start, task.Finish);
             data = new BarRowData(task.Id, BarShape.Bar, x1, x2, Geometry.DoneRight(snapshot.WorkAt(row), task, duration, x1, x2, place))
             {
-                LabelX = x2 + LabelGap
+                LabelX = x2 + LabelGap,
+                Times = place.Hourly ? null : DayTimes(snapshot.WorkAt(row), task)
             };
         }
 
@@ -814,6 +817,15 @@ public sealed partial class MusselGanttView
             Classes = ClassesOf(task, row)
         };
         return Remember(task.Id, Tentative(task, Scheduled(data, status)));
+    }
+
+    private static string? DayTimes(WorkCalendar work, GanttTask task)
+    {
+        var first = Dates.StartDay(task).ToDateTime(TimeOnly.MinValue);
+        var last = Dates.Add(Dates.FinishDay(task).ToDateTime(TimeOnly.MinValue), TimeSpan.FromDays(1));
+        return (Math.Abs(work.Days(task.Start) - work.Days(first)) < 1e-9) && (Math.Abs(work.Days(task.Finish) - work.Days(last)) < 1e-9)
+            ? null
+            : String.Create(CultureInfo.InvariantCulture, $"{TimePlace.Minutes(task.Start)} {TimePlace.Minutes(task.Finish)}");
     }
 
     private GanttScheduleStatus? ScheduleOf(GanttScheduleStatus? status) => ShowLateTasks || ShowProgressLine ? status : null;

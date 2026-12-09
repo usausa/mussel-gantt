@@ -62,11 +62,11 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         ScriptJson.ToElement(await Run(() => view.CommitTaskAsync(OperationOf(operation), id, value, calendarDays, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
-    public async Task<JsonElement> CommitReassignAsync(string id, long value, bool calendarDays, long startVersion, int fromRow, int toRow, int rejectionsSeen, JsonElement? selection) =>
-        ScriptJson.ToElement(await Run(() => view.CommitTaskAsync(GanttOperation.Move, id, value, calendarDays, startVersion, rejectionsSeen, view.SelectionOf(selection), fromRow, toRow)).ConfigureAwait(true));
+    public async Task<JsonElement> CommitReassignAsync(string id, long value, bool calendarDays, long startVersion, int fromRow, int toRow, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitTaskAsync(GanttOperation.Move, id, value, calendarDays, startVersion, rejectionsSeen, view.SelectionOf(selection), fromRow, toRow, rowStamp)).ConfigureAwait(true));
 
     [JSInvokable]
-    public string DropRows(string id, int row) => view.IsDisposed ? string.Empty : view.DropRows(id, row);
+    public JsonElement DropRows(string id, int row, int rowStamp) => ScriptJson.ToElement(view.IsDisposed ? MusselGanttView.NoDrops : view.DropRows(id, row, rowStamp));
 
     [JSInvokable]
     public async Task<JsonElement> CommitAddTaskAsync(long start, long finish, bool calendarDays, int rejectionsSeen, JsonElement? selection) =>

@@ -154,6 +154,12 @@ public sealed partial class MusselGanttView
                 await RefreshCommandsAsync().ConfigureAwait(true);
             }
 
+            if (dayWidthClamped)
+            {
+                dayWidthClamped = false;
+                await NotifyAsync(DayWidthChanged, dayWidth).ConfigureAwait(true);
+            }
+
             if (firstRender)
             {
                 module = await Runtime.InvokeAsync<IJSObjectReference>("import", ModulePath).ConfigureAwait(true);

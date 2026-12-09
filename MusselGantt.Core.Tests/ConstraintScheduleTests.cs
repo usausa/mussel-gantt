@@ -255,7 +255,10 @@ public sealed class ConstraintScheduleTests
             Constrained("mfo", Nov(2), Nov(3), GanttConstraintType.MustFinishOn, Nov(14)),
             Constrained("snlt", Nov(16), Nov(16), GanttConstraintType.StartNoLaterThan, Nov(7)),
             Constrained("fnlt", Nov(16), Nov(17), GanttConstraintType.FinishNoLaterThan, Nov(8)),
-            Milestone("ms", Nov(2)) with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoEarlierThan, F(Nov(7))) });
+            Milestone("ms", Nov(2)) with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoEarlierThan, F(Nov(7))) },
+            Milestone("msmfo", Nov(2)) with { Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, F(Nov(7))) },
+            Milestone("msfnlt", Nov(16)) with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, F(Nov(7))) },
+            Milestone("mssnlt", Nov(16)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoLaterThan, At(Nov(8), 10)) });
 
         Assert.Equal((Nov(9), Nov(9)), DatesOf(gantt, "snet"));
         Assert.Equal((Nov(5), Nov(6)), DatesOf(gantt, "fnet"));
@@ -264,6 +267,7 @@ public sealed class ConstraintScheduleTests
         Assert.Equal((Nov(9), Nov(9)), DatesOf(gantt, "snlt"));
         Assert.Equal((Nov(5), Nov(6)), DatesOf(gantt, "fnlt"));
         Assert.Equal((Nov(9), Nov(9)), DatesOf(gantt, "ms"));
+        Assert.Equal((F(Nov(6)), F(Nov(6)), F(Nov(6))), (gantt.Find("msmfo")!.Start, gantt.Find("msfnlt")!.Start, gantt.Find("mssnlt")!.Start));
         Assert.Empty(gantt.Snapshot.Violations);
     }
 }

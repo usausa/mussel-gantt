@@ -151,6 +151,55 @@ public sealed class ExportTests : BunitContext
     }
 
     [Fact]
+    public async Task AnExportWiderThanTheLimitIsRefusedBeforeItIsDrawn()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var gantt = Create([new GanttTask { Id = "a", Name = "a", Start = At(Nov(2), 10), Finish = At(Nov(2).AddYears(2), 15) }]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Hour).Add(static p => p.DayWidth, 2400));
+
+        var svg = await view.InvokeAsync(() => view.Instance.ExportSvgAsync());
+        var image = await view.InvokeAsync(() => view.Instance.ExportImageAsync());
+
+        Assert.Equal((null, GanttReasonKind.TooLarge), (svg.Content, svg.Error?.Kind));
+        Assert.Equal((null, GanttReasonKind.TooLarge), (image.Content, image.Error?.Kind));
+        Assert.Empty(controller.Invocations["exportGantt"]);
+        Assert.Empty(view.FindAll(".mussel-gantt-export"));
+    }
+
+    [Fact]
+    public async Task TheLoadCellsOfTheResourceRowsCountTowardTheLimitOfAnExport()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<int[]>("visibleDays", static _ => true).SetResult([10, 40]);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var gantt = new Gantt();
+        using (gantt.BeginUpdate())
+        {
+            for (var i = 0; i < 30; i++)
+            {
+                gantt.Add(new GanttResource { Id = $"r{i}", Name = $"r{i}" });
+            }
+
+            gantt.Add(Task("a", Nov(2), Nov(2).AddYears(10)) with { Assignments = [new GanttAssignment("r0")] });
+        }
+
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources).Add(static p => p.DayWidth, 20));
+
+        var all = await view.InvokeAsync(() => view.Instance.ExportSvgAsync());
+
+        Assert.Equal((null, GanttReasonKind.TooLarge), (all.Content, all.Error?.Kind));
+        Assert.Empty(controller.Invocations["exportGantt"]);
+
+        await view.InvokeAsync(() =>
+        {
+            _ = view.Instance.ExportSvgAsync(new GanttSvgExportOptions { Range = GanttExportRange.Visible });
+        });
+
+        Assert.Single(controller.Invocations["exportGantt"]);
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+    }
+
+    [Fact]
     public async Task AGanttWithoutTasksExportsNothing()
     {
         var controller = module.SetupModule("attach", static _ => true);

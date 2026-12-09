@@ -106,10 +106,19 @@ internal static class BoundDates
 
     public static DateOnly? ToDate(DateTime? value) => value is { } time ? DateOnly.FromDateTime(time) : null;
 
-    public static DateTime Resolve(WorkCalendar work, DateTime value, bool dated, bool finish) =>
-        dated ? work.Place(DateOnly.FromDateTime(value), finish) : value;
+    public static DateTime Resolve(WorkCalendar work, DateTime value, bool dated, bool finish, DateTime? current, DateTime? from)
+    {
+        if (!dated)
+        {
+            return value;
+        }
 
-    public static DateTime? Resolve(WorkCalendar work, DateTime? value, bool dated, bool finish) => value is { } time ? Resolve(work, time, dated, finish) : null;
+        var day = DateOnly.FromDateTime(value);
+        return (current is { } time) && (day == DateOnly.FromDateTime(DateOf(time, from))) ? time : work.Place(day, finish);
+    }
+
+    public static DateTime? Resolve(WorkCalendar work, DateTime? value, bool dated, bool finish, DateTime? current, DateTime? from) =>
+        value is { } time ? Resolve(work, time, dated, finish, current, from) : null;
 
     public static DateTime DateOf(DateTime value, DateTime? from) =>
         (from is { } start ? Dates.FinishDay(start, value) : DateOnly.FromDateTime(value)).ToDateTime(TimeOnly.MinValue);

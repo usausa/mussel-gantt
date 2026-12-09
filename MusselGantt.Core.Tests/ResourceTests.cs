@@ -140,6 +140,43 @@ public sealed class ResourceTests
     }
 
     [Fact]
+    public void ADeepChainOfResourcesIsAddedUpWithoutRunningOutOfStack()
+    {
+        const int depth = 100_000;
+        var task = Task("t", Nov(2), Nov(2)) with { Assignments = [new($"r{depth - 1}")] };
+        var snapshot = new GanttSnapshot(1, [task], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}", ParentId = i == 0 ? null : $"r{i - 1}" })], Internal.CalendarIndex.Default, null);
+
+        Assert.Equal(Load(8, 8, false), snapshot.GetResourceLoad("r0", At(Nov(2), 0), At(Nov(3), 0)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALongChainOfParentsIsReadInEitherOrder(bool childFirst)
+    {
+        const int depth = 20_000;
+        var items = Enumerable.Range(0, depth).Select(static i => i == 0 ? "{\"id\":\"r0\"}" : "{\"id\":\"r" + i + "\",\"parent\":\"r" + (i - 1) + "\"}");
+        var gantt = new Gantt();
+
+        var issues = gantt.LoadJson("{\"format\":\"mussel-gantt\",\"version\":4,\"resources\":[" + String.Join(',', childFirst ? items.Reverse() : items) + "]}");
+
+        Assert.Empty(issues);
+        Assert.Equal(["r0", $"r{depth - 2}"], ParentsOf(gantt, "r1", $"r{depth - 1}"));
+    }
+
+    [Fact]
+    public void ALongChainOfBoundParentsIsRead()
+    {
+        const int depth = 20_000;
+        var crew = new Crew { Workers = [.. Enumerable.Range(0, depth).Select(static i => new Worker { Id = i + 1, Lead = i == 0 ? null : i, Max = 100 })] };
+        var gantt = new Gantt();
+
+        gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+
+        Assert.Equal(["1", $"{depth - 1}"], ParentsOf(gantt, "2", $"{depth}"));
+    }
+
+    [Fact]
     public void UnitsMaxUnitsAndParentsAreSavedAndRead()
     {
         var gantt = new Gantt();
@@ -200,6 +237,21 @@ public sealed class ResourceTests
     }
 
     [Fact]
+    public void TheLastParentOfACycleInTheListIsRefused()
+    {
+        var gantt = new Gantt();
+
+        var issues = gantt.LoadJson(
+            """
+            {"format":"mussel-gantt","version":4,
+             "resources":[{"id":"x","parent":"y"},{"id":"z","parent":"x"},{"id":"y","parent":"z"},{"id":"t","parent":"x"}]}
+            """);
+
+        Assert.Equal([(GanttIssueKind.InvalidResourceParent, "y", "y,z")], issues.Select(static x => (x.Kind, x.ResourceId, String.Join(',', x.Arguments))));
+        Assert.Equal(["y", "x", null, "x"], ParentsOf(gantt, "x", "z", "y", "t"));
+    }
+
+    [Fact]
     public void BindingReadsAndWritesUnitsMaxUnitsAndParents()
     {
         var crew = new Crew
@@ -220,6 +272,75 @@ public sealed class ResourceTests
         gantt.Replace(new GanttResource { Id = "2", MaxUnits = 80 });
         Assert.Equal([(1, 2, 75), (1, 1, 100)], crew.Duties.Select(static x => (x.JobId, x.WorkerId, x.Percent)));
         Assert.Equal((80, null), (crew.Workers[0].Max, crew.Workers[0].Lead));
+    }
+
+    [Fact]
+    public void RenamingABoundResourceWritesTheParentOfItsChildren()
+    {
+        var crew = new Crew { Workers = [new Worker { Id = 2, Lead = 1, Max = 100 }, new Worker { Id = 1, Max = 100 }] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+
+        gantt.RenameResource("1", "3");
+        binding.Refresh();
+
+        Assert.Equal((3, 3), (crew.Workers[1].Id, crew.Workers[0].Lead));
+        Assert.Equal("3", gantt.Snapshot.FindResource("2")!.ParentId);
+    }
+
+    [Fact]
+    public void RefreshTakesTheValuesOfAnotherItemWithTheSameId()
+    {
+        var crew = new Crew { Workers = [new Worker { Id = 1, Max = 100 }] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max));
+        gantt.Replace(new GanttResource { Id = "1", MaxUnits = 300 });
+        crew.Workers.Clear();
+        crew.Workers.Add(new Worker { Id = 1, Max = 100 });
+
+        binding.Refresh();
+
+        Assert.Equal(100, gantt.Snapshot.FindResource("1")!.MaxUnits);
+    }
+
+    [Fact]
+    public void AnItemReplacedByAnotherWithTheSameIdTellsItsUnits()
+    {
+        var crew = new Crew { Workers = [new Worker { Id = 1, Max = 100 }] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max));
+        var events = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => events.Add(e);
+        crew.Workers[0] = new Worker { Id = 1, Max = 50 };
+
+        binding.Refresh();
+
+        Assert.Equal(GanttChangeParts.Units, Assert.Single(events).GetResourceChanges("1") & GanttChangeParts.Units);
+    }
+
+    [Fact]
+    public void RefreshSwapsTheParentsOfTwoResources()
+    {
+        var crew = new Crew { Workers = [new Worker { Id = 2, Max = 100 }, new Worker { Id = 1, Lead = 2, Max = 100 }] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+        crew.Workers[0].Lead = 1;
+        crew.Workers[1].Lead = null;
+
+        binding.Refresh();
+
+        Assert.Equal(["1", null], ParentsOf(gantt, "2", "1"));
+    }
+
+    [Fact]
+    public void ARenameThatTheParentOfAResourceCannotHoldIsRefused()
+    {
+        var team = new Team { Members = [new Member { Id = "1" }] };
+        var gantt = new Gantt();
+        gantt.Bind(team).Resources(static x => x.Members, static r => r.Id(static x => x.Id).Parent(static x => x.Lead));
+
+        Assert.Throws<GanttException>(() => gantt.RenameResource("1", "x"));
+        Assert.Equal("1", team.Members[0].Id);
     }
 
     [Fact]
@@ -281,5 +402,17 @@ public sealed class ResourceTests
         public int WorkerId { get; set; }
 
         public int Percent { get; set; }
+    }
+
+    private sealed class Team
+    {
+        public List<Member> Members { get; set; } = [];
+    }
+
+    private sealed class Member
+    {
+        public string Id { get; set; } = String.Empty;
+
+        public int? Lead { get; set; }
     }
 }

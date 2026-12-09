@@ -33,7 +33,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `DurationUnit` | `GanttDurationUnit?` | `null` | The unit of durations shown: `WorkingDays`, `WorkingHours` or `WorkingMinutes`. `null` uses days in the day precision and hours in the hour precision |
 | `DayWidth` | `double` | `24` | The width of one day, which is the zoom |
 | `MinDayWidth` | `double` | `0.5` | The lower zoom limit |
-| `MaxDayWidth` | `double?` | `null` | The upper zoom limit; `null` uses 64, and 3,456 in the hour precision |
+| `MaxDayWidth` | `double?` | `null` | The upper zoom limit; `null` uses 64, and 3,456 in the hour precision. When the precision or the limits change, the width is brought within them and `DayWidthChanged` reports it |
 | `FirstDayOfWeek` | `DayOfWeek` | `Monday` | The first day of weeks in the time scale and the calendar popup |
 | `GridLines` | `GanttGridLines` | `Lower` | Vertical lines of the timeline at the units of the scale: `None`, `Lower`, `Upper` or `Both` |
 | `ShowToday` | `bool` | `true` | The line of today |
@@ -239,7 +239,7 @@ A write that breaks the model (a duplicate ID, a missing parent or end, a cycle,
 | `Assignments(x => x.List, a => …)` | `GanttAssignmentBinding<TItem>` | `Task` and `Resource`, both required, and `Units`. Without `Units`, an assignment keeps the units of the task (100 for a new one) |
 
 - A missing required property throws `InvalidOperationException`. The lists are `IList<TItem>`. Each item binding has `Create` (`Func<TItem>?`), which makes new items; `null` uses the constructor without parameters
-- IDs and their references are `string`, `int`, `long` or `Guid` (`Parent` and `Calendar` are nullable). Dates are `DateOnly` or `DateTime` (`Deadline` is nullable). A `DateOnly` is read with the start or the end of the working time of its day, and written back as the date
+- IDs and their references are `string`, `int`, `long` or `Guid` (`Parent` and `Calendar` are nullable). Dates are `DateOnly` or `DateTime` (`Deadline` is nullable). A `DateOnly` is read with the start or the end of the working time of its day (the date of the current time keeps the time), and written back as the date
 - `Constraint(type, date)` binds a `GanttConstraintType?` and a nullable date. An item with only one of them has no constraint, and is not written back until the constraint changes
 - `T` and `TItem` carry `DynamicallyAccessedMembers` for trimming and Native AOT
 

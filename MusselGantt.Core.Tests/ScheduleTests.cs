@@ -202,6 +202,20 @@ public sealed class ScheduleTests
     }
 
     [Fact]
+    public void TasksShorterThanAMinuteNeverFinishBeforeTheyStart()
+    {
+        var gantt = Create(Task("p", Nov(2), Nov(2)), Task("s", Nov(2), Nov(2)), Task("t", Nov(2), Nov(2)));
+        gantt.SetDates("s", S(Nov(2)), S(Nov(2)).AddSeconds(20));
+
+        gantt.Connect(Link("p", "s"));
+        gantt.SetDuration("t", 0.001);
+        gantt.Replace(gantt.Find("s")! with { Name = "x" });
+
+        Assert.Equal((S(Nov(3)), S(Nov(3))), (gantt.Find("s")!.Start, gantt.Find("s")!.Finish));
+        Assert.Equal((S(Nov(2)), S(Nov(2))), (gantt.Find("t")!.Start, gantt.Find("t")!.Finish));
+    }
+
+    [Fact]
     public void CyclesAreRejected()
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)), Task("b", Nov(3), Nov(3)), Task("c", Nov(4), Nov(4)));

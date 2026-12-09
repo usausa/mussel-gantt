@@ -53,7 +53,16 @@ internal static class CriticalPaths
 
     private static DateTime? LatestFinish(GanttSnapshot snapshot, WorkCalendar work, int row)
     {
-        var latest = ConstraintRules.LatestFinish(work, snapshot.Tasks[row]);
+        DateTime? latest;
+        try
+        {
+            latest = ConstraintRules.LatestFinish(work, snapshot.Tasks[row]);
+        }
+        catch (GanttException)
+        {
+            latest = null;
+        }
+
         for (var node = row; node >= 0; node = snapshot.ParentAt(node))
         {
             if (snapshot.Tasks[node].Deadline is { } deadline)
@@ -84,7 +93,7 @@ internal static class CriticalPaths
                 shown[row] = days;
                 late[row] = finish;
                 critical[row] = days <= slackLimit + Tolerance;
-                outer = ReferenceEquals(work, project) ? days : Math.Round(project.Days(task.Finish, finish), 9);
+                outer = ReferenceEquals(work, project) || (finish is not { } time) ? days : Math.Round(project.Days(task.Finish, time), 9);
             }
 
             var parent = snapshot.ParentAt(row);
@@ -282,6 +291,15 @@ internal static class CriticalPaths
         }
     }
 
-    private static DateTime Shift(WorkCalendar work, GanttTask task, double days) =>
-        days == 0 ? task.Finish : work.AddDays(task.Finish, days, ScheduleRules.SideOf(GanttTaskEnd.Finish, task.Kind == GanttTaskKind.Milestone));
+    private static DateTime? Shift(WorkCalendar work, GanttTask task, double days)
+    {
+        try
+        {
+            return days == 0 ? task.Finish : work.AddDays(task.Finish, days, ScheduleRules.SideOf(GanttTaskEnd.Finish, task.Kind == GanttTaskKind.Milestone));
+        }
+        catch (GanttException)
+        {
+            return null;
+        }
+    }
 }

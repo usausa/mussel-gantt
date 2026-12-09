@@ -1,5 +1,7 @@
 namespace MusselGantt;
 
+using System.Text.Json;
+
 using MusselGantt.Internal;
 
 using static MusselGantt.ViewTestData;
@@ -45,6 +47,22 @@ public sealed class ResourceViewTests : BunitContext
     }
 
     [Fact]
+    public void LanesFollowTheDrawnDaysInTheDayPrecisionAndTheTimesInTheHourPrecision()
+    {
+        var gantt = new Gantt();
+        gantt.Add(new GanttResource { Id = "r", Name = "R" });
+        gantt.Add(Task("am", Nov(2), Nov(2)) with { Finish = At(Nov(2), 12), Assignments = [new GanttAssignment("r")] });
+        gantt.Add(Task("pm", Nov(2), Nov(2)) with { Start = At(Nov(2), 13), Assignments = [new GanttAssignment("r")] });
+        gantt.Add(Milestone("m", Nov(2)) with { Assignments = [new GanttAssignment("r")] });
+
+        var days = RowLayout.ForResources(gantt.Snapshot, ["r"], false);
+        var hours = RowLayout.ForResources(gantt.Snapshot, ["r"], false, null, true);
+
+        Assert.Equal([("am", 0), ("pm", 1), ("m", 2)], days.LanesAt(0).Select(x => (gantt.Snapshot.Tasks[x.Row].Id, x.Lane)));
+        Assert.Equal([("am", 0), ("pm", 0), ("m", 1)], hours.LanesAt(0).Select(x => (gantt.Snapshot.Tasks[x.Row].Id, x.Lane)));
+    }
+
+    [Fact]
     public void ACollapsedTeamHidesItsPeopleAndKeepsOneRow()
     {
         var layout = RowLayout.ForResources(Staffed().Snapshot, ["t"], false);
@@ -63,6 +81,20 @@ public sealed class ResourceViewTests : BunitContext
         Assert.Equal(["R:t:0", "R:p1:1", "R:p2:1", "m:2", "R:solo:0", "U:0", "u:1"], Describe(layout));
         Assert.Equal([(1, 0)], layout.LanesAt(1));
         Assert.Equal(1, layout.FilteredCount);
+    }
+
+    [Fact]
+    public void ADeepChainOfResourcesIsLaidOutWithoutRunningOutOfStack()
+    {
+        const int depth = 100_000;
+        var task = new GanttTask { Id = "t", Name = "t", Start = S(Nov(2)), Finish = F(Nov(2)), Assignments = [new($"r{depth - 1}")] };
+        var snapshot = new GanttSnapshot(1, [task], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}", ParentId = i == 0 ? null : $"r{i - 1}" })], CalendarIndex.Default, null);
+
+        var open = RowLayout.ForResources(snapshot, [], false);
+        var closed = RowLayout.ForResources(snapshot, ["r0"], false);
+
+        Assert.Equal((depth + 2, depth, $"t:{depth}"), (open.Count, open.AnchorOf(0), Describe(open)[depth]));
+        Assert.Equal((2, 0), (closed.Count, closed.AnchorOf(0)));
     }
 
     [Fact]
@@ -100,6 +132,19 @@ public sealed class ResourceViewTests : BunitContext
         Assert.Equal([("a", null, "translate(0,28)"), ("b", "1", "translate(0,56)")], stacked.Select(static x => (x.GetAttribute("data-id"), x.GetAttribute("data-lane"), x.GetAttribute("transform"))));
         Assert.Equal(3, view.FindAll(".mussel-gantt-over-mark").Count);
         Assert.Empty(Loads(view, 1));
+    }
+
+    [Fact]
+    public async Task CopyingWritesTheTasksInLanesToo()
+    {
+        var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
+        var view = RenderView(Staffed(), static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a", "b", "m", "u"]).AsTask());
+
+        await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.Copy, null, null));
+
+        var text = (string)controller.Invocations["writeClipboard"].Single().Arguments[0]!;
+        Assert.Equal(["a", "b", "m", "u"], text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Select(static x => x.Split('\t')[0]));
     }
 
     [Fact]
@@ -144,6 +189,31 @@ public sealed class ResourceViewTests : BunitContext
     }
 
     [Fact]
+    public async Task ATaskInsideACollapsedResourceKeepsItsPlaceAtTheResourceRow()
+    {
+        var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
+        var gantt = Staffed();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]).AsTask());
+
+        view.Render(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Tasks));
+
+        Assert.Equal("1 1", AnchorRows(view));
+
+        view.Render(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources));
+
+        Assert.Equal("1 1", AnchorRows(view));
+
+        await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ScrollToTask, null, null));
+
+        Assert.Equal(1, (int)controller.Invocations["reveal"][^1].Arguments[1]!);
+
+        await view.InvokeAsync(() => gantt.RenameTask("a", "a2"));
+
+        Assert.Equal(1, (int)controller.Invocations["select"][^1].Arguments[5]!);
+    }
+
+    [Fact]
     public void TheUnassignedRowStaysWhenEveryTaskHasAResource()
     {
         var gantt = Staffed();
@@ -158,18 +228,38 @@ public sealed class ResourceViewTests : BunitContext
     {
         var view = RenderView(Staffed());
 
-        Assert.Equal("1000111111", view.Instance.DropRows("a", 2));
-        Assert.Equal("1000000111", view.Instance.DropRows("b", 3));
-        Assert.Equal("1111111100", view.Instance.DropRows("u", 9));
-        Assert.Equal(string.Empty, view.Instance.DropRows("a", 3));
+        Assert.Equal("1000111111", view.Instance.DropRows("a", 2, Stamp(view)).Marks);
+        Assert.Equal("1000000111", view.Instance.DropRows("b", 3, Stamp(view)).Marks);
+        Assert.Equal("1111111100", view.Instance.DropRows("u", 9, Stamp(view)).Marks);
+        Assert.Equal(string.Empty, view.Instance.DropRows("a", 3, Stamp(view)).Marks);
 
         view.Render(static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
 
-        Assert.Equal("10111111", view.Instance.DropRows("a", 1));
+        Assert.Equal("10111111", view.Instance.DropRows("a", 1, Stamp(view)).Marks);
 
         view.Render(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Tasks));
 
-        Assert.Equal(string.Empty, view.Instance.DropRows("a", 2));
+        Assert.Equal(string.Empty, view.Instance.DropRows("a", 2, Stamp(view)).Marks);
+    }
+
+    [Fact]
+    public void TheDropRowsGiveTheCalendarOfEachRowWhereADropChangesTheCalendarOfTheTask()
+    {
+        var gantt = Staffed();
+        gantt.SetCalendars([GanttCalendar.Default, new GanttCalendar { Id = "monToWed", WeekDays = [new GanttCalendarWeekDay { Day = DayOfWeek.Thursday }, new GanttCalendarWeekDay { Day = DayOfWeek.Friday }, new GanttCalendarWeekDay { Day = DayOfWeek.Saturday }, new GanttCalendarWeekDay { Day = DayOfWeek.Sunday }] }], GanttCalendar.Default.Id);
+        gantt.Replace(gantt.Snapshot.FindResource("p2")! with { CalendarId = "monToWed" });
+        gantt.Replace(gantt.Snapshot.FindResource("solo")! with { CalendarId = "monToWed" });
+        var view = RenderView(gantt);
+        var snapshot = gantt.Snapshot;
+
+        var drops = view.Instance.DropRows("a", 2, Stamp(view));
+
+        Assert.Equal("1000111111", drops.Marks);
+        Assert.Equal([-1, -1, -1, -1, 0, 0, 0, 0, -1, -1], drops.Calendars);
+        var definition = Assert.Single(drops.Definitions);
+        var expected = MusselGanttView.CalendarOf(snapshot.WorkOf(snapshot.Find("a")! with { Assignments = [new GanttAssignment("p2")] }));
+        Assert.Equal(ScriptJson.ToElement(expected).GetRawText(), ScriptJson.ToElement(definition).GetRawText());
+        Assert.NotEqual(ScriptJson.ToElement(MusselGanttView.CalendarOf(snapshot.Work)).GetRawText(), ScriptJson.ToElement(definition).GetRawText());
     }
 
     [Fact]
@@ -199,6 +289,21 @@ public sealed class ResourceViewTests : BunitContext
 
         Assert.Equal("p2:50", Assigned(gantt, "b"));
         Assert.Equal("p1:100", Assigned(gantt, "u"));
+    }
+
+    [Fact]
+    public async Task ADropOnRowsThatChangedSinceTheDragStartedIsRefused()
+    {
+        var gantt = Staffed();
+        var view = RenderView(gantt);
+        var stamp = Stamp(view);
+
+        await Reassign(view, "b", Nov(4), 5, 8, stamp);
+        var stale = await Reassign(view, "a", Nov(2), 2, 6, stamp);
+
+        Assert.False(stale.Accepted);
+        Assert.Equal("p1:100", Assigned(gantt, "a"));
+        Assert.Equal(string.Empty, view.Instance.DropRows("a", 2, stamp).Marks);
     }
 
     [Fact]
@@ -237,7 +342,7 @@ public sealed class ResourceViewTests : BunitContext
         var gantt = Staffed();
         var view = RenderView(gantt, static parameters => parameters.Add(static p => p.TaskPermissions, static _ => GanttTaskPermissions.Dates));
 
-        Assert.Equal(string.Empty, view.Instance.DropRows("a", 2));
+        Assert.Equal(string.Empty, view.Instance.DropRows("a", 2, Stamp(view)).Marks);
 
         var result = await Reassign(view, "a", Nov(2), 2, 7);
 
@@ -301,6 +406,63 @@ public sealed class ResourceViewTests : BunitContext
     }
 
     [Fact]
+    public async Task TheExportJudgesTheOverallocationOverTheExportedDays()
+    {
+        var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var gantt = new Gantt();
+        using (gantt.BeginUpdate())
+        {
+            gantt.Add(new GanttResource { Id = "r", Name = "Ray" });
+            gantt.Add(Task("a", Nov(2), Nov(3)) with { Assignments = [new GanttAssignment("r")] });
+            gantt.Add(Task("b", Nov(2).AddMonths(9), Nov(3).AddMonths(9)) with { Assignments = [new GanttAssignment("r")] });
+            gantt.Add(Task("c", Nov(2).AddMonths(9), Nov(3).AddMonths(9)) with { Assignments = [new GanttAssignment("r")] });
+        }
+
+        var view = RenderView(gantt);
+        Task<GanttExportResult>? pending = null;
+
+        Assert.Empty(view.FindAll(".mussel-gantt-table .mussel-gantt-overallocated"));
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportSvgAsync();
+        });
+
+        Assert.Equal(["Ray"], view.Find(".mussel-gantt-export svg").QuerySelectorAll(".mussel-gantt-export-over").Select(static x => x.TextContent));
+
+        await view.InvokeAsync(() => export.SetResult("""{"id":1,"empty":true,"tooLarge":false}"""));
+        await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TheExportRangeTakesTheBarsOfCollapsedResources()
+    {
+        var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
+        var gantt = Staffed();
+        gantt.Replace(gantt.Find("a")! with { Deadline = F(Nov(20)) });
+        var view = RenderView(gantt);
+        var widths = new List<string?>();
+        for (var frame = 1; frame <= 2; frame++)
+        {
+            var id = frame;
+            var export = controller.Setup<string>("exportGantt", x => ((JsonElement)x.Arguments[0]!).GetProperty("frame").GetInt32() == id);
+            view.Render(parameters => parameters.Add(static p => p.CollapsedResourceIds, id == 2 ? ["p1"] : []));
+            Task<GanttExportResult>? pending = null;
+            await view.InvokeAsync(() =>
+            {
+                pending = view.Instance.ExportSvgAsync();
+            });
+
+            widths.Add(view.Find(".mussel-gantt-export svg svg.mussel-gantt-chart").GetAttribute("width"));
+            await view.InvokeAsync(() => export.SetResult($$"""{"id":{{id}},"empty":true,"tooLarge":false}"""));
+            await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(widths[0], widths[1]);
+    }
+
+    [Fact]
     public async Task NoTaskIsAddedFromTheResourceView()
     {
         var gantt = Staffed();
@@ -348,8 +510,12 @@ public sealed class ResourceViewTests : BunitContext
         await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
     }
 
-    private static Task<ScriptCommitResult> Reassign(IRenderedComponent<MusselGanttView> view, string id, DateOnly date, int from, int to) =>
-        view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Move, id, date.DayNumber, false, view.Instance.Gantt.Snapshot.Version, 0, new GanttSelection { TaskIds = [id] }, from, to));
+    private static Task<ScriptCommitResult> Reassign(IRenderedComponent<MusselGanttView> view, string id, DateOnly date, int from, int to, int? stamp = null) =>
+        view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Move, id, date.DayNumber, false, view.Instance.Gantt.Snapshot.Version, 0, new GanttSelection { TaskIds = [id] }, from, to, stamp ?? Stamp(view)));
+
+    private static string AnchorRows(IRenderedComponent<MusselGanttView> view) => view.Find(".mussel-gantt").GetAttribute("data-anchor")!.Split(' ', 2)[1];
+
+    private static int Stamp(IRenderedComponent<MusselGanttView> view) => Int32.Parse(view.Find(".mussel-gantt").GetAttribute("data-row-stamp")!, CultureInfo.InvariantCulture);
 
     private static string Assigned(Gantt gantt, string id) =>
         String.Join(",", gantt.Find(id)!.Assignments.Select(static x => String.Create(CultureInfo.InvariantCulture, $"{x.ResourceId}:{x.Units}")));
