@@ -55,22 +55,22 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.Redo, ["Ctrl+Y", "Ctrl+Shift+Z"], _ => !ReadOnly && Gantt.CanRedo, _ => RestoreAsync(false));
         Add(registry, GanttCommands.Cut, ["Ctrl+X"], x => x.Selection.WholeRows && CanDelete(x), CutAsync);
         Add(registry, GanttCommands.Copy, ["Ctrl+C"], x => x.Selection.WholeRows && Any(x), CopyAsync);
-        Add(registry, GanttCommands.Paste, ["Ctrl+V"], _ => !ReadOnly && (clip is not null) && Gantt.CanChangeTasks, PasteAsync);
-        Add(registry, GanttCommands.InsertTask, ["Insert"], _ => !ReadOnly && Gantt.CanChangeTasks && CanInsert(), InsertAsync);
+        Add(registry, GanttCommands.Paste, ["Ctrl+V"], _ => !ReadOnly && !ByResource && (clip is not null) && Gantt.CanChangeTasks, PasteAsync);
+        Add(registry, GanttCommands.InsertTask, ["Insert"], _ => !ReadOnly && !ByResource && Gantt.CanChangeTasks && CanInsert(), InsertAsync);
         Add(registry, GanttCommands.Delete, ["Delete", "Ctrl+Delete"], CanDelete, DeleteAsync);
         Add(registry, GanttCommands.Indent, ["Alt+Shift+ArrowRight"], x => CanArrange(x, CanIndent), x => ArrangeAsync(x, static (e, id) => e.Indent(id), CanIndent, false));
         Add(registry, GanttCommands.Outdent, ["Alt+Shift+ArrowLeft"], x => CanArrange(x, CanOutdent), x => ArrangeAsync(x, static (e, id) => e.Outdent(id), CanOutdent, true));
         Add(registry, GanttCommands.MoveUp, ["Alt+Shift+ArrowUp"], x => CanArrange(x, CanMoveUp), x => ArrangeAsync(x, static (e, id) => e.MoveUp(id), CanMoveUp, false));
         Add(registry, GanttCommands.MoveDown, ["Alt+Shift+ArrowDown"], x => CanArrange(x, CanMoveDown), x => ArrangeAsync(x, static (e, id) => e.MoveDown(id), CanMoveDown, true));
-        Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && Gantt.CanChangeDependencies && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
-        Add(registry, GanttCommands.Unlink, ["Ctrl+Shift+F2"], x => !ReadOnly && Gantt.CanChangeDependencies && Any(x) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), UnlinkAsync);
+        Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && !ByResource && Gantt.CanChangeDependencies && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
+        Add(registry, GanttCommands.Unlink, ["Ctrl+Shift+F2"], x => !ReadOnly && !ByResource && Gantt.CanChangeDependencies && Any(x) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), UnlinkAsync);
         Add(registry, GanttCommands.SetAuto, ["Ctrl+Shift+A"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Auto), x => HasMode(x, GanttTaskMode.Auto));
         Add(registry, GanttCommands.SetManual, ["Ctrl+Shift+M"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Manual), x => HasMode(x, GanttTaskMode.Manual));
         Add(registry, GanttCommands.Expand, ["Alt+Shift+Plus"], x => Groups(x).Any(collapsed.Contains), x => ToggleGroupsAsync(Groups(x), false));
         Add(registry, GanttCommands.Collapse, ["Alt+Shift+Minus"], x => Groups(x).Any(id => !collapsed.Contains(id)), x => ToggleGroupsAsync(Groups(x), true));
-        Add(registry, GanttCommands.ExpandAll, ["Alt+Shift+Multiply"], _ => !collapsed.IsEmpty, _ => SetCollapsedAsync([]));
-        Add(registry, GanttCommands.CollapseAll, [], _ => AllGroups().Any(), _ => SetCollapsedAsync([.. AllGroups()]));
-        Add(registry, GanttCommands.ExpandToLevel, [], _ => AllGroups().Any(), x => SetCollapsedAsync([.. AllGroups().Where(id => Gantt.Snapshot.GetLevel(id) + 1 >= LevelOf(x))]));
+        Add(registry, GanttCommands.ExpandAll, ["Alt+Shift+Multiply"], _ => ByResource ? !collapsedResources.IsEmpty : !collapsed.IsEmpty, _ => ByResource ? SetCollapsedResourcesAsync([]) : SetCollapsedAsync([]));
+        Add(registry, GanttCommands.CollapseAll, [], _ => ByResource ? ResourceParents().Any() : AllGroups().Any(), _ => ByResource ? SetCollapsedResourcesAsync(ResourceParents()) : SetCollapsedAsync([.. AllGroups()]));
+        Add(registry, GanttCommands.ExpandToLevel, [], _ => ByResource ? ResourceParents().Any() : AllGroups().Any(), x => ByResource ? SetCollapsedResourcesAsync(ResourceParents().Where(id => ResourceLevel(id) + 1 >= LevelOf(x))) : SetCollapsedAsync([.. AllGroups().Where(id => Gantt.Snapshot.GetLevel(id) + 1 >= LevelOf(x))]));
         Add(registry, GanttCommands.TaskInformation, ["Shift+F2"], x => x.Selection.TaskIds.Count == 1, static _ => Task.CompletedTask, requiresReplacement: true);
         Add(registry, GanttCommands.MoveEarlier, ["Alt+ArrowLeft"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, -1));
         Add(registry, GanttCommands.MoveLater, ["Alt+ArrowRight"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, 1));
@@ -80,13 +80,13 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.ZoomOut, ["Ctrl+Minus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomOut), local: true);
         Add(registry, GanttCommands.ResetZoom, ["Ctrl+0"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ResetZoom), local: true);
         Add(registry, GanttCommands.ZoomToFit, ["Ctrl+Shift+H"], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomToFit), local: true);
-        Add(registry, GanttCommands.ScrollToToday, [], _ => ShowsTimeline, _ => RevealAsync(today, null));
+        Add(registry, GanttCommands.ScrollToToday, [], _ => ShowsTimeline, _ => RevealAsync(Hourly ? now : today.ToDateTime(TimeOnly.MinValue), null));
         Add(registry, GanttCommands.ScrollToTask, [], x => FirstTask(x) is not null, x => FirstTask(x) is { } task ? RevealAsync(task.Start, task.Id) : Task.CompletedTask);
         Add(registry, GanttCommands.ScrollToStart, [], _ => Gantt.Snapshot.Start is not null, _ => Gantt.Snapshot.Start is { } start ? RevealAsync(start, null) : Task.CompletedTask);
         Add(registry, GanttCommands.ScrollToEnd, [], _ => Gantt.Snapshot.Finish is not null, _ => Gantt.Snapshot.Finish is { } finish ? RevealAsync(finish, null, true) : Task.CompletedTask);
         Add(registry, GanttCommands.SelectAll, ["Ctrl+A"], _ => layout.Count > 0, _ => SelectAsync(VisibleTasks()).AsTask());
         Add(registry, GanttCommands.Reschedule, [], _ => !ReadOnly, _ => WriteAsync(static e => e.Reschedule(), preview: false));
-        Add(registry, GanttCommands.EditDependency, [], x => x.Selection.Dependencies.Count == 1, OpenDependencyAsync);
+        Add(registry, GanttCommands.EditDependency, [], x => !ByResource && (x.Selection.Dependencies.Count == 1), OpenDependencyAsync);
         Add(registry, GanttCommands.HideColumn, [], x => (ColumnFor(x) is { Visible: true, CanHide: true } column) && (column.Kind != GanttColumnKind.Number), x => SetColumnVisibleAsync(ColumnFor(x), false));
         Add(registry, GanttCommands.ShowColumn, [], x => ColumnFor(x) is { Visible: false }, x => SetColumnVisibleAsync(ColumnFor(x), true));
         Add(registry, GanttCommands.TaskPath, [], _ => ShowsTimeline, _ => ToggleTaskPathAsync(), _ => showTaskPath);
@@ -96,6 +96,7 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.ChangePreview, [], _ => !ReadOnly, _ => ToggleChangePreviewAsync(), _ => showChangePreview);
         Add(registry, GanttCommands.ReapplyFilter, ["Ctrl+F3"], _ => taskFilter is not null, _ => ReapplyFilterAsync());
         Add(registry, GanttCommands.ClearFilter, ["F3"], _ => taskFilter is not null, _ => ClearFilterAsync());
+        Add(registry, GanttCommands.ResourceView, [], _ => true, _ => ToggleViewModeAsync(), _ => ByResource);
         registry.Refresh();
         registry.Changed += (_, _) => _ = PushCommandsAsync();
         return registry;
@@ -132,12 +133,7 @@ public sealed partial class MusselGanttView
             return;
         }
 
-        var list = new List<ScriptCommand>(Commands.All.Count);
-        foreach (var command in Commands.All)
-        {
-            list.Add(new ScriptCommand(command.Name, command.Keys, command.IsEnabled, command.RunsLocally));
-        }
-
+        var list = ScriptCommands();
         if ((sentCommands is { } sent) && sent.SequenceEqual(list, ScriptCommandComparer.Instance))
         {
             return;
@@ -145,6 +141,17 @@ public sealed partial class MusselGanttView
 
         sentCommands = list;
         await RunScriptAsync("setCommands", ScriptJson.ToElement(list)).ConfigureAwait(true);
+    }
+
+    private List<ScriptCommand> ScriptCommands()
+    {
+        var list = new List<ScriptCommand>(Commands.All.Count);
+        foreach (var command in Commands.All)
+        {
+            list.Add(new ScriptCommand(command.Name, command.Keys, command.IsEnabled, command.RunsLocally));
+        }
+
+        return list;
     }
 
     private List<string> Ordered(IEnumerable<string> ids)
@@ -191,7 +198,7 @@ public sealed partial class MusselGanttView
 
     private bool CanArrange(GanttCommandContext context, Func<GanttSnapshot, string, bool> feasible)
     {
-        if (ReadOnly || (layout.FilteredCount > 0))
+        if (ReadOnly || ByResource || (layout.FilteredCount > 0))
         {
             return false;
         }
@@ -357,6 +364,25 @@ public sealed partial class MusselGanttView
         return current.Tasks.Where(x => current.HasChildren(x.Id)).Select(static x => x.Id);
     }
 
+    private IEnumerable<string> ResourceParents()
+    {
+        var current = Gantt.Snapshot;
+        return current.Resources.Where(x => current.HasChildResources(x.Id) || (current.AssignedRowsOf(x.Id).Count > 0)).Select(static x => x.Id);
+    }
+
+    private int ResourceLevel(string id)
+    {
+        var current = Gantt.Snapshot;
+        var level = 0;
+        while ((current.FindResource(id)?.ParentId is { } parentId) && (current.FindResource(parentId) is not null) && (level < current.Resources.Length))
+        {
+            id = parentId;
+            level++;
+        }
+
+        return level;
+    }
+
     private static int LevelOf(GanttCommandContext context) => context.Argument is int level ? Math.Clamp(level, 1, 9) : 1;
 
     private Task ToggleGroupsAsync(IEnumerable<string> ids, bool collapse) =>
@@ -373,6 +399,22 @@ public sealed partial class MusselGanttView
         collapsed = next;
         StateHasChanged();
         await NotifyAsync(CollapsedIdsChanged, collapsed).ConfigureAwait(true);
+        Prepare();
+        await PruneSelectionAsync().ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task SetCollapsedResourcesAsync(IEnumerable<string> ids)
+    {
+        var next = ids.ToImmutableHashSet(StringComparer.Ordinal);
+        if (next.SetEquals(collapsedResources))
+        {
+            return;
+        }
+
+        collapsedResources = next;
+        StateHasChanged();
+        await NotifyAsync(CollapsedResourceIdsChanged, collapsedResources).ConfigureAwait(true);
         Prepare();
         await PruneSelectionAsync().ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
@@ -413,13 +455,22 @@ public sealed partial class MusselGanttView
                     {
                         if (operation == GanttOperation.Move)
                         {
-                            editor.Shift(id, step);
+                            if (Hourly)
+                            {
+                                editor.Shift(id, TimeSpan.FromHours(step));
+                            }
+                            else
+                            {
+                                editor.Shift(id, step);
+                            }
+
                             continue;
                         }
 
                         var task = editor.Find(id)!;
-                        var finish = current.AddWorkingDays(task.Finish, step);
-                        if (finish >= task.Start)
+                        var work = editor.WorkOf(task, false);
+                        var finish = Hourly ? work.AddTime(task.Finish, TimeSpan.FromHours(step).Ticks, TimeSide.Finish) : work.AddDays(task.Finish, step, TimeSide.Finish);
+                        if (work.Compare(finish, task.Start) > 0)
                         {
                             editor.SetDates(id, task.Start, finish);
                         }
@@ -439,8 +490,8 @@ public sealed partial class MusselGanttView
     private GanttTask? FirstTask(GanttCommandContext context) =>
         Ordered(context.Selection.TaskIds).Select(Gantt.Snapshot.Find).FirstOrDefault(static x => x is not null);
 
-    private Task RevealAsync(DateOnly date, string? taskId, bool end = false) =>
-        RunScriptAsync("reveal", date.DayNumber, taskId is null ? -1 : layout.IndexOf(taskId), end);
+    private Task RevealAsync(DateTime time, string? taskId, bool end = false) =>
+        RunScriptAsync("reveal", end ? Place.End(time) : Place.Start(time), taskId is null ? -1 : layout.IndexOf(taskId), end);
 
     private List<string> VisibleTasks()
     {
@@ -450,6 +501,11 @@ public sealed partial class MusselGanttView
             if (layout[i] >= 0)
             {
                 list.Add(snapshot.Tasks[layout[i]].Id);
+            }
+
+            foreach (var (row, _) in layout.LanesAt(i))
+            {
+                list.Add(snapshot.Tasks[row].Id);
             }
         }
 
@@ -533,7 +589,7 @@ public sealed partial class MusselGanttView
         var before = (context.Selection.ActiveTaskId is { } active) && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
         var anchor = before is null ? null : current.Find(before);
         var above = anchor is null ? LastShownTask(current) : ShownTaskAbove(current, anchor.Id);
-        var start = current.AddWorkingDays(above?.Start ?? anchor?.Start ?? today, 0);
+        var day = current.AddWorkingDays((above ?? anchor) is { } near ? Dates.StartDay(near) : today, 0);
         string id;
         try
         {
@@ -549,8 +605,8 @@ public sealed partial class MusselGanttView
         {
             Id = id,
             Name = string.Empty,
-            Start = start,
-            Finish = start,
+            Start = current.Work.DayStart(day),
+            Finish = current.Work.DayEnd(day),
             ParentId = anchor is not null ? anchor.ParentId : above?.ParentId
         };
         GanttReason? refusal = null;
@@ -732,6 +788,8 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Deadline => row.Deadline,
         GanttColumnKind.Constraint => row.Constraint,
         GanttColumnKind.ConstraintDate => row.ConstraintDate,
+        GanttColumnKind.Calendar => row.Calendar,
+        GanttColumnKind.IgnoreResourceCalendars => row.IgnoreResourceCalendars,
         _ => string.Empty
     };
 
@@ -789,6 +847,17 @@ public sealed partial class MusselGanttView
         showCriticalPath = !showCriticalPath;
         StateHasChanged();
         await NotifyAsync(ShowCriticalPathChanged, showCriticalPath).ConfigureAwait(true);
+        await RefreshCommandsAsync().ConfigureAwait(true);
+    }
+
+    private async Task ToggleViewModeAsync()
+    {
+        HoldAnchor();
+        viewMode = ByResource ? GanttViewMode.Tasks : GanttViewMode.Resources;
+        StateHasChanged();
+        await NotifyAsync(ViewModeChanged, viewMode).ConfigureAwait(true);
+        Prepare();
+        await PruneSelectionAsync().ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
     }
 

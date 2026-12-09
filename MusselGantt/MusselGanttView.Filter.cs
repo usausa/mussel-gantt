@@ -105,7 +105,7 @@ public sealed partial class MusselGanttView
     private void HoldAnchor()
     {
         var id = Selection.ActiveTaskId;
-        heldAnchor = (id, id is null ? -1 : layout.IndexOf(id));
+        heldAnchor = (id, (id is not null) && (layout.IndexOf(id) is >= 0 and var index) ? layout.Top(index) : -1);
     }
 
     private void PlaceAnchor()
@@ -120,6 +120,6 @@ public sealed partial class MusselGanttView
         firstRow = Math.Max(0, row - AssumedRows);
         LastRow = Math.Max(0, row) + AssumedRows;
         anchorCount++;
-        rowAnchor = String.Create(CultureInfo.InvariantCulture, $"{anchorCount} {held.Row} {row}");
+        rowAnchor = String.Create(CultureInfo.InvariantCulture, $"{anchorCount} {held.Row} {(row < 0 ? -1 : layout.Top(row))}");
     }
 }

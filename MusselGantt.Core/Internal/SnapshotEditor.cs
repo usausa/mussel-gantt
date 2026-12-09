@@ -7,7 +7,7 @@ using System.Text.Json.Serialization.Metadata;
 internal sealed class SnapshotEditor
 {
     private const GanttChangeParts PushParts =
-        GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Mode | GanttChangeParts.Kind | GanttChangeParts.Parent | GanttChangeParts.Constraint;
+        GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Mode | GanttChangeParts.Kind | GanttChangeParts.Parent | GanttChangeParts.Constraint | GanttChangeParts.Calendar;
 
     private readonly Dictionary<string, GanttTask> tasks;
 
@@ -35,9 +35,7 @@ internal sealed class SnapshotEditor
 
     private readonly JsonTypeInfo? dataType;
 
-    private GanttCalendar calendar;
-
-    private DateOnly? statusDate;
+    private DateTime? statusDate;
 
     private bool pushAll;
 
@@ -55,7 +53,7 @@ internal sealed class SnapshotEditor
         dependencyByKey = dependencies.ToDictionary(static x => x.Key);
         resources = [.. source.Resources];
         resourceById = resources.ToDictionary(static x => x.Id, StringComparer.Ordinal);
-        calendar = source.Calendar;
+        Calendars = source.CalendarIndex;
         statusDate = source.StatusDate;
     }
 
@@ -63,7 +61,11 @@ internal sealed class SnapshotEditor
 
     public bool Patching { get; init; }
 
-    private WorkCalendar Work => WorkCalendar.For(calendar);
+    public WorkCalendar Work => Calendars.ProjectWork;
+
+    public CalendarIndex Calendars { get; private set; }
+
+    public WorkCalendar WorkOf(GanttTask task, bool group) => Calendars.WorkOf(task, group, resourceById);
 
     public GanttTask? Find(string id) => tasks.GetValueOrDefault(id);
 
@@ -133,6 +135,11 @@ internal sealed class SnapshotEditor
             throw GroupConstraint(task.Id);
         }
 
+        if (group && (((task.CalendarId is not null) && !String.Equals(task.CalendarId, original.CalendarId, StringComparison.Ordinal)) || (task.IgnoreResourceCalendars && !original.IgnoreResourceCalendars)))
+        {
+            throw new GanttException($"The group '{task.Id}' cannot take a calendar.");
+        }
+
         CheckTask(task, group);
         var moved = !String.Equals(task.ParentId, original.ParentId, StringComparison.Ordinal) && Relocate(task.Id, task.ParentId, null);
         var parts = SnapshotContent.PartsOf(original, task) | (moved ? GanttChangeParts.Order : GanttChangeParts.None);
@@ -146,12 +153,18 @@ internal sealed class SnapshotEditor
             Remember(original, task);
         }
 
+        var before = WorkOf(original);
         tasks[task.Id] = task;
         Changes.Tasks.MarkUpdated(task.Id, parts);
         Changes.Targets.Add(task.Id);
         if ((parts & PushParts) != GanttChangeParts.None)
         {
             pushFrom.Add(task.Id);
+        }
+
+        if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None))
+        {
+            Recount(task, before);
         }
     }
 
@@ -326,14 +339,14 @@ internal sealed class SnapshotEditor
         MoveTask(id, task.ParentId, index + 2 < siblings.Count ? siblings[index + 2] : null);
     }
 
-    public void SetStart(string id, DateOnly start)
+    public void SetStart(string id, DateTime start)
     {
         var task = RequireLeaf(id);
-        var (newStart, finish) = ScheduleRules.MoveTo(Work, task, start);
+        var (newStart, finish) = ScheduleRules.MoveTo(WorkOf(task), task, start);
         WriteTask(task, task with { Start = newStart, Finish = finish });
     }
 
-    public void SetFinish(string id, DateOnly finish)
+    public void SetFinish(string id, DateTime finish)
     {
         var task = RequireLeaf(id);
         if (task.Kind == GanttTaskKind.Milestone)
@@ -350,44 +363,49 @@ internal sealed class SnapshotEditor
         WriteTask(task, task with { Finish = finish });
     }
 
-    public void SetDuration(string id, int duration)
+    public void SetDuration(string id, double duration)
     {
-        if (duration is < 0 or > Dates.MaxDuration)
+        if (!(duration >= 0) || (duration > Dates.MaxDuration))
         {
             throw new GanttException($"The duration {duration} is out of the range from 0 to {Dates.MaxDuration}.");
         }
 
         var task = RequireLeaf(id);
+        var start = StartOfTask(task);
         WriteTask(
             task,
             duration == 0
                 ? task with { Kind = GanttTaskKind.Milestone, Finish = task.Start }
-                : task with { Kind = GanttTaskKind.Task, Finish = Work.FinishOf(task.Start, duration) });
+                : task with { Kind = GanttTaskKind.Task, Start = start, Finish = WorkOf(task).AddDays(start, duration, TimeSide.Finish) });
     }
 
-    public void SetDates(string id, DateOnly start, DateOnly finish)
+    public void SetWorkingTime(string id, TimeSpan time)
+    {
+        if ((time < TimeSpan.Zero) || (time > TimeSpan.FromDays(Dates.MaxDuration)))
+        {
+            throw new GanttException($"The working time {time} is out of the range from 0 to {Dates.MaxDuration} days.");
+        }
+
+        var task = RequireLeaf(id);
+        var start = StartOfTask(task);
+        WriteTask(
+            task,
+            time == TimeSpan.Zero
+                ? task with { Kind = GanttTaskKind.Milestone, Finish = task.Start }
+                : task with { Kind = GanttTaskKind.Task, Start = start, Finish = WorkOf(task).AddTime(start, time.Ticks, TimeSide.Finish) });
+    }
+
+    public void SetDates(string id, DateTime start, DateTime finish)
     {
         var task = RequireLeaf(id);
         WriteTask(task, task with { Start = start, Finish = finish });
     }
 
-    public void Shift(string id, int days)
-    {
-        Require(id);
-        Changes.Targets.Add(id);
-        if (days == 0)
-        {
-            return;
-        }
+    public void Shift(string id, double days) =>
+        Shift(id, (work, leaf) => work.AddDays(leaf.Start, days, ScheduleRules.SideOf(GanttTaskEnd.Start, leaf.Kind == GanttTaskKind.Milestone)), days == 0);
 
-        var work = Work;
-        foreach (var leafId in LeavesOf(id))
-        {
-            var leaf = tasks[leafId];
-            var (start, finish) = ScheduleRules.MoveTo(work, leaf, work.Add(leaf.Start, days));
-            WriteTask(leaf, leaf with { Start = start, Finish = finish }, false);
-        }
-    }
+    public void Shift(string id, TimeSpan time) =>
+        Shift(id, (work, leaf) => work.AddTime(leaf.Start, time.Ticks, ScheduleRules.SideOf(GanttTaskEnd.Start, leaf.Kind == GanttTaskKind.Milestone)), time == TimeSpan.Zero);
 
     public void SetProgress(string id, int progress)
     {
@@ -534,15 +552,37 @@ internal sealed class SnapshotEditor
 
         foreach (var id in removed)
         {
-            resourceById.Remove(id);
             Changes.Resources.MarkDeleted(id);
         }
 
-        resources.RemoveAll(x => removed.Contains(x.Id));
-        foreach (var task in tasks.Values.Where(x => x.ResourceIds.Any(removed.Contains)).ToArray())
+        var affected = tasks.Values.Where(x => x.Assignments.Any(a => removed.Contains(a.ResourceId))).Select(x => (Task: x, Work: WorkOf(x))).ToArray();
+        var adopted = resources.Where(x => !removed.Contains(x.Id) && (x.ParentId is { } parentId) && removed.Contains(parentId)).ToArray();
+        foreach (var child in adopted)
         {
-            tasks[task.Id] = task with { ResourceIds = [.. task.ResourceIds.Where(x => !removed.Contains(x))] };
+            var parentId = child.ParentId;
+            while ((parentId is not null) && removed.Contains(parentId))
+            {
+                parentId = resourceById[parentId].ParentId;
+            }
+
+            var updated = child with { ParentId = parentId };
+            resources[resources.IndexOf(child)] = updated;
+            resourceById[child.Id] = updated;
+            Changes.Resources.MarkUpdated(child.Id, GanttChangeParts.Parent);
+        }
+
+        foreach (var id in removed)
+        {
+            resourceById.Remove(id);
+        }
+
+        resources.RemoveAll(x => removed.Contains(x.Id));
+        foreach (var (task, before) in affected)
+        {
+            var updated = task with { Assignments = [.. task.Assignments.Where(x => !removed.Contains(x.ResourceId))] };
+            tasks[task.Id] = updated;
             Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Assignments);
+            Recount(updated, before);
         }
     }
 
@@ -560,47 +600,74 @@ internal sealed class SnapshotEditor
             return;
         }
 
+        var affected = (parts & GanttChangeParts.Calendar) != GanttChangeParts.None
+            ? tasks.Values.Where(x => x.Assignments.Any(a => String.Equals(a.ResourceId, resource.Id, StringComparison.Ordinal))).Select(x => (Task: x, Work: WorkOf(x))).ToArray()
+            : [];
         resources[resources.IndexOf(original)] = resource;
         resourceById[resource.Id] = resource;
         Changes.Resources.MarkUpdated(resource.Id, parts);
+        foreach (var (task, before) in affected)
+        {
+            Recount(task, before);
+        }
     }
 
     public void SetCalendar(GanttCalendar value)
     {
         value = Normalize(value);
-        CheckCalendar(value);
-        if (SnapshotContent.Same(calendar, value))
+        var list = Calendars.List;
+        var index = list.Select(static x => x.Id).ToList().IndexOf(value.Id);
+        SetCalendars(index >= 0 ? list.SetItem(index, value) : list.Add(value), value.Id);
+    }
+
+    public void SetCalendars(IEnumerable<GanttCalendar> values, string projectId)
+    {
+        ImmutableArray<GanttCalendar> list = [.. values.Select(Normalize)];
+        if (CalendarRules.Problem(list, projectId) is { } problem)
+        {
+            throw new GanttException(problem);
+        }
+
+        if (String.Equals(projectId, Calendars.ProjectId, StringComparison.Ordinal) && (list.Length == Calendars.List.Length) && list.Zip(Calendars.List).All(static x => SnapshotContent.Same(x.First, x.Second)))
         {
             return;
         }
 
-        var before = Work;
-        calendar = value;
+        var before = Patching ? [] : tasks.Values.Where(IsRecounted).Select(x => (x.Id, Work: WorkOf(x))).ToArray();
+        var removed = Calendars.List.Select(static x => x.Id).Except(list.Select(static x => x.Id), StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        Calendars = new CalendarIndex(list, projectId);
         Changes.CalendarChanged = true;
         if (Patching)
         {
             return;
         }
 
-        var after = Work;
-        foreach (var task in tasks.Values.ToArray())
+        if (removed.Count > 0)
         {
-            if ((task.Mode == GanttTaskMode.Manual) || (task.Kind != GanttTaskKind.Task) || IsGroup(task.Id))
+            foreach (var task in tasks.Values.Where(x => (x.CalendarId is { } id) && removed.Contains(id)).ToArray())
             {
-                continue;
+                tasks[task.Id] = task with { CalendarId = null };
+                Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Calendar);
             }
 
-            var duration = before.Count(task.Start, task.Finish);
-            if (duration >= 1)
+            foreach (var resource in resources.Where(x => (x.CalendarId is { } id) && removed.Contains(id)).ToArray())
             {
-                WriteTask(task, task with { Finish = after.FinishOf(task.Start, duration) }, false);
+                var updated = resource with { CalendarId = null };
+                resources[resources.IndexOf(resource)] = updated;
+                resourceById[resource.Id] = updated;
+                Changes.Resources.MarkUpdated(resource.Id, GanttChangeParts.Calendar);
             }
+        }
+
+        foreach (var (id, work) in before)
+        {
+            Recount(tasks[id], work);
         }
 
         pushAll = true;
     }
 
-    public void SetStatusDate(DateOnly? value)
+    public void SetStatusDate(DateTime? value)
     {
         if (statusDate != value)
         {
@@ -697,16 +764,29 @@ internal sealed class SnapshotEditor
             list.Add(dependency);
         }
 
-        var work = Work;
+        var started = new bool[graph.NodeCount];
+        foreach (var node in starts)
+        {
+            started[node] = true;
+        }
+
+        var dirty = new bool[graph.NodeCount];
         foreach (var node in order)
         {
-            if (node >= count)
+            if (!started[node] && !dirty[node])
             {
-                Aggregate(graph.Ids[node - count], work);
+                continue;
             }
-            else if (!graph.IsGroup[node] && !Patching)
+
+            var changed = node >= count
+                ? Aggregate(graph.Ids[node - count])
+                : graph.IsGroup[node] || (!Patching && Place(graph.Ids[node], incoming));
+            foreach (var next in graph.Next(node))
             {
-                Place(graph.Ids[node], incoming, work);
+                if (started[node] || changed || ((node >= count) && (next >= count)))
+                {
+                    dirty[next] = true;
+                }
             }
         }
 
@@ -738,64 +818,37 @@ internal sealed class SnapshotEditor
             }
         }
 
-        return new GanttSnapshot(version, ordered.MoveToImmutable(), [.. dependencies], [.. resources], calendar, statusDate);
+        return new GanttSnapshot(version, ordered.MoveToImmutable(), [.. dependencies], [.. resources], Calendars, statusDate);
     }
 
-    private static GanttTask Normalize(GanttTask task) => task.ResourceIds.IsDefault ? task with { ResourceIds = [] } : task;
+    private static GanttTask Normalize(GanttTask task) => task.Assignments.IsDefault ? task with { Assignments = [] } : task;
 
-    private static GanttCalendar Normalize(GanttCalendar value) =>
-        value.NonWorkingDays.IsDefault || value.Days.IsDefault
-            ? value with
-            {
-                NonWorkingDays = value.NonWorkingDays.IsDefault ? [] : value.NonWorkingDays,
-                Days = value.Days.IsDefault ? [] : value.Days
-            }
-            : value;
+    private static GanttCalendar Normalize(GanttCalendar value) => CalendarRules.Normalize(value);
 
     private static bool IsFinishBound(GanttDependencyType type) => type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish;
 
-    private static void CheckResource(GanttResource resource)
+    private void CheckResource(GanttResource resource)
     {
         if ((resource.Color is { } color) && !ColorValues.IsColor(color))
         {
             throw new GanttException($"The color '{color}' of the resource '{resource.Id}' is not a CSS color.");
         }
-    }
 
-    private static void CheckCalendar(GanttCalendar value)
-    {
-        var weekdays = new HashSet<DayOfWeek>();
-        foreach (var day in value.NonWorkingDays)
+        if (resource.MaxUnits < 0)
         {
-            if (day is < DayOfWeek.Sunday or > DayOfWeek.Saturday)
-            {
-                throw new GanttException($"The day of the week {(int)day} is not defined.");
-            }
-
-            weekdays.Add(day);
+            throw new GanttException($"The max units {resource.MaxUnits} of the resource '{resource.Id}' are below zero.");
         }
 
-        if (weekdays.Count >= 7)
+        for (var parentId = resource.ParentId; parentId is not null; parentId = resourceById[parentId].ParentId)
         {
-            throw new GanttException("The calendar has no working day of the week.");
-        }
-
-        var dates = new HashSet<DateOnly>();
-        foreach (var day in value.Days)
-        {
-            if (!dates.Add(day.Date))
+            if (String.Equals(parentId, resource.Id, StringComparison.Ordinal))
             {
-                throw new GanttException($"The date {day.Date:yyyy-MM-dd} is given more than once in the calendar.");
+                throw new GanttException($"The parents of the resource '{resource.Id}' make a cycle.");
             }
 
-            if (!Enum.IsDefined(day.Kind))
+            if (!resourceById.ContainsKey(parentId))
             {
-                throw new GanttException($"The kind of the date {day.Date:yyyy-MM-dd} is not defined.");
-            }
-
-            if ((day.Color is { } color) && !ColorValues.IsColor(color))
-            {
-                throw new GanttException($"The color '{color}' of the date {day.Date:yyyy-MM-dd} is not a CSS color.");
+                throw MissingResource(parentId);
             }
         }
     }
@@ -833,6 +886,43 @@ internal sealed class SnapshotEditor
     }
 
     private GanttTask Require(string id) => tasks.TryGetValue(id, out var task) ? task : throw new GanttException($"The task '{id}' does not exist.");
+
+    private DateTime StartOfTask(GanttTask task) => task.Kind == GanttTaskKind.Milestone ? WorkOf(task).Snap(task.Start, TimeSide.Start) : task.Start;
+
+    private WorkCalendar WorkOf(GanttTask task) => Calendars.WorkOf(task, IsGroup(task.Id), resourceById);
+
+    private WorkCalendar LagWorkOf(GanttTask task) => IsGroup(task.Id) ? Work : Calendars.Of(task.CalendarId);
+
+    private bool IsRecounted(GanttTask task) => (task.Mode != GanttTaskMode.Manual) && (task.Kind == GanttTaskKind.Task) && !IsGroup(task.Id);
+
+    private void Recount(GanttTask task, WorkCalendar before)
+    {
+        if (Patching || !IsRecounted(task))
+        {
+            return;
+        }
+
+        var after = WorkOf(task);
+        if (ReferenceEquals(before, after))
+        {
+            return;
+        }
+
+        var duration = before.Days(task.Start, task.Finish);
+        if (!(duration > 0))
+        {
+            return;
+        }
+
+        var start = after.Snap(task.Start, TimeSide.Start);
+        var finish = after.AddDays(start, duration, TimeSide.Finish);
+        if ((start != task.Start) || (finish != task.Finish))
+        {
+            tasks[task.Id] = task with { Start = start, Finish = finish };
+            Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Dates);
+            pushFrom.Add(task.Id);
+        }
+    }
 
     private GanttTask RequireLeaf(string id)
     {
@@ -890,6 +980,24 @@ internal sealed class SnapshotEditor
         return result;
     }
 
+    private void Shift(string id, Func<WorkCalendar, GanttTask, DateTime> start, bool none)
+    {
+        Require(id);
+        Changes.Targets.Add(id);
+        if (none)
+        {
+            return;
+        }
+
+        foreach (var leafId in LeavesOf(id))
+        {
+            var leaf = tasks[leafId];
+            var work = WorkOf(leaf);
+            var (newStart, finish) = ScheduleRules.MoveTo(work, leaf, start(work, leaf));
+            WriteTask(leaf, leaf with { Start = newStart, Finish = finish }, false);
+        }
+    }
+
     private IEnumerable<string> LeavesOf(string id) => IsGroup(id) ? DescendantsOf(id).Where(x => !IsGroup(x)) : [id];
 
     private void CheckTask(GanttTask task, bool group)
@@ -908,7 +1016,7 @@ internal sealed class SnapshotEditor
 
             if ((task.Kind == GanttTaskKind.Milestone) && (task.Start != task.Finish))
             {
-                throw new GanttException($"The milestone '{task.Id}' must start and finish on the same day.");
+                throw new GanttException($"The milestone '{task.Id}' must start and finish at the same time.");
             }
 
             if (task.Progress is < 0 or > 100)
@@ -923,8 +1031,9 @@ internal sealed class SnapshotEditor
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var resourceId in task.ResourceIds)
+        foreach (var assignment in task.Assignments)
         {
+            var resourceId = assignment.ResourceId;
             if (!resourceById.ContainsKey(resourceId))
             {
                 throw MissingResource(resourceId);
@@ -933,6 +1042,11 @@ internal sealed class SnapshotEditor
             if (!seen.Add(resourceId))
             {
                 throw new GanttException($"The resource '{resourceId}' is assigned to the task '{task.Id}' more than once.");
+            }
+
+            if (assignment.Units < 0)
+            {
+                throw new GanttException($"The units {assignment.Units} of the resource '{resourceId}' in the task '{task.Id}' are below zero.");
             }
         }
 
@@ -961,9 +1075,10 @@ internal sealed class SnapshotEditor
             throw new GanttException($"The type or lag unit of the dependency from '{predecessor.Id}' to '{successor.Id}' is not defined.");
         }
 
-        if (dependency.Lag.Value is < -Dates.MaxLag or > Dates.MaxLag)
+        var limit = Dates.MaxLagOf(dependency.Lag.Unit);
+        if (!(Math.Abs(dependency.Lag.Value) <= limit))
         {
-            throw new GanttException($"The lag {dependency.Lag.Value} is out of the range from {-Dates.MaxLag} to {Dates.MaxLag}.");
+            throw new GanttException($"The lag {dependency.Lag.Value} is out of the range from {-limit} to {limit}.");
         }
 
         if (IsGroup(successor.Id) && IsFinishBound(dependency.Type))
@@ -1121,16 +1236,18 @@ internal sealed class SnapshotEditor
         compacted.Clear();
     }
 
-    private void Place(string id, Dictionary<string, List<GanttDependency>> incoming, WorkCalendar work)
+    private bool Place(string id, Dictionary<string, List<GanttDependency>> incoming)
     {
         var task = tasks[id];
         if (!ConstraintRules.IsMoving(task))
         {
-            return;
+            return false;
         }
 
-        DateOnly? startBound = null;
-        DateOnly? finishBound = null;
+        var work = WorkOf(task);
+        var lagWork = LagWorkOf(task);
+        DateTime? startBound = null;
+        DateTime? finishBound = null;
         for (var current = id; current is not null; current = tasks[current].ParentId)
         {
             if (!incoming.TryGetValue(current, out var list))
@@ -1141,7 +1258,7 @@ internal sealed class SnapshotEditor
             foreach (var dependency in list)
             {
                 var predecessor = tasks[dependency.PredecessorId];
-                var (end, bound) = ScheduleRules.Bound(work, dependency, predecessor, IsGroup(predecessor.Id), task);
+                var (end, bound) = ScheduleRules.Bound(lagWork, work, dependency, predecessor, task);
                 if (end == GanttTaskEnd.Start)
                 {
                     startBound = ScheduleRules.Max(startBound, bound);
@@ -1162,8 +1279,8 @@ internal sealed class SnapshotEditor
                 compacted.Add(id);
             }
 
-            target = (task.Mode == GanttTaskMode.AsSoonAsPossible) || ((earliest is { } value) && (value > task.Start)) ? earliest ?? task.Start : task.Start;
-            if ((ConstraintRules.LatestStart(work, task) is { } latest) && (target > latest))
+            target = (task.Mode == GanttTaskMode.AsSoonAsPossible) || ((earliest is { } value) && (work.Compare(value, task.Start) > 0)) ? earliest ?? task.Start : task.Start;
+            if ((ConstraintRules.LatestStart(work, task) is { } latest) && (work.Compare(target, latest) > 0))
             {
                 target = latest;
             }
@@ -1171,32 +1288,33 @@ internal sealed class SnapshotEditor
 
         if (target == task.Start)
         {
-            return;
+            return false;
         }
 
         var (start, finish) = ScheduleRules.MoveTo(work, task, target);
         tasks[id] = task with { Start = start, Finish = finish };
         Changes.Tasks.MarkUpdated(id, GanttChangeParts.Dates);
         pushed.Add(id);
+        return true;
     }
 
-    private void Aggregate(string id, WorkCalendar work)
+    private bool Aggregate(string id)
     {
         var group = tasks[id];
-        DateOnly? start = null;
-        DateOnly? finish = null;
-        var leaves = new List<(int Duration, int Progress)>();
+        DateTime? start = null;
+        DateTime? finish = null;
+        var leaves = new List<(double Duration, int Progress)>();
         foreach (var leafId in LeavesOf(id))
         {
             var leaf = tasks[leafId];
             start = (start is { } earliest) && (earliest <= leaf.Start) ? earliest : leaf.Start;
             finish = (finish is { } latest) && (latest >= leaf.Finish) ? latest : leaf.Finish;
-            leaves.Add((leaf.Kind == GanttTaskKind.Milestone ? 0 : work.Count(leaf.Start, leaf.Finish), leaf.Progress));
+            leaves.Add((ScheduleRules.Duration(WorkOf(leaf), leaf), leaf.Progress));
         }
 
         if ((start is not { } first) || (finish is not { } last))
         {
-            return;
+            return false;
         }
 
         var progress = ScheduleRules.Progress(leaves);
@@ -1216,5 +1334,7 @@ internal sealed class SnapshotEditor
             tasks[id] = group with { Start = first, Finish = last, Progress = progress };
             Changes.Tasks.MarkUpdated(id, parts);
         }
+
+        return parts != GanttChangeParts.None;
     }
 }

@@ -291,7 +291,7 @@ public sealed class GanttCommitRejectedEventArgs : EventArgs
 
 public sealed class GanttElementPointerEventArgs : EventArgs
 {
-    internal GanttElementPointerEventArgs(GanttElementKind kind, string? taskId, GanttDependencyKey? dependency, DateOnly? date, bool shiftKey, bool ctrlKey, bool altKey, bool metaKey)
+    internal GanttElementPointerEventArgs(GanttElementKind kind, string? taskId, GanttDependencyKey? dependency, DateTime? date, bool shiftKey, bool ctrlKey, bool altKey, bool metaKey)
     {
         Kind = kind;
         TaskId = taskId;
@@ -309,7 +309,7 @@ public sealed class GanttElementPointerEventArgs : EventArgs
 
     public GanttDependencyKey? Dependency { get; }
 
-    public DateOnly? Date { get; }
+    public DateTime? Date { get; }
 
     public bool ShiftKey { get; }
 

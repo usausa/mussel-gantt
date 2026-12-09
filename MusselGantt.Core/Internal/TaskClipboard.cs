@@ -45,7 +45,7 @@ internal static class TaskClipboard
                 {
                     Id = id,
                     ParentId = root ? parentId : ids[task.ParentId!],
-                    ResourceIds = [.. task.ResourceIds.Where(editor.HasResource)]
+                    Assignments = [.. task.Assignments.Where(x => editor.HasResource(x.ResourceId))]
                 },
                 root ? beforeId : null);
             added.Add(id);

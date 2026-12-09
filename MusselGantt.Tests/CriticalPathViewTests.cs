@@ -196,7 +196,7 @@ public sealed class CriticalPathViewTests : BunitContext
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {
-            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0));
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0));
             configure?.Invoke(parameters);
         });
 }

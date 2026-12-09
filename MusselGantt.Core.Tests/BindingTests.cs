@@ -25,7 +25,7 @@ public sealed class BindingTests
 
         Assert.Equal(["1", "3", "4", "2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
         Assert.Equal("1", gantt.Find("4")!.ParentId);
-        Assert.Equal((Nov(2), Nov(3), "a"), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish, gantt.Find("1")!.Name));
+        Assert.Equal((S(Nov(2)), F(Nov(3)), "a"), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish, gantt.Find("1")!.Name));
         Assert.False(gantt.CanUndo);
         Assert.False(gantt.IsModified);
         Assert.Equal([5, 5], plan.Tasks.Skip(2).Select(static x => x.Order));
@@ -43,26 +43,26 @@ public sealed class BindingTests
 
         BindTasks(gantt, plan).Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From).Successor(static x => x.To));
 
-        Assert.Equal((Day(11, 2), Day(11, 3)), (DateOnly.FromDateTime(plan.Tasks[0].Begin), DateOnly.FromDateTime(plan.Tasks[0].End)));
-        Assert.Equal(Day(11, 4), DateOnly.FromDateTime(plan.Tasks[2].Begin));
+        Assert.Equal((S(Day(11, 2)), F(Day(11, 3))), (plan.Tasks[0].Begin, plan.Tasks[0].End));
+        Assert.Equal(S(Day(11, 4)), plan.Tasks[2].Begin);
     }
 
     [Fact]
-    public void AChangeIsWrittenToTheItemBeforeChangedAndKeepsTheTimeOfDay()
+    public void AChangeIsWrittenToTheItemBeforeChangedWithTheTime()
     {
         var plan = new Plan { Tasks = [Item(1, "a", Nov(2), Nov(3))] };
-        plan.Tasks[0].Begin = Nov(2).ToDateTime(new TimeOnly(9, 30));
+        plan.Tasks[0].Begin = At(Nov(2), 9, 30);
         var gantt = new Gantt();
         BindTasks(gantt, plan);
         DateTime? seen = null;
         gantt.Changed += (_, _) => seen = plan.Tasks[0].Begin;
 
-        gantt.SetDates("1", Nov(4), Nov(5));
+        gantt.SetDates("1", At(Nov(4), 13), F(Nov(5)));
 
-        Assert.Equal(Nov(4).ToDateTime(new TimeOnly(9, 30)), seen);
-        Assert.Equal(Nov(5).ToDateTime(TimeOnly.MinValue), plan.Tasks[0].End);
+        Assert.Equal(At(Nov(4), 13), seen);
+        Assert.Equal(F(Nov(5)), plan.Tasks[0].End);
         gantt.Undo();
-        Assert.Equal(Nov(2).ToDateTime(new TimeOnly(9, 30)), plan.Tasks[0].Begin);
+        Assert.Equal(At(Nov(2), 9, 30), plan.Tasks[0].Begin);
     }
 
     [Fact]
@@ -235,11 +235,11 @@ public sealed class BindingTests
         Assert.Throws<GanttException>(() => gantt.Add(Task("3", Nov(2), Nov(2))));
         Assert.Throws<GanttException>(() => gantt.Delete(["1"]));
         var preview = gantt.Preview(static editor => editor.DeleteTasks(["2"]));
-        gantt.SetDates("1", Nov(9), Nov(10));
+        gantt.SetDates("1", S(Nov(9)), F(Nov(10)));
 
         Assert.Equal(GanttReasonKind.NotAllowed, preview.Refusal!.Kind);
         Assert.False(gantt.CanChangeTasks);
-        Assert.Equal(Nov(9), DateOnly.FromDateTime(plan.Tasks[0].Begin));
+        Assert.Equal(S(Nov(9)), plan.Tasks[0].Begin);
         Assert.Equal(2, gantt.Snapshot.Tasks.Length);
     }
 
@@ -281,7 +281,7 @@ public sealed class BindingTests
         Refused(gantt, Item(1, "a", Nov(2), Nov(3), 9));
         Refused(gantt, Item(1, "a", Nov(2), Nov(3), 2), Item(2, "b", Nov(2), Nov(3), 1));
         Refused(gantt, Item(1, "a", Nov(3), Nov(2)));
-        Refused(gantt, new PlanTask { Begin = Nov(2).ToDateTime(TimeOnly.MinValue), End = Nov(2).ToDateTime(TimeOnly.MinValue) });
+        Refused(gantt, new PlanTask { Begin = S(Nov(2)), End = F(Nov(2)) });
 
         Assert.Equal(["x"], gantt.Snapshot.Tasks.Select(static x => x.Id));
 
@@ -341,11 +341,11 @@ public sealed class BindingTests
         var gantt = new Gantt();
         BindAll(gantt, plan);
 
-        Assert.Equal(["10"], gantt.Find("1")!.ResourceIds);
-        gantt.Replace(gantt.Find("1")! with { ResourceIds = ["11", "10"] });
+        Assert.Equal(["10"], gantt.Find("1")!.Assignments.Select(static x => x.ResourceId));
+        gantt.Replace(gantt.Find("1")! with { Assignments = [new("11"), new("10")] });
         Assert.Equal([(1, 11), (1, 10)], plan.Assignments.Select(static x => (x.Task, x.PersonId)));
         Assert.Same(first, plan.Assignments[1]);
-        gantt.Replace(gantt.Find("2")! with { ResourceIds = ["10"] });
+        gantt.Replace(gantt.Find("2")! with { Assignments = [new("10")] });
         gantt.Delete(["1"]);
         Assert.Equal([(2, 10)], plan.Assignments.Select(static x => (x.Task, x.PersonId)));
         gantt.Undo();
@@ -393,12 +393,12 @@ public sealed class BindingTests
         gantt.RenameTask("-1", "1");
 
         Assert.Equal((1, 1, 1, 1), (plan.Tasks[0].Id, plan.Tasks[1].ParentId, plan.Links[0].From, plan.Assignments[0].Task));
-        gantt.SetDates("2", Nov(9), Nov(9));
-        Assert.Equal(Nov(9), DateOnly.FromDateTime(plan.Tasks[0].Begin));
+        gantt.SetDates("2", S(Nov(9)), F(Nov(9)));
+        Assert.Equal(S(Nov(9)), plan.Tasks[0].Begin);
     }
 
     private static PlanTask Item(int id, string title, DateOnly begin, DateOnly end, int? parent = null, int order = 0) =>
-        new() { Id = id, Title = title, Begin = begin.ToDateTime(TimeOnly.MinValue), End = end.ToDateTime(TimeOnly.MinValue), ParentId = parent, Order = order };
+        new() { Id = id, Title = title, Begin = S(begin), End = F(end), ParentId = parent, Order = order };
 
     private static GanttBinding<Plan> BindTasks(Gantt gantt, Plan plan, Func<PlanTask>? create = null, bool order = false) =>
         gantt.Bind(plan).Tasks(static x => x.Tasks, t =>

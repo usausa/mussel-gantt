@@ -139,7 +139,7 @@ public sealed partial class MusselGanttView
             cells |= TentativeCells.Finish;
         }
 
-        if (preview.Before.GetDuration(task.Id) != snapshot.DurationAt(row))
+        if (Math.Abs(preview.Before.GetDuration(task.Id) - snapshot.DurationAt(row)) > 1e-9)
         {
             cells |= TentativeCells.Duration;
         }
@@ -159,7 +159,7 @@ public sealed partial class MusselGanttView
         BarRowData shape;
         if (IsMark(before, origin, row))
         {
-            var center = Axis.X(origin.Start) + (Axis.DayWidth / 2);
+            var center = Place.Point(origin.Start);
             var half = Geometry.MarkHalf(RowHeight, barHeight);
             shape = new BarRowData(string.Empty, origin.Kind == GanttTaskKind.Milestone ? BarShape.Diamond : BarShape.Dot, center - half, center + half, center - half)
             {
@@ -168,9 +168,9 @@ public sealed partial class MusselGanttView
         }
         else
         {
-            var x1 = Axis.X(origin.Start);
-            var x2 = Axis.XEnd(origin.Finish);
-            shape = new BarRowData(string.Empty, BarShape.Bar, x1, x2, Geometry.DoneRight(before, origin, before.DurationAt(row), x1, x2, Axis));
+            var x1 = Place.Start(origin.Start);
+            var x2 = Place.Finish(origin.Start, origin.Finish);
+            shape = new BarRowData(string.Empty, BarShape.Bar, x1, x2, Geometry.DoneRight(before.WorkAt(row), origin, before.DurationAt(row), x1, x2, Place));
         }
 
         return data with

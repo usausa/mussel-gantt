@@ -47,7 +47,7 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
 
     private BoundSlot<TItem, GanttDependencyType>? type;
 
-    private BoundSlot<TItem, int>? lag;
+    private BoundSlot<TItem, double>? lag;
 
     private BoundSlot<TItem, GanttLagUnit>? lagUnit;
 
@@ -88,7 +88,10 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
 
     public GanttDependencyBinding<TItem> Type(Expression<Func<TItem, GanttDependencyType>> property) => Set(out type, BoundSlot<TItem, GanttDependencyType>.Of(property));
 
-    public GanttDependencyBinding<TItem> Lag(Expression<Func<TItem, int>> property) => Set(out lag, BoundSlot<TItem, int>.Of(property));
+    public GanttDependencyBinding<TItem> Lag(Expression<Func<TItem, int>> property) =>
+        Set(out lag, BoundSlot<TItem, double>.Of(property, static x => x, static (x, _) => (int)Math.Round(x, MidpointRounding.AwayFromZero)));
+
+    public GanttDependencyBinding<TItem> Lag(Expression<Func<TItem, double>> property) => Set(out lag, BoundSlot<TItem, double>.Of(property));
 
     public GanttDependencyBinding<TItem> LagUnit(Expression<Func<TItem, GanttLagUnit>> property) => Set(out lagUnit, BoundSlot<TItem, GanttLagUnit>.Of(property));
 

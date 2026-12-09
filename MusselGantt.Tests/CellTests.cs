@@ -33,9 +33,9 @@ public sealed class CellTests : BunitContext
 
         var c = gantt.Find("c")!;
         Assert.All(results, static x => Assert.True(x.Accepted));
-        Assert.Equal(("Reviewplan", Nov(11), Nov(17), 30, GanttTaskMode.Manual, "First line\nSecond line"), (c.Name, c.Start, c.Finish, c.Progress, c.Mode, c.Notes));
+        Assert.Equal(("Reviewplan", Nov(11), Nov(17), 30, GanttTaskMode.Manual, "First line\nSecond line"), (c.Name, DaysOf(gantt, c).Start, DaysOf(gantt, c).Finish, c.Progress, c.Mode, c.Notes));
         Assert.Equal(GanttDependencyType.StartToStart, Assert.Single(gantt.Snapshot.Dependencies, static x => x.SuccessorId == "c").Type);
-        Assert.Equal(["Kim", "Lee"], c.ResourceIds.Select(x => gantt.Snapshot.Resources.Single(r => r.Id == x).Name));
+        Assert.Equal(["Kim", "Lee"], c.Assignments.Select(x => gantt.Snapshot.Resources.Single(r => r.Id == x.ResourceId).Name));
 
         await Commit(view, "c", "Notes", string.Empty);
         await Commit(view, "c", "Progress", string.Empty);
@@ -74,8 +74,8 @@ public sealed class CellTests : BunitContext
         var named = await Commit(view, "a", "Finish", "Fri 1/8/2027");
 
         Assert.True(moved.Accepted && added.Accepted && named.Accepted);
-        Assert.Equal((new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 8)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
-        Assert.Equal(new DateOnly(2026, 1, 6), gantt.Find(added.Id!)!.Start);
+        Assert.Equal((new DateOnly(2027, 1, 4), new DateOnly(2027, 1, 8)), DatesOf(gantt, "a"));
+        Assert.Equal(new DateOnly(2026, 1, 6), DatesOf(gantt, added.Id!).Start);
     }
 
     [Fact]
@@ -87,8 +87,8 @@ public sealed class CellTests : BunitContext
         await Commit(view, "c", "Duration", "0");
         await Commit(view, "m", "Finish", "11/16/2026");
 
-        Assert.Equal((GanttTaskKind.Milestone, Nov(11), Nov(11)), (gantt.Find("c")!.Kind, gantt.Find("c")!.Start, gantt.Find("c")!.Finish));
-        Assert.Equal((Nov(16), Nov(16)), (gantt.Find("m")!.Start, gantt.Find("m")!.Finish));
+        Assert.Equal((GanttTaskKind.Milestone, Nov(11), Nov(11)), (gantt.Find("c")!.Kind, DatesOf(gantt, "c").Start, DatesOf(gantt, "c").Finish));
+        Assert.Equal((Nov(16), Nov(16)), DatesOf(gantt, "m"));
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class CellTests : BunitContext
 
         var cell = Assert.Single(first.Cells);
         Assert.Equal(("1 task(s) moved.", null), (result.Notice, unchanged.Notice));
-        Assert.Equal((Nov(10), Nov(10)), (gantt.Find("b")!.Start, gantt.Find("m")!.Start));
+        Assert.Equal((Nov(10), Nov(10)), (DatesOf(gantt, "b").Start, DatesOf(gantt, "m").Start));
         Assert.Equal(("a", "Duration", "6"), (cell.TaskId, cell.ColumnId, cell.Text));
         Assert.Contains("b", first.Changes.UpdatedTasks);
     }
@@ -119,7 +119,7 @@ public sealed class CellTests : BunitContext
 
         var task = gantt.Find(result.Id!)!;
         Assert.True(result.Accepted);
-        Assert.Equal(("New", "g", Nov(4), Nov(4), GanttTaskMode.Auto), (task.Name, task.ParentId, task.Start, task.Finish, task.Mode));
+        Assert.Equal(("New", "g", Nov(4), Nov(4), GanttTaskMode.Auto), (task.Name, task.ParentId, DaysOf(gantt, task).Start, DaysOf(gantt, task).Finish, task.Mode));
         Assert.Equal(result.Id, gantt.Snapshot.Tasks[^1].Id);
     }
 
@@ -133,7 +133,7 @@ public sealed class CellTests : BunitContext
 
         var task = gantt.Find(result.Id!)!;
         Assert.Null(task.ParentId);
-        Assert.Equal(Nov(4), task.Start);
+        Assert.Equal(Nov(4), DaysOf(gantt, task).Start);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class CellTests : BunitContext
         var added = gantt.Snapshot.Tasks.Skip(5).ToList();
         Assert.Equal("C2", gantt.Find("c")!.Name);
         Assert.Equal(["D", "E"], added.Select(static x => x.Name));
-        Assert.Equal([(Nov(11), Nov(12)), (Nov(11), Nov(13))], added.Select(static x => (x.Start, x.Finish)));
+        Assert.Equal([(Nov(11), Nov(12)), (Nov(11), Nov(13))], added.Select(x => DaysOf(gantt, x)));
         Assert.All(added, static x => Assert.Null(x.ParentId));
     }
 
@@ -177,7 +177,7 @@ public sealed class CellTests : BunitContext
         var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Duration", [["2", "11/16/2026", "11/20/2026"]], 0, null));
 
         Assert.True(result.Accepted);
-        Assert.Equal((Nov(16), Nov(17)), (gantt.Find("c")!.Start, gantt.Find("c")!.Finish));
+        Assert.Equal((Nov(16), Nov(17)), DatesOf(gantt, "c"));
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class CellTests : BunitContext
 
         var b = gantt.Find("b")!;
         Assert.True(result.Accepted);
-        Assert.Equal((string.Empty, Nov(9), Nov(9)), (b.Name, b.Start, b.Finish));
+        Assert.Equal((string.Empty, Nov(9), Nov(9)), (b.Name, DaysOf(gantt, b).Start, DaysOf(gantt, b).Finish));
         Assert.DoesNotContain(gantt.Snapshot.Dependencies, static x => x.SuccessorId == "b");
     }
 
@@ -261,7 +261,7 @@ public sealed class CellTests : BunitContext
         Assert.Equal(("c", "Duration", "4"), (cell.TaskId, cell.ColumnId, cell.Text));
         Assert.Equal((GanttOperation.Cell, GanttReasonKind.App), (rejected!.Operation, rejected.Reason.Kind));
         Assert.False(committed);
-        Assert.Equal(Nov(13), gantt.Find("c")!.Finish);
+        Assert.Equal(Nov(13), DatesOf(gantt, "c").Finish);
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class CellTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
         var version = gantt.Snapshot.Version;
-        gantt.SetDates("c", Nov(12), Nov(13));
+        gantt.SetDates("c", S(Nov(12)), F(Nov(13)));
 
         var dates = await view.InvokeAsync(() => view.Instance.CommitCellAsync("c", "Duration", "5", version, 0, null));
         var name = await view.InvokeAsync(() => view.Instance.CommitCellAsync("c", "Name", "x", version, dates.Rejections, null));

@@ -9,7 +9,7 @@ public sealed class ScheduleStatusTests
     {
         var gantt = Create(Task("t", Nov(2), Nov(13)) with { Progress = 20 });
 
-        var status = gantt.Snapshot.GetScheduleStatus("t", Nov(6));
+        var status = gantt.Snapshot.GetScheduleStatus("t", F(Nov(6)));
 
         Assert.Equal(50, status.ExpectedProgress);
         Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 50, 3, GanttLateReason.Progress), status);
@@ -21,8 +21,8 @@ public sealed class ScheduleStatusTests
         var onTime = Create(Task("t", Nov(2), Nov(4)) with { Progress = 33 });
         var behind = Create(Task("t", Nov(2), Nov(4)) with { Progress = 32 });
 
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 33, 0), onTime.Snapshot.GetScheduleStatus("t", Nov(2)));
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 33, 0.04, GanttLateReason.Progress), behind.Snapshot.GetScheduleStatus("t", Nov(2)));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 33, 0), onTime.Snapshot.GetScheduleStatus("t", F(Nov(2))));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 33, 0.04, GanttLateReason.Progress), behind.Snapshot.GetScheduleStatus("t", F(Nov(2))));
     }
 
     [Fact]
@@ -30,8 +30,8 @@ public sealed class ScheduleStatusTests
     {
         var gantt = Create(Task("t", Nov(2), Nov(6)));
 
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 40, 2, GanttLateReason.Start), gantt.Snapshot.GetScheduleStatus("t", Nov(3)));
-        Assert.Equal(GanttScheduleState.OnSchedule, gantt.Snapshot.GetScheduleStatus("t", Nov(1)).State);
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 40, 2, GanttLateReason.Start), gantt.Snapshot.GetScheduleStatus("t", F(Nov(3))));
+        Assert.Equal(GanttScheduleState.OnSchedule, gantt.Snapshot.GetScheduleStatus("t", F(Nov(1))).State);
     }
 
     [Fact]
@@ -39,9 +39,9 @@ public sealed class ScheduleStatusTests
     {
         var gantt = Create(Task("t", Nov(2), Nov(3)) with { Progress = 50 });
 
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 1, GanttLateReason.Finish), gantt.Snapshot.GetScheduleStatus("t", Nov(3)));
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 4, GanttLateReason.Finish), gantt.Snapshot.GetScheduleStatus("t", Nov(6)));
-        Assert.Equal(4, gantt.Snapshot.GetScheduleStatus("t", Nov(8)).Days);
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 1, GanttLateReason.Finish), gantt.Snapshot.GetScheduleStatus("t", F(Nov(3))));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 4, GanttLateReason.Finish), gantt.Snapshot.GetScheduleStatus("t", F(Nov(6))));
+        Assert.Equal(4, gantt.Snapshot.GetScheduleStatus("t", F(Nov(8))).Days);
     }
 
     [Fact]
@@ -51,9 +51,9 @@ public sealed class ScheduleStatusTests
         var early = Create(Task("t", Nov(9), Nov(13)) with { Progress = 40 });
         var finished = Create(Task("t", Nov(2), Nov(13)) with { Progress = 100 });
 
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 50, 3), running.Snapshot.GetScheduleStatus("t", Nov(6)));
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 0, 4), early.Snapshot.GetScheduleStatus("t", Nov(4)));
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 50, 5), finished.Snapshot.GetScheduleStatus("t", Nov(6)));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 50, 3), running.Snapshot.GetScheduleStatus("t", F(Nov(6))));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 0, 4), early.Snapshot.GetScheduleStatus("t", F(Nov(4))));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 50, 5), finished.Snapshot.GetScheduleStatus("t", F(Nov(6))));
     }
 
     [Fact]
@@ -61,8 +61,8 @@ public sealed class ScheduleStatusTests
     {
         var gantt = Create(Task("done", Nov(2), Nov(3)) with { Progress = 100 }, Task("later", Nov(9), Nov(13)));
 
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 100, 0), gantt.Snapshot.GetScheduleStatus("done", Nov(6)));
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 0, 0), gantt.Snapshot.GetScheduleStatus("later", Nov(6)));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 100, 0), gantt.Snapshot.GetScheduleStatus("done", F(Nov(6))));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 0, 0), gantt.Snapshot.GetScheduleStatus("later", F(Nov(6))));
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class ScheduleStatusTests
     {
         var gantt = Create(Task("t", Nov(2), Nov(13)) with { Progress = 50 });
 
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 50, 0), gantt.Snapshot.GetScheduleStatus("t", Nov(8)));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.OnSchedule, 50, 0), gantt.Snapshot.GetScheduleStatus("t", F(Nov(8))));
     }
 
     [Fact]
@@ -79,11 +79,11 @@ public sealed class ScheduleStatusTests
         var open = Create(Milestone("m", Nov(4)));
         var reached = Create(Milestone("m", Nov(4)) with { Progress = 100 });
 
-        Assert.Equal(GanttScheduleState.OnSchedule, open.Snapshot.GetScheduleStatus("m", Nov(3)).State);
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 0, GanttLateReason.Finish), open.Snapshot.GetScheduleStatus("m", Nov(4)));
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 2, GanttLateReason.Finish), open.Snapshot.GetScheduleStatus("m", Nov(6)));
-        Assert.Equal(GanttScheduleState.OnSchedule, reached.Snapshot.GetScheduleStatus("m", Nov(6)).State);
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 0, 2), reached.Snapshot.GetScheduleStatus("m", Nov(2)));
+        Assert.Equal(GanttScheduleState.OnSchedule, open.Snapshot.GetScheduleStatus("m", F(Nov(3))).State);
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 0, GanttLateReason.Finish), open.Snapshot.GetScheduleStatus("m", F(Nov(4))));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 100, 2, GanttLateReason.Finish), open.Snapshot.GetScheduleStatus("m", F(Nov(6))));
+        Assert.Equal(GanttScheduleState.OnSchedule, reached.Snapshot.GetScheduleStatus("m", F(Nov(6))).State);
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Ahead, 0, 2), reached.Snapshot.GetScheduleStatus("m", F(Nov(2))));
     }
 
     [Fact]
@@ -95,10 +95,10 @@ public sealed class ScheduleStatusTests
             Task("b", Nov(9), Nov(13), "g"),
             Task("c", Nov(16), Nov(20)));
 
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 70, 2, GanttLateReason.Progress), gantt.Snapshot.GetScheduleStatus("g", Nov(10)));
-        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 46, 2.05, GanttLateReason.Progress), gantt.Snapshot.GetScheduleStatus(Nov(10)));
-        Assert.Equal(["g", "b"], gantt.Snapshot.GetLateTasks(Nov(10)).Select(static x => x.Id));
-        Assert.Empty(gantt.Snapshot.GetLateTasks(Nov(6)));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 70, 2, GanttLateReason.Progress), gantt.Snapshot.GetScheduleStatus("g", F(Nov(10))));
+        Assert.Equal(new GanttScheduleStatus(GanttScheduleState.Late, 46, 2.05, GanttLateReason.Progress), gantt.Snapshot.GetScheduleStatus(F(Nov(10))));
+        Assert.Equal(["g", "b"], gantt.Snapshot.GetLateTasks(F(Nov(10))).Select(static x => x.Id));
+        Assert.Empty(gantt.Snapshot.GetLateTasks(F(Nov(6))));
     }
 
     [Fact]
@@ -106,9 +106,9 @@ public sealed class ScheduleStatusTests
     {
         var gantt = new Gantt();
 
-        Assert.Equal(GanttScheduleState.OnSchedule, gantt.Snapshot.GetScheduleStatus("x", Nov(2)).State);
-        Assert.Equal(GanttScheduleState.OnSchedule, gantt.Snapshot.GetScheduleStatus(Nov(2)).State);
-        Assert.Empty(gantt.Snapshot.GetLateTasks(Nov(2)));
+        Assert.Equal(GanttScheduleState.OnSchedule, gantt.Snapshot.GetScheduleStatus("x", F(Nov(2))).State);
+        Assert.Equal(GanttScheduleState.OnSchedule, gantt.Snapshot.GetScheduleStatus(F(Nov(2))).State);
+        Assert.Empty(gantt.Snapshot.GetLateTasks(F(Nov(2))));
     }
 
     [Theory]

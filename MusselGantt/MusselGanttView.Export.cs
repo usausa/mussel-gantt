@@ -42,7 +42,7 @@ public sealed partial class MusselGanttView
         }
     };
 
-    private int ExportRows => layout.Count - (ReadOnly ? 0 : 1);
+    private int ExportRows => layout.Count - ((layout.Count > 0) && (layout[^1] == RowLayout.EmptyRow) ? 1 : 0);
 
     public Task<GanttExportResult> ExportSvgAsync(GanttSvgExportOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -170,8 +170,8 @@ public sealed partial class MusselGanttView
             return (0, -1);
         }
 
-        var left = Axis.X(start);
-        var right = Axis.XEnd(finish);
+        var left = Place.Start(start);
+        var right = Place.Finish(start, finish);
         for (var index = 0; index < ExportRows; index++)
         {
             var row = layout[index];
@@ -227,7 +227,7 @@ public sealed partial class MusselGanttView
         var left = Axis.X(Axis.DateAt(frame.FirstDay));
         var width = Axis.XEnd(Axis.DateAt(frame.LastDay)) - left;
         var head = HeadHeight;
-        var body = rows * (double)RowHeight;
+        var body = layout.Top(rows) * (double)RowHeight;
         var total = columnsWidth + width;
         var id = $"mussel-gantt-export-{viewId}-{frame.Id.ToString(CultureInfo.InvariantCulture)}";
         builder.OpenElement(10, "svg");
@@ -244,7 +244,7 @@ public sealed partial class MusselGanttView
         builder.CloseElement();
         if (shown.Count > 0)
         {
-            AddExportTable(builder, id, shown, rows, head);
+            AddExportTable(builder, id, shown, rows, head, body);
         }
 
         builder.OpenElement(20, "svg");
@@ -254,10 +254,11 @@ public sealed partial class MusselGanttView
         builder.AddAttribute(24, "viewBox", $"{Svg.Number(left)} 0 {Svg.Number(width)} {Svg.Number(head)}");
         builder.OpenComponent<GanttScaleView>(25);
         builder.AddComponentParameter(26, nameof(GanttScaleView.Axis), Axis);
+        builder.AddComponentParameter(37, nameof(GanttScaleView.Hourly), Hourly);
         builder.AddComponentParameter(27, nameof(GanttScaleView.FirstDay), frame.FirstDay);
         builder.AddComponentParameter(28, nameof(GanttScaleView.LastDay), frame.LastDay);
         builder.AddComponentParameter(29, nameof(GanttScaleView.Language), language);
-        builder.AddComponentParameter(30, nameof(GanttScaleView.Calendar), snapshot.Calendar);
+        builder.AddComponentParameter(30, nameof(GanttScaleView.Work), snapshot.Work);
         builder.AddComponentParameter(31, nameof(GanttScaleView.StatusDate), snapshot.StatusDate);
         builder.AddComponentParameter(32, nameof(GanttScaleView.WeekStart), FirstDayOfWeek);
         builder.AddComponentParameter(33, nameof(GanttScaleView.RowHeight), RowHeight);
@@ -289,7 +290,7 @@ public sealed partial class MusselGanttView
         builder.CloseElement();
     }
 
-    private void AddExportTable(RenderTreeBuilder builder, string id, IReadOnlyList<GanttColumn> shown, int rows, double head)
+    private void AddExportTable(RenderTreeBuilder builder, string id, IReadOnlyList<GanttColumn> shown, int rows, double head, double body)
     {
         var lefts = new double[shown.Count + 1];
         for (var i = 0; i < shown.Count; i++)
@@ -298,7 +299,7 @@ public sealed partial class MusselGanttView
         }
 
         var columnsWidth = lefts[^1];
-        var height = head + (rows * RowHeight);
+        var height = head + body;
         builder.OpenElement(100, "defs");
         for (var i = 0; i < shown.Count; i++)
         {
@@ -316,15 +317,15 @@ public sealed partial class MusselGanttView
         for (var index = 0; index < rows; index++)
         {
             var data = TableRow(index);
-            var top = Svg.Number(head + (index * RowHeight));
+            var top = Svg.Number(head + RowTop(index));
             if (data.Group || (data.Kind == RowKind.Total))
             {
                 builder.OpenElement(110, "rect");
                 builder.AddAttribute(111, "class", "mussel-gantt-band");
                 builder.AddAttribute(112, "y", top);
                 builder.AddAttribute(113, "width", Svg.Number(columnsWidth));
-                builder.AddAttribute(114, "height", RowHeight);
-                if ((data.Kind == RowKind.Task) && (data.Color is { } color))
+                builder.AddAttribute(114, "height", RowSpan(index));
+                if ((data.Kind is RowKind.Task or RowKind.Resource) && (data.Color is { } color))
                 {
                     builder.AddAttribute(115, "style", $"--mussel-gantt-c:{color}");
                 }
@@ -338,7 +339,7 @@ public sealed partial class MusselGanttView
                 builder.AddAttribute(141, "class", "mussel-gantt-export-fill " + data.Classes);
                 builder.AddAttribute(142, "y", top);
                 builder.AddAttribute(143, "width", Svg.Number(columnsWidth));
-                builder.AddAttribute(144, "height", RowHeight);
+                builder.AddAttribute(144, "height", RowSpan(index));
                 builder.CloseElement();
             }
         }
@@ -353,7 +354,7 @@ public sealed partial class MusselGanttView
                 var data = TableRow(index);
                 builder.OpenElement(127, "g");
                 builder.AddAttribute(128, "class", data.Classes.Length > 0 ? "mussel-gantt-export-cell " + data.Classes : "mussel-gantt-export-cell");
-                AddExportCell(builder, shown[i], data, lefts[i], lefts[i + 1], head + (index * RowHeight));
+                AddExportCell(builder, shown[i], data, lefts[i], lefts[i + 1], head + RowTop(index));
                 builder.CloseElement();
             }
 
@@ -363,7 +364,7 @@ public sealed partial class MusselGanttView
         var lines = new StringBuilder();
         for (var index = 1; index <= rows; index++)
         {
-            lines.Append("M0 ").Append(Svg.Number(head + (index * RowHeight) - 0.5)).Append('H').Append(Svg.Number(columnsWidth));
+            lines.Append("M0 ").Append(Svg.Number(head + (layout.Top(index) * RowHeight) - 0.5)).Append('H').Append(Svg.Number(columnsWidth));
         }
 
         var heads = new StringBuilder();
@@ -401,8 +402,13 @@ public sealed partial class MusselGanttView
                 {
                     AddExportPath(builder, 203, "mussel-gantt-export-mark", collapsed.Contains(task.Id) ? Toggle(indent, middle, false) : Toggle(indent, middle, true));
                 }
+                else if (data.Toggle && (data.Kind == RowKind.Resource))
+                {
+                    AddExportPath(builder, 203, "mussel-gantt-export-mark", Toggle(indent, middle, !collapsedResources.Contains(data.ResourceId!)));
+                }
 
-                AddExportText(builder, 206, data.Group ? "mussel-gantt-export-text mussel-gantt-export-strong" : "mussel-gantt-export-text", indent + ExportIndent, middle, data.Name);
+                var classes = data.Group ? "mussel-gantt-export-text mussel-gantt-export-strong" : "mussel-gantt-export-text";
+                AddExportText(builder, 206, data.Overallocated ? classes + " mussel-gantt-export-over" : classes, indent + ExportIndent, middle, data.Name);
                 break;
             }
 
@@ -461,6 +467,12 @@ public sealed partial class MusselGanttView
                 break;
             case GanttColumnKind.ConstraintDate:
                 AddExportDate(builder, data.ConstraintDate, false, left, middle);
+                break;
+            case GanttColumnKind.Calendar:
+                AddExportText(builder, 275, "mussel-gantt-export-text", left + ExportPadding, middle, data.Calendar);
+                break;
+            case GanttColumnKind.IgnoreResourceCalendars:
+                AddExportText(builder, 280, "mussel-gantt-export-text", left + ExportPadding, middle, data.IgnoreResourceCalendars);
                 break;
         }
     }

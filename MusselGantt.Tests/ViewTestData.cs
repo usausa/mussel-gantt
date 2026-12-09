@@ -1,11 +1,34 @@
 namespace MusselGantt;
 
+using MusselGantt.Internal;
+
 internal static class ViewTestData
 {
     public static DateOnly Nov(int day) => new(2026, 11, day);
 
+    public static DateTime S(DateOnly date) => date.ToDateTime(new TimeOnly(8, 0));
+
+    public static DateTime F(DateOnly date) => date.ToDateTime(new TimeOnly(17, 0));
+
+    public static DateTime At(DateOnly date, int hour, int minute = 0) => date.ToDateTime(new TimeOnly(hour, minute));
+
     public static GanttTask Task(string id, DateOnly start, DateOnly finish, string? parentId = null) =>
-        new() { Id = id, Name = id, Start = start, Finish = finish, ParentId = parentId };
+        new() { Id = id, Name = id, Start = S(start), Finish = F(finish), ParentId = parentId };
+
+    public static GanttTask Milestone(string id, DateOnly date, string? parentId = null) =>
+        new() { Id = id, Name = id, Kind = GanttTaskKind.Milestone, Start = F(date), Finish = F(date), ParentId = parentId };
+
+    public static (DateOnly Start, DateOnly Finish) DatesOf(Gantt gantt, string id) => DaysOf(gantt, gantt.Find(id)!);
+
+    public static (DateOnly Start, DateOnly Finish) DaysOf(Gantt gantt, GanttTask task)
+    {
+        var work = gantt.Snapshot.Work;
+        var start = Dates.StartDay(task);
+        var finish = Dates.FinishDay(task);
+        Assert.True((task.Start == work.DayStart(start)) || (task.Start == work.DayEnd(start)), $"{task.Id} starts at {task.Start:O}.");
+        Assert.True((task.Finish == work.DayEnd(finish)) || (task.Finish == task.Start), $"{task.Id} finishes at {task.Finish:O}.");
+        return (start, finish);
+    }
 
     public static GanttDependency Link(string from, string to, GanttDependencyType type = GanttDependencyType.FinishToStart) =>
         new() { PredecessorId = from, SuccessorId = to, Type = type };
@@ -35,7 +58,7 @@ internal static class ViewTestData
             Task("g", Nov(2), Nov(2)),
             Task("a", Nov(2), Nov(6), "g") with { Progress = 40 },
             Task("b", Nov(9), Nov(9), "g"),
-            new GanttTask { Id = "m", Name = "m", Kind = GanttTaskKind.Milestone, Start = Nov(10), Finish = Nov(10), ParentId = "g" },
+            Milestone("m", Nov(10), "g"),
             Task("c", Nov(11), Nov(13))
         ],
         [Link("a", "b"), Link("b", "m")]);

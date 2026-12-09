@@ -7,43 +7,36 @@ internal static class ConstraintRules
     public static GanttTaskEnd EndOf(GanttConstraintType type) =>
         type is GanttConstraintType.StartNoEarlierThan or GanttConstraintType.StartNoLaterThan or GanttConstraintType.MustStartOn ? GanttTaskEnd.Start : GanttTaskEnd.Finish;
 
-    public static DateOnly Effective(WorkCalendar work, GanttConstraint constraint)
-    {
-        if (work.IsWorking(constraint.Date))
-        {
-            return constraint.Date;
-        }
+    public static bool AtFinish(GanttConstraintType type, bool milestone) => milestone || (EndOf(type) == GanttTaskEnd.Finish);
 
-        return constraint.Type is GanttConstraintType.StartNoEarlierThan or GanttConstraintType.FinishNoEarlierThan or GanttConstraintType.MustStartOn
-            ? work.Add(constraint.Date, 1)
-            : work.Add(constraint.Date, -1);
-    }
+    public static DateTime Effective(WorkCalendar work, GanttTask task, GanttConstraint constraint) =>
+        work.Snap(constraint.Date, ScheduleRules.SideOf(EndOf(constraint.Type), task.Kind == GanttTaskKind.Milestone));
 
-    public static (DateOnly? Start, DateOnly? Finish) Lower(WorkCalendar work, GanttTask task) => task.Constraint switch
+    public static (DateTime? Start, DateTime? Finish) Lower(WorkCalendar work, GanttTask task) => task.Constraint switch
     {
-        { Type: GanttConstraintType.StartNoEarlierThan } constraint => (Effective(work, constraint), null),
-        { Type: GanttConstraintType.FinishNoEarlierThan } constraint => (null, Effective(work, constraint)),
+        { Type: GanttConstraintType.StartNoEarlierThan } constraint => (Effective(work, task, constraint), null),
+        { Type: GanttConstraintType.FinishNoEarlierThan } constraint => (null, Effective(work, task, constraint)),
         _ => (null, null)
     };
 
-    public static DateOnly? LatestStart(WorkCalendar work, GanttTask task) => task.Constraint switch
+    public static DateTime? LatestStart(WorkCalendar work, GanttTask task) => task.Constraint switch
     {
-        { Type: GanttConstraintType.StartNoLaterThan } constraint => Effective(work, constraint),
-        { Type: GanttConstraintType.FinishNoLaterThan } constraint => ScheduleRules.StartFor(work, task, Effective(work, constraint)),
+        { Type: GanttConstraintType.StartNoLaterThan } constraint => Effective(work, task, constraint),
+        { Type: GanttConstraintType.FinishNoLaterThan } constraint => ScheduleRules.StartFor(work, task, Effective(work, task, constraint)),
         _ => null
     };
 
-    public static DateOnly? FixedStart(WorkCalendar work, GanttTask task) => task.Constraint switch
+    public static DateTime? FixedStart(WorkCalendar work, GanttTask task) => task.Constraint switch
     {
-        { Type: GanttConstraintType.MustStartOn } constraint => Effective(work, constraint),
-        { Type: GanttConstraintType.MustFinishOn } constraint => ScheduleRules.StartFor(work, task, Effective(work, constraint)),
+        { Type: GanttConstraintType.MustStartOn } constraint => Effective(work, task, constraint),
+        { Type: GanttConstraintType.MustFinishOn } constraint => ScheduleRules.StartFor(work, task, Effective(work, task, constraint)),
         _ => null
     };
 
-    public static DateOnly? LatestFinish(WorkCalendar work, GanttTask task) => task.Constraint switch
+    public static DateTime? LatestFinish(WorkCalendar work, GanttTask task) => task.Constraint switch
     {
-        { Type: GanttConstraintType.FinishNoLaterThan or GanttConstraintType.MustFinishOn } constraint => Effective(work, constraint),
-        { Type: GanttConstraintType.StartNoLaterThan or GanttConstraintType.MustStartOn } constraint => ScheduleRules.MoveTo(work, task, Effective(work, constraint)).Finish,
+        { Type: GanttConstraintType.FinishNoLaterThan or GanttConstraintType.MustFinishOn } constraint => Effective(work, task, constraint),
+        { Type: GanttConstraintType.StartNoLaterThan or GanttConstraintType.MustStartOn } constraint => ScheduleRules.MoveTo(work, task, Effective(work, task, constraint)).Finish,
         _ => null
     };
 
@@ -57,12 +50,12 @@ internal static class ConstraintRules
         var date = constraint.Date;
         var satisfied = constraint.Type switch
         {
-            GanttConstraintType.StartNoEarlierThan => task.Start >= date,
-            GanttConstraintType.StartNoLaterThan => task.Start <= date,
-            GanttConstraintType.FinishNoEarlierThan => task.Finish >= date,
-            GanttConstraintType.FinishNoLaterThan => task.Finish <= date,
-            GanttConstraintType.MustStartOn => (task.Start == date) || (task.Start == Effective(work, constraint)),
-            _ => (task.Finish == date) || (task.Finish == Effective(work, constraint))
+            GanttConstraintType.StartNoEarlierThan => work.Compare(task.Start, date) >= 0,
+            GanttConstraintType.StartNoLaterThan => work.Compare(task.Start, date) <= 0,
+            GanttConstraintType.FinishNoEarlierThan => work.Compare(task.Finish, date) >= 0,
+            GanttConstraintType.FinishNoLaterThan => work.Compare(task.Finish, date) <= 0,
+            GanttConstraintType.MustStartOn => work.Compare(task.Start, date) == 0,
+            _ => work.Compare(task.Finish, date) == 0
         };
         return satisfied ? null : new GanttViolation(task.Id, EndOf(constraint.Type), date, null, constraint);
     }

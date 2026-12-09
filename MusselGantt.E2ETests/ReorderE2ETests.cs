@@ -89,6 +89,7 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var before = await IdsAsync(sample);
         var line = sample.Page.Locator(".mussel-gantt-reorder-line");
         await sample.Cell("plan", "Number").ClickAsync();
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-movable"));
         var from = await SamplePage.RectAsync(sample.Cell("plan", "Number"));
         var needs = await SamplePage.RectAsync(sample.Row("needs"));
 
@@ -108,6 +109,7 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         Assert.Equal(before, await IdsAsync(sample));
 
         await sample.Cell("api", "Number").ClickAsync();
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-movable"));
         from = await SamplePage.RectAsync(sample.Cell("api", "Number"));
         var data = await SamplePage.RectAsync(sample.Row("data"));
         await sample.Mouse.MoveAsync(X(from), Y(from));
@@ -162,6 +164,7 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         var sample = await OpenAsync("large", mode, false);
         var before = await IdsAsync(sample);
         await sample.Cell("p0g0t1", "Number").ClickAsync();
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-movable"));
         var from = await SamplePage.RectAsync(sample.Cell("p0g0t1", "Number"));
         var scroller = await SamplePage.RectAsync(sample.Scroller);
         var scroll = await sample.ScrollAsync();
@@ -189,6 +192,7 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
     {
         var sample = await OpenAsync("large", mode, false);
         await sample.Cell("p0g0t1", "Number").ClickAsync();
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-movable"));
         var from = await SamplePage.RectAsync(sample.Cell("p0g0t1", "Number"));
         var target = await SamplePage.RectAsync(sample.Row("p0g0t3"));
         var scroll = await sample.ScrollAsync();

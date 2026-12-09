@@ -89,7 +89,7 @@ public sealed class CommandTests : BunitContext
         var children = gantt.Snapshot.GetChildren("g");
         var inserted = children[1];
         Assert.Equal(["a", inserted.Id, "b", "m"], children.Select(static x => x.Id));
-        Assert.Equal((Nov(2), Nov(2), GanttTaskMode.Auto), (inserted.Start, inserted.Finish, inserted.Mode));
+        Assert.Equal((Nov(2), Nov(2), GanttTaskMode.Auto), (DaysOf(gantt, inserted).Start, DaysOf(gantt, inserted).Finish, inserted.Mode));
         Assert.Equal((inserted.Id, "Name"), (view.Instance.Selection.ActiveTaskId, view.Instance.Selection.ActiveColumnId));
     }
 
@@ -133,9 +133,9 @@ public sealed class CommandTests : BunitContext
 
         await Select(view, "c");
         await Execute(view, GanttCommands.MoveLater);
-        Assert.Equal((Nov(12), Nov(16)), (gantt.Find("c")!.Start, gantt.Find("c")!.Finish));
+        Assert.Equal((Nov(12), Nov(16)), DatesOf(gantt, "c"));
         await Execute(view, GanttCommands.EndEarlier);
-        Assert.Equal((Nov(12), Nov(13)), (gantt.Find("c")!.Start, gantt.Find("c")!.Finish));
+        Assert.Equal((Nov(12), Nov(13)), DatesOf(gantt, "c"));
         await Select(view, "g");
         Assert.False(view.Instance.Commands[GanttCommands.EndLater].IsEnabled);
     }
@@ -304,7 +304,7 @@ public sealed class CommandTests : BunitContext
         await Execute(view, GanttCommands.InsertTask);
 
         var task = gantt.Snapshot.Tasks[^1];
-        Assert.Equal((string.Empty, Nov(4)), (task.Name, task.Start));
+        Assert.Equal((string.Empty, Nov(4)), (task.Name, DaysOf(gantt, task).Start));
         Assert.Null(task.ParentId);
     }
 

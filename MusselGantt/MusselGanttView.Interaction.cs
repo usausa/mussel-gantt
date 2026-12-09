@@ -50,7 +50,7 @@ public sealed partial class MusselGanttView
     public async ValueTask SelectAsync(IEnumerable<string> taskIds, IEnumerable<GanttDependencyKey> dependencies)
     {
         var current = Gantt.Snapshot;
-        string[] tasks = [.. taskIds.Where(x => layout.IndexOf(x) >= 0).Distinct(StringComparer.Ordinal)];
+        string[] tasks = [.. taskIds.Where(layout.IsVisible).Distinct(StringComparer.Ordinal)];
         GanttDependencyKey[] keys = [.. dependencies.Where(x => Selectable(current, x)).Distinct()];
         var selection = new GanttSelection
         {
@@ -357,14 +357,14 @@ public sealed partial class MusselGanttView
         var current = Gantt.Snapshot;
         return selection with
         {
-            TaskIds = [.. selection.TaskIds.Where(x => layout.IndexOf(x) >= 0).Distinct(StringComparer.Ordinal)],
+            TaskIds = [.. selection.TaskIds.Where(layout.IsVisible).Distinct(StringComparer.Ordinal)],
             Dependencies = [.. selection.Dependencies.Where(x => Selectable(current, x)).Distinct()],
-            ActiveTaskId = (selection.ActiveTaskId is { } active) && (layout.IndexOf(active) < 0) ? null : selection.ActiveTaskId
+            ActiveTaskId = (selection.ActiveTaskId is { } active) && !layout.IsVisible(active) ? null : selection.ActiveTaskId
         };
     }
 
     private bool Selectable(GanttSnapshot current, GanttDependencyKey key) =>
-        (current.FindDependency(key.PredecessorId, key.SuccessorId) is not null) && !layout.IsFiltered(key.PredecessorId) && !layout.IsFiltered(key.SuccessorId);
+        !ByResource && (current.FindDependency(key.PredecessorId, key.SuccessorId) is not null) && !layout.IsFiltered(key.PredecessorId) && !layout.IsFiltered(key.SuccessorId);
 
     private async Task SetSelectionAsync(GanttSelection selection)
     {

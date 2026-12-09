@@ -12,9 +12,9 @@ public sealed class CriticalPathTests
         Assert.Equal(["a", "b", "c"], Ids(path.Tasks));
         Assert.Equal(["a>b", "b>c"], Keys(path.Dependencies));
         Assert.Equal([0, 0, 0, 3, 4], Slack(path, "a", "b", "c", "d", "e"));
-        Assert.Equal(Nov(6), path.GetLateFinish("d"));
-        Assert.Equal(Nov(11), path.GetLateFinish("e"));
-        Assert.Equal(Nov(11), path.GetLateFinish("c"));
+        Assert.Equal(F(Nov(6)), path.GetLateFinish("d"));
+        Assert.Equal(F(Nov(11)), path.GetLateFinish("e"));
+        Assert.Equal(F(Nov(11)), path.GetLateFinish("c"));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class CriticalPathTests
         Assert.Equal(["other", "g", "build", "test", "launch"], Ids(path.Tasks));
         Assert.Equal(["other>g", "build>test", "test>launch"], Keys(path.Dependencies));
         Assert.Equal(2, path.GetSlack("needs"));
-        Assert.Equal(Nov(6), path.GetLateFinish("needs"));
+        Assert.Equal(F(Nov(6)), path.GetLateFinish("needs"));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class CriticalPathTests
         var path = gantt.Snapshot.GetCriticalPath(0, false);
 
         Assert.Equal(-2, path.GetSlack("a"));
-        Assert.Equal(Nov(4), path.GetLateFinish("a"));
+        Assert.Equal(F(Nov(4)), path.GetLateFinish("a"));
         Assert.Equal(1, path.GetSlack("b"));
         Assert.Equal(["a"], Ids(path.Tasks));
         Assert.Empty(path.Dependencies);
@@ -138,13 +138,13 @@ public sealed class CriticalPathTests
     public void DeadlinesLimitTheLateFinishWithoutMovingTasks()
     {
         var gantt = Chain();
-        gantt.Replace(gantt.Find("b")! with { Deadline = Nov(6) });
-        gantt.Replace(gantt.Find("e")! with { Deadline = Nov(4) });
+        gantt.Replace(gantt.Find("b")! with { Deadline = F(Nov(6)) });
+        gantt.Replace(gantt.Find("e")! with { Deadline = F(Nov(4)) });
 
         var path = gantt.Snapshot.GetCriticalPath(0, false);
 
         Assert.Equal([0, 0, 0, 3, -1], Slack(path, "a", "b", "c", "d", "e"));
-        Assert.Equal(Nov(4), path.GetLateFinish("e"));
+        Assert.Equal(F(Nov(4)), path.GetLateFinish("e"));
         Assert.Equal((Nov(4), Nov(5)), DatesOf(gantt, "e"));
         Assert.Equal(["a", "b", "c", "e"], Ids(path.Tasks));
     }
@@ -153,7 +153,7 @@ public sealed class CriticalPathTests
     public void DeadlinesOfGroupsLimitEveryDescendant()
     {
         var gantt = Create(
-            Task("g", Nov(2), Nov(2)) with { Deadline = Nov(9) },
+            Task("g", Nov(2), Nov(2)) with { Deadline = F(Nov(9)) },
             Task("a", Nov(2), Nov(3), "g"),
             Task("b", Nov(4), Nov(5), "g"),
             Task("z", Nov(2), Nov(13)));
@@ -162,8 +162,8 @@ public sealed class CriticalPathTests
         var path = gantt.Snapshot.GetCriticalPath(0, false);
 
         Assert.Equal([2, 2, 2], Slack(path, "a", "b", "g"));
-        Assert.Equal(Nov(9), path.GetLateFinish("b"));
-        Assert.Equal(Nov(5), path.GetLateFinish("a"));
+        Assert.Equal(F(Nov(9)), path.GetLateFinish("b"));
+        Assert.Equal(F(Nov(5)), path.GetLateFinish("a"));
     }
 
     [Theory]
@@ -177,7 +177,7 @@ public sealed class CriticalPathTests
     {
         var gantt = Create(
             Task("a", Nov(2), Nov(3)),
-            Task("b", Nov(4), Nov(5)) with { Constraint = new GanttConstraint(type, Nov(day)) },
+            Task("b", Nov(4), Nov(5)) with { Constraint = new GanttConstraint(type, On(type, Nov(day))) },
             Task("z", Nov(2), Nov(13)));
         gantt.Connect(Link("a", "b"));
 
@@ -191,20 +191,20 @@ public sealed class CriticalPathTests
     [Fact]
     public void DeadlinesOnDaysOffCountUpToTheWorkingDayBefore()
     {
-        var gantt = Create(Task("a", Nov(2), Nov(5)) with { Deadline = Nov(7) }, Task("z", Nov(2), Nov(13)));
+        var gantt = Create(Task("a", Nov(2), Nov(5)) with { Deadline = F(Nov(7)) }, Task("z", Nov(2), Nov(13)));
 
         var path = gantt.Snapshot.GetCriticalPath(0, false);
 
         Assert.Equal(1, path.GetSlack("a"));
-        Assert.Equal(Nov(6), path.GetLateFinish("a"));
+        Assert.Equal(F(Nov(6)), path.GetLateFinish("a"));
     }
 
     [Fact]
     public void MultipleCriticalPathsOnlyTakeEarlierDeadlines()
     {
         var gantt = Create(
-            Task("a", Nov(2), Nov(3)) with { Deadline = Nov(9) },
-            Task("b", Nov(2), Nov(5)) with { Deadline = Nov(4) },
+            Task("a", Nov(2), Nov(3)) with { Deadline = F(Nov(9)) },
+            Task("b", Nov(2), Nov(5)) with { Deadline = F(Nov(4)) },
             Task("z", Nov(2), Nov(13)));
 
         var path = gantt.Snapshot.GetCriticalPath(0, true);
@@ -227,7 +227,7 @@ public sealed class CriticalPathTests
         return gantt;
     }
 
-    private static int?[] Slack(GanttCriticalPath path, params string[] ids) => [.. ids.Select(path.GetSlack)];
+    private static double?[] Slack(GanttCriticalPath path, params string[] ids) => [.. ids.Select(path.GetSlack)];
 
     private static string[] Ids(IEnumerable<GanttTask> tasks) => [.. tasks.Select(static x => x.Id)];
 

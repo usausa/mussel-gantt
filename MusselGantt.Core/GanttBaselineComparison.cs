@@ -21,12 +21,12 @@ public sealed class GanttBaselineComparison
             return null;
         }
 
-        var work = Current.Work;
+        var work = Current.WorkOf(task);
         return new GanttVariance(
-            work.Between(baseline.Start, task.Start),
-            work.Between(baseline.Finish, task.Finish),
+            work.Days(baseline.Start, task.Start),
+            work.Days(baseline.Finish, task.Finish),
             Current.GetDuration(taskId) - Baseline.GetDuration(taskId));
     }
 }
 
-public readonly record struct GanttVariance(int Start, int Finish, int Duration);
+public readonly record struct GanttVariance(double Start, double Finish, double Duration);

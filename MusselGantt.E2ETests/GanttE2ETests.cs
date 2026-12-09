@@ -266,6 +266,55 @@ public sealed class GanttE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Row("plan")).ToHaveAttributeAsync("aria-expanded", "true");
     }
 
+    [Fact]
+    public async Task OnANarrowScreenThePageButtonsTakeTheSecondRowOfTheTopBar()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var page = sample.Page;
+        var bar = page.Locator(".layout-bar");
+        var title = page.Locator(".layout-title");
+        var pages = page.Locator(".page-switch");
+        var mode = page.Locator(".mode-switch");
+
+        await page.SetViewportSizeAsync(721, 860);
+        var wideTitle = await title.BoundingBoxAsync() ?? throw new InvalidOperationException("The title is not shown.");
+        var widePages = await pages.BoundingBoxAsync() ?? throw new InvalidOperationException("The pages are not shown.");
+        Assert.True(widePages.Y < wideTitle.Y + wideTitle.Height);
+
+        foreach (var width in new[] { 720, 412, 360 })
+        {
+            await page.SetViewportSizeAsync(width, 860);
+            Assert.True(await bar.EvaluateAsync<bool>("(element) => element.scrollWidth <= element.clientWidth"));
+            var heights = await page.Locator(".layout-bar .page, .layout-bar .mode").EvaluateAllAsync<double[]>("(elements) => elements.map((element) => Math.round(element.getBoundingClientRect().height))");
+            Assert.Single(heights.Distinct());
+            var narrowTitle = await title.BoundingBoxAsync() ?? throw new InvalidOperationException("The title is not shown.");
+            var narrowPages = await pages.BoundingBoxAsync() ?? throw new InvalidOperationException("The pages are not shown.");
+            var narrowMode = await mode.BoundingBoxAsync() ?? throw new InvalidOperationException("The switch is not shown.");
+            var box = await bar.BoundingBoxAsync() ?? throw new InvalidOperationException("The bar is not shown.");
+            Assert.True(narrowMode.Y < narrowTitle.Y + narrowTitle.Height);
+            Assert.InRange(narrowMode.X + narrowMode.Width, box.X + box.Width - 17, box.X + box.Width - 15);
+            Assert.InRange(narrowPages.Y - (narrowMode.Y + narrowMode.Height), 7, 9);
+        }
+    }
+
+    [Fact]
+    public async Task WhenTheFirstRowOfTheTopBarIsFullTheModeSwitchTakesTheRightOfTheSecondRow()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var page = sample.Page;
+        var bar = page.Locator(".layout-bar");
+
+        await page.SetViewportSizeAsync(320, 860);
+        Assert.True(await bar.EvaluateAsync<bool>("(element) => element.scrollWidth <= element.clientWidth"));
+        var title = await page.Locator(".layout-title").BoundingBoxAsync() ?? throw new InvalidOperationException("The title is not shown.");
+        var pages = await page.Locator(".page-switch").BoundingBoxAsync() ?? throw new InvalidOperationException("The pages are not shown.");
+        var mode = await page.Locator(".mode-switch").BoundingBoxAsync() ?? throw new InvalidOperationException("The switch is not shown.");
+        var box = await bar.BoundingBoxAsync() ?? throw new InvalidOperationException("The bar is not shown.");
+        Assert.True(mode.Y >= title.Y + title.Height);
+        Assert.InRange(mode.X + mode.Width, box.X + box.Width - 17, box.X + box.Width - 15);
+        Assert.InRange(pages.Y - (mode.Y + mode.Height), 7, 9);
+    }
+
     private static async Task DragAsync(SamplePage sample, double x, double y, double dx)
     {
         await sample.Mouse.MoveAsync((float)x, (float)y).ConfigureAwait(true);

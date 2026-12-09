@@ -95,9 +95,9 @@ public sealed partial class MusselGanttView
         await MenuItemClicked.InvokeAsync(new GanttMenuItemClickedEventArgs(name, Selection)).ConfigureAwait(true);
     }
 
-    internal Task OnElementPointerAsync(bool doubleClick, GanttElementKind kind, string? taskId, GanttDependencyKey? dependency, int? day, bool shift, bool ctrl, bool alt, bool meta)
+    internal Task OnElementPointerAsync(bool doubleClick, GanttElementKind kind, string? taskId, GanttDependencyKey? dependency, long? day, bool shift, bool ctrl, bool alt, bool meta)
     {
-        var date = day is { } value ? DateOnly.FromDayNumber(Math.Clamp(value, 0, DateOnly.MaxValue.DayNumber)) : (DateOnly?)null;
+        var date = day is { } value ? TimeAt(value) : (DateTime?)null;
         var args = new GanttElementPointerEventArgs(kind, taskId, dependency, date, shift, ctrl, alt, meta);
         return (doubleClick ? ElementDoubleClicked : ElementClicked).InvokeAsync(args);
     }

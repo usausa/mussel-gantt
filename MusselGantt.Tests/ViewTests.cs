@@ -138,7 +138,7 @@ public sealed class ViewTests : BunitContext
     [InlineData(1, "2026", "Q4")]
     public void HeaderUnitsFollowTheDayWidth(double width, string upper, string lower)
     {
-        var view = RenderView(Sample(), parameters => parameters.Add(static p => p.DayWidth, width).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+        var view = RenderView(Sample(), parameters => parameters.Add(static p => p.DayWidth, width).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
 
         Assert.Contains(upper, view.FindAll(".mussel-gantt-upper text").Select(static x => x.TextContent));
         Assert.Contains(lower, view.FindAll(".mussel-gantt-lower text").Select(static x => x.QuerySelector("tspan")?.TextContent ?? x.TextContent));
@@ -147,7 +147,7 @@ public sealed class ViewTests : BunitContext
     [Fact]
     public void NarrowWeeksShowOnlyTheirFirstDay()
     {
-        var view = RenderView(Sample(), parameters => parameters.Add(static p => p.DayWidth, 6).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+        var view = RenderView(Sample(), parameters => parameters.Add(static p => p.DayWidth, 6).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
 
         Assert.Contains("11/2", view.FindAll(".mussel-gantt-lower text").Select(static x => x.TextContent));
     }
@@ -160,11 +160,11 @@ public sealed class ViewTests : BunitContext
                 Task("g", Nov(2), Nov(2)),
                 Task("a", Nov(2), Nov(6), "g"),
                 Task("one", Nov(9), Nov(9), "g"),
-                new GanttTask { Id = "m", Name = "m", Kind = GanttTaskKind.Milestone, Start = Nov(10), Finish = Nov(10), ParentId = "g", Progress = 100 },
+                new GanttTask { Id = "m", Name = "m", Kind = GanttTaskKind.Milestone, Start = F(Nov(10)), Finish = F(Nov(10)), ParentId = "g", Progress = 100 },
                 Task("hand", Nov(2), Nov(3)) with { Mode = GanttTaskMode.Manual }
             ],
             [Link("a", "hand")]);
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
 
         Assert.Equal("120", view.Find(".mussel-gantt-task[data-id='a'] rect.mussel-gantt-rest").GetAttribute("width"));
         Assert.NotNull(view.Find(".mussel-gantt-task[data-id='one'] circle.mussel-gantt-rest"));
@@ -176,7 +176,7 @@ public sealed class ViewTests : BunitContext
         Assert.Contains("mussel-gantt-bad", hand.ClassName, StringComparison.Ordinal);
         Assert.Contains("mussel-gantt-issue", view.Find(".mussel-gantt-row[data-id='hand'] .mussel-gantt-cell[data-col='Start']").ClassName, StringComparison.Ordinal);
 
-        var bars = RenderView(gantt, parameters => parameters.Add(static p => p.SingleDayBars, true).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+        var bars = RenderView(gantt, parameters => parameters.Add(static p => p.SingleDayBars, true).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
         Assert.Equal("24", bars.Find(".mussel-gantt-task[data-id='one'] rect.mussel-gantt-rest").GetAttribute("width"));
     }
 
@@ -185,8 +185,8 @@ public sealed class ViewTests : BunitContext
     {
         var gantt = Sample();
         gantt.Add(new GanttResource { Id = "r", Name = "Aoki" });
-        gantt.Replace(gantt.Find("a")! with { ResourceIds = ["r"] });
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+        gantt.Replace(gantt.Find("a")! with { Assignments = [new("r")] });
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
 
         var bar = view.Find(".mussel-gantt-task[data-id='a']");
         Assert.Equal("40% Aoki", bar.QuerySelector(".mussel-gantt-label")!.TextContent);
@@ -195,7 +195,7 @@ public sealed class ViewTests : BunitContext
         var custom = RenderView(gantt, parameters => parameters
             .Add(static p => p.TooltipText, static task => $"<{task.Name}>")
             .Add(static p => p.BarLabels, GanttBarLabels.Name)
-            .Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+            .Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
         Assert.Equal("<a>", custom.Find(".mussel-gantt-task[data-id='a'] title").TextContent);
         Assert.Equal("a", custom.Find(".mussel-gantt-task[data-id='a'] .mussel-gantt-label").TextContent);
     }
@@ -206,7 +206,7 @@ public sealed class ViewTests : BunitContext
         var gantt = Create(
             [Task("a", Nov(2), Nov(3)), Task("b", Nov(5), Nov(6)), Task("c", Nov(2), Nov(2)) with { Mode = GanttTaskMode.Manual }],
             [Link("a", "b"), Link("b", "c")]);
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
         var origin = view.Instance.Axis.Origin;
         var x = new TimeAxis(origin, 1000, 24);
 
@@ -223,7 +223,7 @@ public sealed class ViewTests : BunitContext
     {
         var view = RenderView(Sample(), parameters => parameters
             .Add(static p => p.CollapsedIds, ["g"])
-            .Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+            .Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
 
         Assert.Empty(view.FindAll("path.mussel-gantt-link"));
 
@@ -231,7 +231,7 @@ public sealed class ViewTests : BunitContext
         gantt.Connect(Link("m", "c"));
         var moved = RenderView(gantt, parameters => parameters
             .Add(static p => p.CollapsedIds, ["g"])
-            .Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+            .Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
         var path = moved.Find("path.mussel-gantt-link[data-from='m']").GetAttribute("d");
         Assert.Contains(" 14H", path, StringComparison.Ordinal);
         Assert.EndsWith("V42H" + Svg.Number(moved.Instance.Axis.X(Nov(11))), path, StringComparison.Ordinal);
@@ -260,7 +260,7 @@ public sealed class ViewTests : BunitContext
         Assert.Equal(300, columns!.Single(static x => x.Kind == GanttColumnKind.Name).Width);
         Assert.Equal([64d], days);
         Assert.Equal(64, applied);
-        Assert.Equal(new GanttScrollPosition(DateOnly.FromDayNumber(origin + 5), 56), position);
+        Assert.Equal(new GanttScrollPosition(DateOnly.FromDayNumber(origin + 5).ToDateTime(TimeOnly.MinValue), 56), position);
         Assert.Contains("--mussel-gantt-table-width:400px", view.Find(".mussel-gantt").GetAttribute("style"), StringComparison.Ordinal);
         Assert.Equal("64", view.Find(".mussel-gantt").GetAttribute("data-day-width"));
     }
@@ -290,6 +290,22 @@ public sealed class ViewTests : BunitContext
         var options = (JsonElement)module.Invocations["attach"][0].Arguments[2]!;
         Assert.Equal(view.Instance.Axis.X(Nov(2).AddDays(-2)), options.GetProperty("scrollX").GetDouble());
         Assert.Equal([20d, 6d, 1.5d], options.GetProperty("bandLimits").EnumerateArray().Select(static x => x.GetDouble()));
+    }
+
+    [Fact]
+    public void TheScriptStartsWithTheStateTheTextsAndTheCommandsAndTheyAreNotSentAgain()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        RenderView(Sample());
+
+        var initial = (JsonElement)module.Invocations["attach"][0].Arguments[3]!;
+        Assert.False(initial.GetProperty("state").GetProperty("readOnly").GetBoolean());
+        Assert.Equal("Cell input", initial.GetProperty("texts").GetProperty("cellInputLabel").GetString());
+        Assert.Contains(initial.GetProperty("commands").EnumerateArray(), static x => x.GetProperty("name").GetString() == GanttCommands.Undo);
+        Assert.Equal(JsonValueKind.Object, initial.GetProperty("calendar").ValueKind);
+        Assert.Equal(JsonValueKind.Array, initial.GetProperty("resources").ValueKind);
+        Assert.Equal(JsonValueKind.Array, initial.GetProperty("calendarNames").ValueKind);
+        Assert.All(["setState", "setCalendar", "setResources", "setCalendarNames", "setTexts", "setCommands"], x => Assert.Empty(controller.Invocations[x]));
     }
 
     [Fact]

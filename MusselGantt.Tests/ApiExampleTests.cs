@@ -11,10 +11,9 @@ public sealed class ApiExampleTests : BunitContext
     [Fact]
     public async Task QuickStartWorks()
     {
-        var start = new DateOnly(2026, 11, 2);
         var gantt = new Gantt();
-        gantt.Add(new GanttTask { Id = "design", Name = "Design", Start = start, Finish = start.AddDays(4) });
-        gantt.Add(new GanttTask { Id = "build", Name = "Build", Start = start, Finish = start.AddDays(2) });
+        gantt.Add(new GanttTask { Id = "design", Name = "Design", Start = new DateTime(2026, 11, 2, 8, 0, 0), Finish = new DateTime(2026, 11, 6, 17, 0, 0) });
+        gantt.Add(new GanttTask { Id = "build", Name = "Build", Start = new DateTime(2026, 11, 2, 8, 0, 0), Finish = new DateTime(2026, 11, 4, 17, 0, 0) });
         gantt.Connect(new GanttDependency { PredecessorId = "design", SuccessorId = "build" });
         gantt.ClearHistory();
         var changed = new List<string>();
@@ -26,8 +25,8 @@ public sealed class ApiExampleTests : BunitContext
         var result = await view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Finish, "design", new DateOnly(2026, 11, 9).DayNumber, false, gantt.Snapshot.Version, 0, null));
 
         Assert.True(result.Accepted);
-        Assert.Equal((new DateOnly(2026, 11, 9), new DateOnly(2026, 11, 11)), pushed);
-        Assert.Equal((new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 12)), (gantt.Find("build")!.Start, gantt.Find("build")!.Finish));
+        Assert.Equal((new DateTime(2026, 11, 9, 8, 0, 0), new DateTime(2026, 11, 11, 17, 0, 0)), pushed);
+        Assert.Equal((new DateTime(2026, 11, 10, 8, 0, 0), new DateTime(2026, 11, 12, 17, 0, 0)), (gantt.Find("build")!.Start, gantt.Find("build")!.Finish));
         Assert.Equal(["design"], changed);
         Assert.Empty(gantt.Snapshot.Violations);
         var copy = new Gantt();

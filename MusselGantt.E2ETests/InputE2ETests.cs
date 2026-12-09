@@ -258,6 +258,51 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         Assert.Equal("田中\r\n", await sample.CopyAsync());
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task KeysTypedAsSoonAsTheViewIsAttachedEditTheCell(string mode)
+    {
+        var sample = opened = await app.OpenBlankAsync();
+        await sample.Page.AddInitScriptAsync(
+            """
+            new MutationObserver((records, observer) => {
+                const root = document.querySelector('.mussel-gantt[data-attached]');
+                if (!root) {
+                    return;
+                }
+
+                observer.disconnect();
+                const cell = root.querySelector('.mussel-gantt-row[data-id="api"] .mussel-gantt-cell[data-col="Name"]');
+                cell.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse' }));
+                document.execCommand('insertText', false, 'API の実装');
+            }).observe(document, { subtree: true, attributeFilter: ['data-attached'] });
+            """);
+        await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{ForcedMode ?? mode}?redirect=%2F");
+        await sample.WaitForGanttAsync();
+
+        await Expect(sample.Sink).ToHaveValueAsync("API の実装");
+        await sample.Keyboard.PressAsync("Enter");
+
+        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API の実装");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheCellChosenWhileTheViewIsReadOnlyTakesTheKeysOnceTheViewIsEditable(string mode)
+    {
+        var sample = await OpenAsync("?readonly=true", mode);
+        await sample.Cell("api", "Name").ClickAsync();
+        await sample.Root.EvaluateAsync("root => { root.kept = true; }");
+
+        await sample.Page.EvaluateAsync("() => Blazor.navigateTo('/?readonly=false')");
+        await Expect(sample.Sink).ToHaveJSPropertyAsync("readOnly", false);
+        Assert.True(await sample.Root.EvaluateAsync<bool>("root => root.kept === true"));
+        await sample.Keyboard.InsertTextAsync("API の実装");
+        await sample.Keyboard.PressAsync("Enter");
+
+        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API の実装");
+    }
+
     private async Task<SamplePage> OpenAsync(string path, string mode) =>
         opened = await app.OpenAsync(path, ForcedMode ?? mode).ConfigureAwait(true);
 }

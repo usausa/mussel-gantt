@@ -4,6 +4,8 @@ using System.Globalization;
 
 internal enum TimeUnit
 {
+    QuarterHour,
+    Hour,
     Day,
     Week,
     Month,
@@ -16,9 +18,31 @@ internal static class TimeScale
 {
     public const double BaseTextSize = 12;
 
+    public const double HourMaxDayWidth = 3456;
+
     public static IReadOnlyList<double> BandLimits { get; } = [20, 6, 1.5];
 
-    public static int Band(double dayWidth, double textSize) => Band(dayWidth * BaseTextSize / textSize);
+    public static IReadOnlyList<double> HourBandLimits { get; } = [2304, 576, 20, 6, 1.5];
+
+    public static int Band(double dayWidth, double textSize, bool hourly) => Band(dayWidth * BaseTextSize / textSize, hourly);
+
+    public static int Band(double dayWidth, bool hourly)
+    {
+        if (hourly)
+        {
+            if (dayWidth >= HourBandLimits[0])
+            {
+                return -2;
+            }
+
+            if (dayWidth >= HourBandLimits[1])
+            {
+                return -1;
+            }
+        }
+
+        return Band(dayWidth);
+    }
 
     public static int Band(double dayWidth)
     {
@@ -33,10 +57,18 @@ internal static class TimeScale
         return BandLimits.Count;
     }
 
-    public static TimeUnit Upper(int band) => band <= 1 ? TimeUnit.YearMonth : TimeUnit.Year;
+    public static TimeUnit Upper(int band) => band switch
+    {
+        <= -2 => TimeUnit.Hour,
+        -1 => TimeUnit.Day,
+        <= 1 => TimeUnit.YearMonth,
+        _ => TimeUnit.Year
+    };
 
     public static TimeUnit Lower(int band) => band switch
     {
+        <= -2 => TimeUnit.QuarterHour,
+        -1 => TimeUnit.Hour,
         0 => TimeUnit.Day,
         1 => TimeUnit.Week,
         2 => TimeUnit.Month,
@@ -45,7 +77,7 @@ internal static class TimeScale
 
     public static DateOnly StartOf(TimeUnit unit, DateOnly date, DayOfWeek weekStart) => unit switch
     {
-        TimeUnit.Day => date,
+        TimeUnit.QuarterHour or TimeUnit.Hour or TimeUnit.Day => date,
         TimeUnit.Week => date.DayNumber < 7 ? DateOnly.MinValue : date.AddDays(-((7 + (int)date.DayOfWeek - (int)weekStart) % 7)),
         TimeUnit.Month or TimeUnit.YearMonth => new DateOnly(date.Year, date.Month, 1),
         TimeUnit.Quarter => new DateOnly(date.Year, (((date.Month - 1) / 3) * 3) + 1, 1),
@@ -56,7 +88,7 @@ internal static class TimeScale
     {
         var days = unit switch
         {
-            TimeUnit.Day => 1,
+            TimeUnit.QuarterHour or TimeUnit.Hour or TimeUnit.Day => 1,
             TimeUnit.Week => 7,
             _ => 0
         };
@@ -84,6 +116,40 @@ internal static class TimeScale
             start = next;
         }
     }
+
+    public static IEnumerable<(DateTime Start, DateTime? End)> TimeCells(TimeUnit unit, DateOnly first, DateOnly last, DayOfWeek weekStart)
+    {
+        if (unit is not (TimeUnit.Hour or TimeUnit.QuarterHour))
+        {
+            foreach (var (start, next) in Cells(unit, first, last, weekStart))
+            {
+                yield return (start.ToDateTime(TimeOnly.MinValue), next?.ToDateTime(TimeOnly.MinValue));
+            }
+
+            yield break;
+        }
+
+        var step = unit == TimeUnit.Hour ? TimeSpan.TicksPerHour : TimeSpan.TicksPerMinute * 15;
+        var ticks = first.ToDateTime(TimeOnly.MinValue).Ticks;
+        var end = last.DayNumber < DateOnly.MaxValue.DayNumber ? last.AddDays(1).ToDateTime(TimeOnly.MinValue).Ticks : DateTime.MaxValue.Ticks;
+        for (; ticks < end; ticks += step)
+        {
+            yield return (new DateTime(ticks), ticks + step <= DateTime.MaxValue.Ticks ? new DateTime(ticks + step) : null);
+        }
+    }
+
+    public static string TimeLabel(TimeUnit unit, DateTime start, GanttLanguage language) => unit switch
+    {
+        TimeUnit.QuarterHour => TextFormats.Fill(language.MinuteFormat, start.Minute, start.Minute.ToString("00", CultureInfo.InvariantCulture)),
+        TimeUnit.Hour => TextFormats.Fill(language.HourFormat, start.Hour, start.Hour.ToString("00", CultureInfo.InvariantCulture)),
+        _ => string.Empty
+    };
+
+    public static string DayLabel(DateOnly date, GanttLanguage language) =>
+        TextFormats.Fill(language.DateWithDayFormat, date.ToString(language.MonthDayPattern, language.Culture), language.Culture.DateTimeFormat.GetAbbreviatedDayName(date.DayOfWeek));
+
+    public static string HourHeading(DateTime start, GanttLanguage language) =>
+        TextFormats.Fill(language.DateTimeFormat, DayLabel(Dates.Day(start), language), start.ToString("H:mm", CultureInfo.InvariantCulture));
 
     public static int WeekNumber(DateOnly start, DayOfWeek weekStart)
     {

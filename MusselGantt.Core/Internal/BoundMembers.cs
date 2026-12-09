@@ -86,17 +86,33 @@ internal sealed class BoundSlot<TItem, TModel>
     }
 }
 
+[Flags]
+internal enum BoundDateParts
+{
+    None = 0,
+    Start = 1,
+    Finish = 2,
+    Deadline = 4,
+    Constraint = 8
+}
+
 internal static class BoundDates
 {
-    public static DateOnly ToDate(DateTime value) => DateOnly.FromDateTime(value);
+    public static DateTime ToDateTime(DateOnly date) => date.ToDateTime(TimeOnly.MinValue);
 
-    public static DateTime ToDateTime(DateOnly date, DateTime current) =>
-        DateOnly.FromDateTime(current) == date ? current : date.ToDateTime(TimeOnly.FromDateTime(current), current.Kind);
+    public static DateTime? ToDateTime(DateOnly? date) => date?.ToDateTime(TimeOnly.MinValue);
+
+    public static DateOnly ToDate(DateTime value) => DateOnly.FromDateTime(value);
 
     public static DateOnly? ToDate(DateTime? value) => value is { } time ? DateOnly.FromDateTime(time) : null;
 
-    public static DateTime? ToDateTime(DateOnly? date, DateTime? current) =>
-        date is not { } day ? null : current is { } time ? ToDateTime(day, time) : day.ToDateTime(TimeOnly.MinValue);
+    public static DateTime Resolve(WorkCalendar work, DateTime value, bool dated, bool finish) =>
+        dated ? work.Place(DateOnly.FromDateTime(value), finish) : value;
+
+    public static DateTime? Resolve(WorkCalendar work, DateTime? value, bool dated, bool finish) => value is { } time ? Resolve(work, time, dated, finish) : null;
+
+    public static DateTime DateOf(DateTime value, DateTime? from) =>
+        (from is { } start ? Dates.FinishDay(start, value) : DateOnly.FromDateTime(value)).ToDateTime(TimeOnly.MinValue);
 }
 
 internal sealed class BoundId<TItem>

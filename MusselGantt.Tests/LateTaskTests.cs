@@ -160,12 +160,12 @@ public sealed class LateTaskTests : BunitContext
                 Task("g", Nov(2), Nov(2)),
                 Task("a", Nov(2), Nov(6), "g") with { Progress = 20 },
                 Task("b", Nov(9), Nov(13), "g"),
-                new GanttTask { Id = "m", Name = "m", Kind = GanttTaskKind.Milestone, Start = Nov(3), Finish = Nov(3), ParentId = "g" },
+                new GanttTask { Id = "m", Name = "m", Kind = GanttTaskKind.Milestone, Start = F(Nov(3)), Finish = F(Nov(3)), ParentId = "g" },
                 Task("one", Nov(4), Nov(4)) with { Progress = 50 },
                 Task("done", Nov(2), Nov(3)) with { Progress = 100 },
                 Task("early", Nov(9), Nov(13)) with { Progress = 40 }
             ]);
-        gantt.SetStatusDate(Nov(4));
+        gantt.SetStatusDate(F(Nov(4)));
         gantt.ClearHistory();
         return gantt;
     }
@@ -178,7 +178,7 @@ public sealed class LateTaskTests : BunitContext
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {
-            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ShowTotalRow, true).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0));
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ShowTotalRow, true).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0));
             configure?.Invoke(parameters);
         });
 

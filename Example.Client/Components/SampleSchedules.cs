@@ -9,6 +9,10 @@ public static class SampleSchedules
 
     private const int LeavesPerGroup = 19;
 
+    private static readonly TimeOnly DayStart = new(8, 0);
+
+    private static readonly TimeOnly DayEnd = new(17, 0);
+
     private static readonly (int Month, int Day)[] Holidays = [(1, 1), (1, 2), (1, 3), (2, 11), (4, 29), (5, 3), (5, 4), (5, 5), (8, 11), (9, 23), (11, 3), (11, 23), (12, 29), (12, 30), (12, 31)];
 
     public static Gantt Basic(DateOnly today) => Basic(today, 10);
@@ -34,7 +38,7 @@ public static class SampleSchedules
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
         return
         [
-            new GanttMarker { Start = monday.AddDays(-14), Finish = monday.AddDays(-3), Text = "スプリント 2" },
+            new GanttMarker { Start = monday.AddDays(-14).ToDateTime(DayStart), Finish = monday.AddDays(-3).ToDateTime(DayEnd), Text = "スプリント 2" },
             new GanttMarker { Start = gantt.Find("test")!.Finish, Text = "リリース判定" }
         ];
     }
@@ -47,6 +51,100 @@ public static class SampleSchedules
             gantt.Replace(gantt.Find("test")! with { Color = "#8250df" });
             gantt.Replace(gantt.Find("accept")! with { Color = "#cf222e" });
             gantt.Replace(gantt.Snapshot.Resources.First(static x => x.Id == "tanaka") with { Color = "#bf8700" });
+        }
+
+        gantt.ClearHistory();
+        gantt.MarkSaved();
+        return gantt;
+    }
+
+    public static Gantt Staffed(DateOnly today)
+    {
+        var start = today.AddDays(-7 - (((int)today.DayOfWeek + 6) % 7));
+        var gantt = new Gantt();
+        using (gantt.BeginUpdate())
+        {
+            DateOnly Day(int days) => gantt.Snapshot.AddWorkingDays(start, days);
+            gantt.SetCalendars(
+            [
+                new GanttCalendar { Name = "標準" },
+                new GanttCalendar
+                {
+                    Id = "sato",
+                    Name = "佐藤の暦",
+                    BaseCalendarId = "standard",
+                    Days = [new GanttCalendarDay { Date = Day(6), Kind = GanttDayKind.NonWorking, Name = "休暇" }, new GanttCalendarDay { Date = Day(7), Kind = GanttDayKind.NonWorking, Name = "休暇" }]
+                }
+            ], "standard");
+            gantt.Add(new GanttResource { Id = "dev", Name = "開発チーム", MaxUnits = 300 });
+            gantt.Add(new GanttResource { Id = "aoki", Name = "青木", ParentId = "dev" });
+            gantt.Add(new GanttResource { Id = "sato", Name = "佐藤", ParentId = "dev", CalendarId = "sato" });
+            gantt.Add(new GanttResource { Id = "suzuki", Name = "鈴木", ParentId = "dev" });
+            gantt.Add(new GanttResource { Id = "ui", Name = "デザインチーム", MaxUnits = 200 });
+            gantt.Add(new GanttResource { Id = "tanaka", Name = "田中", ParentId = "ui" });
+            gantt.Add(new GanttResource { Id = "ito", Name = "伊藤", ParentId = "ui" });
+            Group(gantt, "design", "デザイン", start);
+            Staff(gantt, "wire", "ワイヤーフレーム", "design", Day(0), 4, new GanttAssignment("tanaka"));
+            Staff(gantt, "visual", "画面のデザイン", "design", Day(4), 5, new GanttAssignment("ito"));
+            Staff(gantt, "icons", "アイコンの作成", "design", Day(2), 6, new GanttAssignment("ito", 50), new GanttAssignment("suzuki", 50));
+            Group(gantt, "build", "開発", start);
+            Staff(gantt, "api", "API の作成", "build", Day(0), 8, new GanttAssignment("aoki"));
+            Staff(gantt, "batch", "バッチの作成", "build", Day(3), 4, new GanttAssignment("aoki"));
+            Staff(gantt, "pages", "画面の作成", "build", Day(4), 5, new GanttAssignment("sato"));
+            Staff(gantt, "review", "コードレビュー", "build", Day(0), 10, new GanttAssignment("suzuki", 50));
+            Group(gantt, "release", "公開", start);
+            Staff(gantt, "manual", "マニュアルの作成", "release", Day(9), 3);
+            Staff(gantt, "check", "公開前の確認", "release", Day(12), 2);
+            Milestone(gantt, "launch", "公開", "release", Day(13));
+            Link(gantt, "wire", "visual");
+            Link(gantt, "visual", "pages", GanttDependencyType.StartToStart);
+            Link(gantt, "manual", "check");
+            Link(gantt, "check", "launch");
+            gantt.SetProgress("wire", 100);
+            gantt.SetProgress("api", 40);
+            gantt.SetStatusDate(EndOf(today));
+        }
+
+        gantt.ClearHistory();
+        gantt.MarkSaved();
+        return gantt;
+    }
+
+    public static Gantt Hours(DateOnly today)
+    {
+        var day = today.DayOfWeek switch
+        {
+            DayOfWeek.Saturday => today.AddDays(2),
+            DayOfWeek.Sunday => today.AddDays(1),
+            _ => today
+        };
+        var gantt = new Gantt();
+        using (gantt.BeginUpdate())
+        {
+            gantt.SetCalendars(
+            [
+                new GanttCalendar { Name = "標準", WorkingTimes = [new(TimeSpan.FromHours(9), TimeSpan.FromHours(12)), new(TimeSpan.FromHours(13), TimeSpan.FromHours(18))] },
+                new GanttCalendar { Id = "night", Name = "夜勤", WorkingTimes = [new(TimeSpan.Zero, TimeSpan.FromHours(6)), new(TimeSpan.FromHours(22), TimeSpan.FromHours(24))], WeekDays = [] }
+            ], "standard");
+            gantt.Add(new GanttResource { Id = "aoki", Name = "青木" });
+            gantt.Add(new GanttResource { Id = "sato", Name = "佐藤" });
+            var nine = day.ToDateTime(new TimeOnly(9, 0));
+            gantt.Add(new GanttTask { Id = "switch", Name = "システムの入れ替え", Start = nine, Finish = nine });
+            Hourly(gantt, "backup", "バックアップ", nine, 2, "aoki");
+            gantt.Add(new GanttTask { Id = "stop", Name = "サービスの停止", ParentId = "switch", Kind = GanttTaskKind.Milestone, Start = nine, Finish = nine });
+            Hourly(gantt, "move", "データの移行", nine, 3, "aoki");
+            Hourly(gantt, "verify", "動作の確認", nine, 2, "sato");
+            var late = day.ToDateTime(new TimeOnly(22, 0));
+            gantt.Add(new GanttTask { Id = "night", Name = "夜間のバッチ", ParentId = "switch", Start = late, Finish = late, CalendarId = "night" });
+            gantt.SetWorkingTime("night", TimeSpan.FromHours(4));
+            Hourly(gantt, "report", "結果の報告", nine, 1, "sato");
+            Link(gantt, "backup", "stop");
+            Link(gantt, "stop", "move");
+            gantt.Connect(new GanttDependency { PredecessorId = "move", SuccessorId = "verify", Lag = new GanttLag(1, GanttLagUnit.WorkingHours) });
+            Link(gantt, "verify", "night");
+            Link(gantt, "night", "report");
+            gantt.Reschedule();
+            gantt.SetProgress("backup", 100);
         }
 
         gantt.ClearHistory();
@@ -87,7 +185,7 @@ public static class SampleSchedules
             Task(gantt, "api", "API の作成", "build", start, 8, "tanaka");
             Task(gantt, "join", "結合", "build", start, 4, "aoki");
             Group(gantt, "test", "テスト", start);
-            gantt.Add(new GanttTask { Id = "accept", Name = "受け入れテスト", ParentId = "test", Start = start.AddDays(29), Finish = start.AddDays(32), Mode = GanttTaskMode.Manual, ResourceIds = ["aoki"], Notes = "手動で日付を決めたタスク" });
+            gantt.Add(new GanttTask { Id = "accept", Name = "受け入れテスト", ParentId = "test", Start = StartOf(start.AddDays(29)), Finish = EndOf(start.AddDays(32)), Mode = GanttTaskMode.Manual, Assignments = [new("aoki")], Notes = "手動で日付を決めたタスク" });
             Task(gantt, "fix", "不具合の修正", "test", start, 3, "suzuki");
             Group(gantt, "release", "公開", start);
             Task(gantt, "prepare", "公開の準備", "release", start, 2, "tanaka");
@@ -108,9 +206,9 @@ public static class SampleSchedules
             Link(gantt, "fix", "prepare");
             Link(gantt, "prepare", "launch");
             gantt.Reschedule();
-            Constrain(gantt, "api", GanttConstraintType.StartNoEarlierThan, gantt.Snapshot.AddWorkingDays(gantt.Find("api")!.Start, 1));
+            Constrain(gantt, "api", GanttConstraintType.StartNoEarlierThan, StartOf(gantt.Snapshot.AddWorkingDays(DateOnly.FromDateTime(gantt.Find("api")!.Start), 1)));
             Constrain(gantt, "review", GanttConstraintType.MustStartOn, gantt.Find("review")!.Start);
-            Constrain(gantt, "launch", GanttConstraintType.FinishNoLaterThan, gantt.Snapshot.AddWorkingDays(gantt.Find("launch")!.Finish, 5));
+            Constrain(gantt, "launch", GanttConstraintType.FinishNoLaterThan, EndOf(gantt.Snapshot.AddWorkingDays(DateOnly.FromDateTime(gantt.Find("launch")!.Finish), 5)));
             gantt.Replace(gantt.Find("join")! with { Mode = GanttTaskMode.AsSoonAsPossible });
             gantt.SetProgress("needs", 100);
             gantt.SetProgress("survey", 100);
@@ -118,7 +216,7 @@ public static class SampleSchedules
             gantt.SetProgress("screens", 100);
             gantt.SetProgress("data", 60);
             gantt.SetProgress("pages", 10);
-            gantt.SetStatusDate(today);
+            gantt.SetStatusDate(EndOf(today));
         }
 
         gantt.ClearHistory();
@@ -129,19 +227,35 @@ public static class SampleSchedules
     private static int PhasesFor(int tasks) => Math.Max(1, (int)Math.Round((double)tasks / (1 + (GroupsPerPhase * (1 + LeavesPerGroup)))));
 
     private static void Group(Gantt gantt, string id, string name, DateOnly start) =>
-        gantt.Add(new GanttTask { Id = id, Name = name, Start = start, Finish = start });
+        gantt.Add(new GanttTask { Id = id, Name = name, Start = StartOf(start), Finish = StartOf(start) });
 
     private static void Task(Gantt gantt, string id, string name, string parent, DateOnly start, int days, params string[] resources) =>
-        gantt.Add(new GanttTask { Id = id, Name = name, ParentId = parent, Start = start, Finish = start.AddDays(days - 1), ResourceIds = [.. resources] });
+        gantt.Add(new GanttTask { Id = id, Name = name, ParentId = parent, Start = StartOf(start), Finish = EndOf(start.AddDays(days - 1)), Assignments = [.. resources.Select(static x => new GanttAssignment(x))] });
+
+    private static void Staff(Gantt gantt, string id, string name, string parent, DateOnly start, int days, params GanttAssignment[] assignments)
+    {
+        gantt.Add(new GanttTask { Id = id, Name = name, ParentId = parent, Start = StartOf(start), Finish = EndOf(start), Assignments = [.. assignments] });
+        gantt.SetDuration(id, days);
+    }
+
+    private static void Hourly(Gantt gantt, string id, string name, DateTime start, int hours, string resource)
+    {
+        gantt.Add(new GanttTask { Id = id, Name = name, ParentId = "switch", Start = start, Finish = start, Assignments = [new(resource)] });
+        gantt.SetWorkingTime(id, TimeSpan.FromHours(hours));
+    }
 
     private static void Milestone(Gantt gantt, string id, string name, string parent, DateOnly date) =>
-        gantt.Add(new GanttTask { Id = id, Name = name, ParentId = parent, Kind = GanttTaskKind.Milestone, Start = date, Finish = date });
+        gantt.Add(new GanttTask { Id = id, Name = name, ParentId = parent, Kind = GanttTaskKind.Milestone, Start = EndOf(date), Finish = EndOf(date) });
 
-    private static void Constrain(Gantt gantt, string id, GanttConstraintType type, DateOnly date) =>
+    private static void Constrain(Gantt gantt, string id, GanttConstraintType type, DateTime date) =>
         gantt.Replace(gantt.Find(id)! with { Constraint = new GanttConstraint(type, date) });
 
     private static void Link(Gantt gantt, string from, string to, GanttDependencyType type = GanttDependencyType.FinishToStart, int lag = 0) =>
         gantt.Connect(new GanttDependency { PredecessorId = from, SuccessorId = to, Type = type, Lag = new GanttLag(lag) });
+
+    private static DateTime StartOf(DateOnly date) => date.ToDateTime(DayStart);
+
+    private static DateTime EndOf(DateOnly date) => date.ToDateTime(DayEnd);
 
     private static string LargeJson(int phases, DateOnly start)
     {

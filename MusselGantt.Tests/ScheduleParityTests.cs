@@ -15,7 +15,15 @@ public sealed class ScheduleParityTests
         new(2026, 11, 2), new(2026, 1, 9), new(1999, 12, 31), new(2000, 2, 29), new(987, 6, 5), new(1, 1, 1), new(9999, 12, 31)
     ];
 
+    private static readonly string[] SideNames = ["start", "finish", "point"];
+
+    private static readonly int[] HourDays = [0, 1, 4, 5, 8, 10, 11, 12];
+
+    private static readonly int[] HourMinutes = [0, 450, 480, 720, 750, 1020, 1320];
+
     public static string FixturePath => Path.Combine(TestPaths.Root, "MusselGantt.Tests", "js", "fixtures", "schedule.json");
+
+    public static string HourFixturePath => Path.Combine(TestPaths.Root, "MusselGantt.Tests", "js", "fixtures", "hours.json");
 
     [Fact]
     public void TheScheduleFixtureMatchesTheCode()
@@ -30,6 +38,19 @@ public sealed class ScheduleParityTests
         Assert.Equal(expected, File.ReadAllText(FixturePath).Replace("\r\n", "\n", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void TheHourFixtureMatchesTheCode()
+    {
+        var expected = BuildHourFixture();
+        if (Environment.GetEnvironmentVariable("MUSSELGANTT_UPDATE_FIXTURES") == "1")
+        {
+            File.WriteAllText(HourFixturePath, expected.Replace("\n", "\r\n", StringComparison.Ordinal), new UTF8Encoding(false));
+        }
+
+        Assert.True(File.Exists(HourFixturePath), "Run the tests once with MUSSELGANTT_UPDATE_FIXTURES=1 to write the fixture.");
+        Assert.Equal(expected, File.ReadAllText(HourFixturePath).Replace("\r\n", "\n", StringComparison.Ordinal));
+    }
+
     private static IEnumerable<(string Name, GanttCalendar Calendar)> Calendars()
     {
         yield return ("weekdays", new GanttCalendar());
@@ -42,7 +63,170 @@ public sealed class ScheduleParityTests
                 new GanttCalendarDay { Date = new DateOnly(2026, 11, 23), Kind = GanttDayKind.NonWorking }
             ]
         });
-        yield return ("sixdays", new GanttCalendar { NonWorkingDays = [DayOfWeek.Sunday] });
+        yield return ("sixdays", new GanttCalendar { WeekDays = [new GanttCalendarWeekDay { Day = DayOfWeek.Sunday }] });
+    }
+
+    private static IEnumerable<(string Name, GanttCalendar Calendar)> HourCalendars()
+    {
+        yield return ("standard", new GanttCalendar());
+        yield return ("shifts", new GanttCalendar
+        {
+            WeekDays =
+            [
+                new GanttCalendarWeekDay { Day = DayOfWeek.Saturday },
+                new GanttCalendarWeekDay { Day = DayOfWeek.Sunday },
+                new GanttCalendarWeekDay { Day = DayOfWeek.Friday, WorkingTimes = [Range(8, 0, 12, 0)] }
+            ],
+            Days =
+            [
+                new GanttCalendarDay { Date = new DateOnly(2026, 11, 3), Kind = GanttDayKind.NonWorking },
+                new GanttCalendarDay { Date = new DateOnly(2026, 11, 5), Kind = GanttDayKind.Working, WorkingTimes = [Range(10, 0, 15, 30)] },
+                new GanttCalendarDay { Date = new DateOnly(2026, 11, 7), Kind = GanttDayKind.Working }
+            ]
+        });
+        yield return ("nights", new GanttCalendar { WorkingTimes = [Range(0, 0, 6, 0), Range(22, 0, 24, 0)] });
+    }
+
+    private static string BuildHourFixture()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, NewLine = "\n", Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            var first = new DateOnly(2026, 10, 26).ToDateTime(TimeOnly.MinValue);
+            var samples = HourDays.SelectMany(day => HourMinutes.Select(minute => first.AddDays(day).AddMinutes(minute))).ToList();
+            var picks = samples.Where(static (_, index) => index % 5 == 0).ToList();
+            var sides = new[] { TimeSide.Start, TimeSide.Finish, TimeSide.Point };
+            writer.WriteStartObject();
+            writer.WriteStartArray("calendars");
+            foreach (var (name, calendar) in HourCalendars())
+            {
+                var work = WorkCalendar.For(calendar);
+                writer.WriteStartObject();
+                writer.WriteString("name", name);
+                writer.WritePropertyName("calendar");
+                ScriptJson.ToElement(MusselGanttView.CalendarOf(work)).WriteTo(writer);
+                writer.WriteStartArray("times");
+                foreach (var time in samples)
+                {
+                    WriteRow(writer, Minutes(time), work.Ticks(time) / (double)TimeSpan.TicksPerMinute, Math.Round(work.Days(time), 9), Minutes(work.Snap(time, TimeSide.Start)), Minutes(work.Snap(time, TimeSide.Finish)), Minutes(work.Snap(time, TimeSide.Point)));
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("adds");
+                foreach (var time in picks)
+                {
+                    foreach (var days in new[] { -2.5, -1, 0.25, 3 })
+                    {
+                        foreach (var side in sides)
+                        {
+                            WriteRow(writer, Minutes(time), days, (int)side, Minutes(work.AddDays(time, days, side)));
+                        }
+                    }
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("works");
+                foreach (var time in picks)
+                {
+                    foreach (var minutes in new[] { -600, -60, 15, 600 })
+                    {
+                        foreach (var side in sides)
+                        {
+                            WriteRow(writer, Minutes(time), minutes, (int)side, Minutes(work.AddTime(time, minutes * TimeSpan.TicksPerMinute, side)));
+                        }
+                    }
+                }
+
+                writer.WriteEndArray();
+                var tasks = new (DateTime Start, DateTime Finish)[] { (first.AddHours(8), first.AddDays(1).AddHours(12)), (first.AddDays(1).AddHours(13), first.AddDays(3).AddHours(10)), (first.AddDays(2).AddMinutes(615), first.AddDays(2).AddMinutes(1005)), (first.AddDays(4).AddHours(9), first.AddDays(4).AddHours(9)) }
+                    .Select(x => (Start: work.Snap(x.Start, TimeSide.Start), Finish: work.Snap(x.Finish, TimeSide.Finish)))
+                    .Select(static x => x with { Finish = x.Finish < x.Start ? x.Start : x.Finish })
+                    .ToList();
+                writer.WriteStartArray("moves");
+                foreach (var (start, finish) in tasks)
+                {
+                    foreach (var target in new[] { first.AddDays(7).AddHours(10), first.AddDays(3).AddHours(16), first.AddDays(5).AddHours(9), first.AddDays(11).AddMinutes(690) })
+                    {
+                        var to = work.Snap(target, TimeSide.Start);
+                        var task = new GanttTask { Id = "t", Name = "t", Start = start, Finish = finish };
+                        WriteRow(writer, Minutes(start), Minutes(finish), Minutes(to), Minutes(ScheduleRules.MoveTo(work, task, to).Finish));
+                    }
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("done");
+                var place = new TimePlace(new TimeAxis(DateOnly.FromDateTime(first), 60, TimeSpan.MinutesPerDay), true);
+                foreach (var (start, finish) in tasks.Where(static x => x.Finish > x.Start))
+                {
+                    foreach (var progress in new[] { 0, 1, 33, 50, 67, 99, 100 })
+                    {
+                        var right = Geometry.DoneRight(work, start, progress, work.Days(start, finish), place.Start(start), place.Finish(start, finish), place);
+                        WriteRow(writer, Minutes(start), Minutes(finish), progress, Math.Round(Minutes(first) + right, 6));
+                    }
+                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteStartArray("sides");
+            foreach (var name in SideNames)
+            {
+                writer.WriteStringValue(name);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteStartArray("texts");
+            foreach (var name in Cultures)
+            {
+                var language = MusselGanttOptions.Default.LanguageFor(CultureInfo.GetCultureInfo(name));
+                var format = language.Culture.DateTimeFormat;
+                writer.WriteStartObject();
+                writer.WriteString("culture", name);
+                writer.WriteStartObject("texts");
+                writer.WriteString("datePattern", format.ShortDatePattern);
+                writer.WriteString("dateSeparator", format.DateSeparator);
+                WriteList(writer, "dayNames", format.AbbreviatedDayNames);
+                WriteList(writer, "monthNames", format.MonthNames.Take(12));
+                WriteList(writer, "abbreviatedMonthNames", format.AbbreviatedMonthNames.Take(12));
+                writer.WriteString("eraName", format.GetEraName(1));
+                writer.WriteString("dateWithDay", language.DateWithDayFormat);
+                writer.WriteString("dateTime", language.DateTimeFormat);
+                writer.WriteString("workingDayUnit", language.WorkingDayUnit);
+                writer.WriteString("workingHourUnit", language.WorkingHourUnit);
+                writer.WriteString("workingMinuteUnit", language.WorkingMinuteUnit);
+                writer.WriteEndObject();
+                writer.WriteStartArray("clocks");
+                foreach (var (time, end) in new[] { (first.AddHours(8), false), (first.AddMinutes(1025), true), (first.AddDays(1), true), (first.AddDays(1), false), (first.AddMinutes(545), false) })
+                {
+                    writer.WriteStartArray();
+                    writer.WriteNumberValue(Minutes(time));
+                    writer.WriteBooleanValue(end);
+                    writer.WriteStringValue(TextFormats.DateTimeWithDay(time, end, language));
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("durations");
+                foreach (var (value, unit) in new[] { (1.5, GanttDurationUnit.WorkingDays), (0.333333, GanttDurationUnit.WorkingDays), (2.25, GanttDurationUnit.WorkingHours), (90, GanttDurationUnit.WorkingMinutes), (0, GanttDurationUnit.WorkingHours) })
+                {
+                    writer.WriteStartArray();
+                    writer.WriteNumberValue(value);
+                    writer.WriteNumberValue((int)unit);
+                    writer.WriteStringValue(TextFormats.Duration(value, unit, language));
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
     }
 
     private static string BuildFixture()
@@ -59,9 +243,9 @@ public sealed class ScheduleParityTests
                 writer.WriteStartObject();
                 writer.WriteString("name", name);
                 writer.WriteStartArray("off");
-                foreach (var day in calendar.NonWorkingDays)
+                foreach (var day in calendar.WeekDays.Where(static x => x.WorkingTimes.IsEmpty))
                 {
-                    writer.WriteNumberValue((int)day);
+                    writer.WriteNumberValue((int)day.Day);
                 }
 
                 writer.WriteEndArray();
@@ -99,8 +283,9 @@ public sealed class ScheduleParityTests
                 {
                     foreach (var to in new[] { first + 1, first + 7, first + 8, first + 20 })
                     {
-                        var task = new GanttTask { Id = "t", Name = "t", Start = DateOnly.FromDayNumber(start), Finish = DateOnly.FromDayNumber(finish) };
-                        var (_, moved) = ScheduleRules.MoveTo(work, task, DateOnly.FromDayNumber(to));
+                        var task = new GanttTask { Id = "t", Name = "t", Start = work.DayStart(DateOnly.FromDayNumber(start)), Finish = work.DayEnd(DateOnly.FromDayNumber(finish)) };
+                        var (movedStart, movedFinish) = ScheduleRules.MoveTo(work, task, work.DayStart(DateOnly.FromDayNumber(to)));
+                        var moved = Dates.FinishDay(movedStart, movedFinish);
                         writer.WriteStartArray();
                         writer.WriteNumberValue(start);
                         writer.WriteNumberValue(finish);
@@ -119,13 +304,13 @@ public sealed class ScheduleParityTests
                     {
                         var task = snapshot.Tasks[0] with { Progress = progress };
                         var axis = new TimeAxis(DateOnly.FromDayNumber(first), 60, 1);
-                        var left = axis.X(task.Start);
-                        var right = axis.XEnd(task.Finish);
+                        var left = axis.X(Dates.StartDay(task));
+                        var right = axis.XEnd(Dates.FinishDay(task));
                         writer.WriteStartArray();
                         writer.WriteNumberValue(start);
                         writer.WriteNumberValue(finish);
                         writer.WriteNumberValue(progress);
-                        writer.WriteNumberValue(Math.Round(first + Geometry.DoneRight(snapshot, task, snapshot.GetDuration("t"), left, right, axis), 6));
+                        writer.WriteNumberValue(Math.Round(first + Geometry.DoneRight(snapshot.Work, task, snapshot.GetDuration("t"), left, right, new TimePlace(axis, false)), 6));
                         writer.WriteEndArray();
                     }
                 }
@@ -186,8 +371,25 @@ public sealed class ScheduleParityTests
     {
         var gantt = new Gantt();
         gantt.SetCalendar(calendar);
-        gantt.Add(new GanttTask { Id = "t", Name = "t", Start = DateOnly.FromDayNumber(start), Finish = DateOnly.FromDayNumber(finish), Mode = GanttTaskMode.Manual });
+        var work = WorkCalendar.For(calendar);
+        gantt.Add(new GanttTask { Id = "t", Name = "t", Start = work.DayStart(DateOnly.FromDayNumber(start)), Finish = work.DayEnd(DateOnly.FromDayNumber(finish)), Mode = GanttTaskMode.Manual });
         return gantt.Snapshot;
+    }
+
+    private static GanttWorkingTime Range(int startHour, int startMinute, int endHour, int endMinute) =>
+        new(new TimeSpan(startHour, startMinute, 0), new TimeSpan(endHour, endMinute, 0));
+
+    private static long Minutes(DateTime time) => time.Ticks / TimeSpan.TicksPerMinute;
+
+    private static void WriteRow(Utf8JsonWriter writer, params double[] values)
+    {
+        writer.WriteStartArray();
+        foreach (var value in values)
+        {
+            writer.WriteNumberValue(value);
+        }
+
+        writer.WriteEndArray();
     }
 
     private static void WriteList(Utf8JsonWriter writer, string name, IEnumerable<string> values)

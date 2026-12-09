@@ -35,11 +35,13 @@ public static class JapaneseTexts
             [GanttIssueKind.Cycle] = "「{0}」から「{1}」への依存が循環になるので、外しました",
             [GanttIssueKind.LagOutOfRange] = "「{0}」から「{1}」への依存のラグが範囲の外でした",
             [GanttIssueKind.InvalidAssignment] = "タスク「{0}」のリソース「{1}」がないか、2 回割り当てられています",
-            [GanttIssueKind.InvalidCalendar] = "暦に稼働の曜日がないか、同じ日付が 2 回ありました",
+            [GanttIssueKind.InvalidCalendar] = "暦「{0}」が無いか正しくないので、直すかプロジェクトの暦を使いました",
             [GanttIssueKind.InvalidColor] = "色「{0}」を使えないので、外しました",
             [GanttIssueKind.UnreadableData] = "タスク「{0}」のデータを、データの型として読めません",
             [GanttIssueKind.InvalidDeadline] = "タスク「{0}」の期限を読めないので、外しました",
-            [GanttIssueKind.InvalidConstraint] = "タスク「{0}」の制約を読めないので、外しました"
+            [GanttIssueKind.InvalidConstraint] = "タスク「{0}」の制約を読めないので、外しました",
+            [GanttIssueKind.InvalidResourceParent] = "リソース「{0}」の親「{1}」が無いか循環するので、外しました",
+            [GanttIssueKind.InvalidUnits] = "リソース「{0}」の率か最大の単位が 0 以上の整数ではないので、100% にしました"
         },
         Columns = new Dictionary<GanttColumnKind, string>
         {
@@ -60,7 +62,9 @@ public static class JapaneseTexts
             [GanttColumnKind.FinishVariance] = "終了のずれ",
             [GanttColumnKind.Deadline] = "期限",
             [GanttColumnKind.Constraint] = "制約タイプ",
-            [GanttColumnKind.ConstraintDate] = "制約日"
+            [GanttColumnKind.ConstraintDate] = "制約日",
+            [GanttColumnKind.Calendar] = "タスク カレンダー",
+            [GanttColumnKind.IgnoreResourceCalendars] = "リソース カレンダーを無視"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
@@ -128,7 +132,8 @@ public static class JapaneseTexts
             ["SaveBaseline"] = "ベースラインを保存",
             ["ChangePreview"] = "変更の下見",
             ["ReapplyFilter"] = "絞り込みを当て直す",
-            ["ClearFilter"] = "絞り込みを外す"
+            ["ClearFilter"] = "絞り込みを外す",
+            ["ResourceView"] = "リソース ビュー"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
@@ -171,9 +176,14 @@ public static class JapaneseTexts
         OkText = "OK",
         CancelText = "キャンセル",
         ConfirmText = "確定",
+        YesText = "はい",
+        NoText = "いいえ",
         TotalRowName = "全体",
+        UnassignedRowName = "割り当てられていないタスク",
         WorkingDayUnit = "日",
         CalendarDayUnit = "暦日",
+        WorkingHourUnit = "時間",
+        WorkingMinuteUnit = "分",
         ListSeparator = ",",
         ListSeparators = [",", "、", ";"],
         DateWithDayFormat = "{0}({1})",
@@ -182,6 +192,9 @@ public static class JapaneseTexts
         MonthFormat = "{1}月",
         QuarterFormat = "第{3}四半期",
         WeekFormat = "{4}週 {5}",
+        HourFormat = "{0}",
+        MinuteFormat = "{1}",
+        DateTimeFormat = "{0} {1}",
         DateForms =
         [
             "ggge年M月d日",

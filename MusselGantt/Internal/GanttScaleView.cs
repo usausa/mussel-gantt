@@ -10,10 +10,13 @@ internal sealed class GanttScaleView : ComponentBase
 {
     private const double FlagWidth = 160;
 
-    private (TimeAxis Axis, int First, int Last, GanttLanguage? Language, GanttCalendar? Calendar, DateOnly? Status, DayOfWeek WeekStart, int Height, double Text, bool Pin, IReadOnlyList<GanttMarker>? Markers) rendered;
+    private (TimeAxis Axis, bool Hourly, int First, int Last, GanttLanguage? Language, WorkCalendar? Work, DateTime? Status, DayOfWeek WeekStart, int Height, double Text, bool Pin, IReadOnlyList<GanttMarker>? Markers) rendered;
 
     [Parameter]
     public TimeAxis Axis { get; set; }
+
+    [Parameter]
+    public bool Hourly { get; set; }
 
     [Parameter]
     public int FirstDay { get; set; }
@@ -27,10 +30,10 @@ internal sealed class GanttScaleView : ComponentBase
 
     [Parameter]
     [EditorRequired]
-    public GanttCalendar Calendar { get; set; } = default!;
+    public WorkCalendar Work { get; set; } = default!;
 
     [Parameter]
-    public DateOnly? StatusDate { get; set; }
+    public DateTime? StatusDate { get; set; }
 
     [Parameter]
     public DayOfWeek WeekStart { get; set; }
@@ -54,8 +57,9 @@ internal sealed class GanttScaleView : ComponentBase
         rendered = Key();
         var height = RowHeight;
         var axis = Axis;
-        var work = WorkCalendar.For(Calendar);
-        var band = TimeScale.Band(axis.DayWidth, TextSize);
+        var place = new TimePlace(axis, Hourly);
+        var work = Work;
+        var band = TimeScale.Band(axis.DayWidth, TextSize, Hourly);
         var first = axis.DateAt(FirstDay);
         var last = axis.DateAt(LastDay);
         var left = axis.X(first);
@@ -75,10 +79,15 @@ internal sealed class GanttScaleView : ComponentBase
         var lines = new StringBuilder();
         builder.OpenElement(4, "g");
         builder.AddAttribute(5, "class", "mussel-gantt-upper");
-        foreach (var (start, end) in TimeScale.Cells(upper, first, last, WeekStart))
+        foreach (var (start, end) in TimeScale.TimeCells(upper, first, last, WeekStart))
         {
             var x = axis.X(start);
-            var label = TimeScale.Label(upper, start, Language, WeekStart);
+            var label = upper switch
+            {
+                TimeUnit.Hour => TimeScale.HourHeading(start, Language),
+                TimeUnit.Day => TimeScale.DayLabel(Dates.Day(start), Language),
+                _ => TimeScale.Label(upper, Dates.Day(start), Language, WeekStart)
+            };
             if (LabelLeft(x, end, left, right, label) is { } at)
             {
                 builder.OpenElement(6, "text");
@@ -97,17 +106,17 @@ internal sealed class GanttScaleView : ComponentBase
         builder.CloseElement();
         builder.OpenElement(10, "g");
         builder.AddAttribute(11, "class", "mussel-gantt-lower");
-        foreach (var (start, end) in TimeScale.Cells(lower, first, last, WeekStart))
+        foreach (var (start, end) in TimeScale.TimeCells(lower, first, last, WeekStart))
         {
             var x = axis.X(start);
             if (lower == TimeUnit.Day)
             {
-                AddDay(builder, start, x, work, initials);
+                AddDay(builder, Dates.Day(start), x, work, initials);
             }
             else
             {
-                var cell = ((end ?? DateOnly.MaxValue).DayNumber - start.DayNumber) * axis.DayWidth;
-                var label = TimeScale.Fit(lower, start, cell, TextSize, Language, WeekStart);
+                var cell = (end is { } next ? axis.X(next) : axis.Width) - x;
+                var label = lower is TimeUnit.Hour or TimeUnit.QuarterHour ? TimeScale.TimeLabel(lower, start, Language) : TimeScale.Fit(lower, Dates.Day(start), cell, TextSize, Language, WeekStart);
                 if (LabelLeft(x, end, left, right, label) is { } at)
                 {
                     builder.OpenElement(20, "text");
@@ -136,15 +145,17 @@ internal sealed class GanttScaleView : ComponentBase
             {
                 if ((marker.Text.Length > 0) && Geometry.MarkerShown(marker, first, last))
                 {
-                    AddFlag(builder, marker, left, right);
+                    AddFlag(builder, place, marker, left, right);
                 }
             }
         }
 
-        if ((StatusDate is { } status) && (status >= first) && (status <= last))
+        if ((StatusDate is { } status) && (Dates.EndDay(status) >= first) && (Dates.EndDay(status) <= last))
         {
-            var x = axis.XEnd(status);
-            var text = status.ToString(Language.MonthDayPattern, Language.Culture);
+            var x = place.End(status);
+            var text = Hourly
+                ? TextFormats.Fill(Language.DateTimeFormat, Dates.EndDay(status).ToString(Language.MonthDayPattern, Language.Culture), TextFormats.ClockText(status, true))
+                : Dates.EndDay(status).ToString(Language.MonthDayPattern, Language.Culture);
             builder.OpenElement(140, "g");
             builder.AddAttribute(141, "class", "mussel-gantt-status-flag");
             builder.OpenElement(142, "rect");
@@ -164,24 +175,24 @@ internal sealed class GanttScaleView : ComponentBase
         builder.CloseElement();
     }
 
-    private (TimeAxis Axis, int First, int Last, GanttLanguage? Language, GanttCalendar? Calendar, DateOnly? Status, DayOfWeek WeekStart, int Height, double Text, bool Pin, IReadOnlyList<GanttMarker>? Markers) Key() =>
-        (Axis, FirstDay, LastDay, Language, Calendar, StatusDate, WeekStart, RowHeight, TextSize, PinLabels, Markers);
+    private (TimeAxis Axis, bool Hourly, int First, int Last, GanttLanguage? Language, WorkCalendar? Work, DateTime? Status, DayOfWeek WeekStart, int Height, double Text, bool Pin, IReadOnlyList<GanttMarker>? Markers) Key() =>
+        (Axis, Hourly, FirstDay, LastDay, Language, Work, StatusDate, WeekStart, RowHeight, TextSize, PinLabels, Markers);
 
-    private void AddFlag(RenderTreeBuilder builder, GanttMarker marker, double left, double right)
+    private void AddFlag(RenderTreeBuilder builder, TimePlace place, GanttMarker marker, double left, double right)
     {
         var height = RowHeight;
         double x;
         double width;
         if (marker.Finish is { } finish)
         {
-            var start = Axis.X(marker.Start);
-            var end = Axis.XEnd(finish);
+            var start = place.Start(marker.Start);
+            var end = place.Finish(marker.Start, finish);
             x = PinLabels ? Math.Max(start, left) : start;
             width = (PinLabels ? Math.Min(end, right) : end) - x;
         }
         else
         {
-            x = Axis.X(marker.Start) + (Axis.DayWidth / 2);
+            x = place.Point(marker.Start);
             width = Math.Min(TimeScale.TextWidth(marker.Text, TextSize) + 8, FlagWidth * TextSize / TimeScale.BaseTextSize);
         }
 
@@ -213,7 +224,7 @@ internal sealed class GanttScaleView : ComponentBase
         builder.CloseElement();
     }
 
-    private double? LabelLeft(double x, DateOnly? end, double left, double right, string label)
+    private double? LabelLeft(double x, DateTime? end, double left, double right, string label)
     {
         if (!PinLabels || (x >= left))
         {

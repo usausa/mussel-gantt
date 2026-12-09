@@ -49,6 +49,12 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
     private BoundSlot<TItem, string?>? color;
 
+    private BoundId<TItem>? calendar;
+
+    private BoundSlot<TItem, int>? maxUnits;
+
+    private BoundId<TItem>? parent;
+
     internal GanttResourceBinding(BindingHub hub, string listName, Func<IList<TItem>?> source)
     {
         this.hub = hub;
@@ -80,6 +86,24 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
     public GanttResourceBinding<TItem> Color(Expression<Func<TItem, string?>> property) => Set(out color, BoundSlot<TItem, string?>.Of(property));
 
+    public GanttResourceBinding<TItem> Calendar(Expression<Func<TItem, string?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttResourceBinding<TItem> Calendar(Expression<Func<TItem, int?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttResourceBinding<TItem> Calendar(Expression<Func<TItem, long?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttResourceBinding<TItem> Calendar(Expression<Func<TItem, Guid?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttResourceBinding<TItem> MaxUnits(Expression<Func<TItem, int>> property) => Set(out maxUnits, BoundSlot<TItem, int>.Of(property));
+
+    public GanttResourceBinding<TItem> Parent(Expression<Func<TItem, string?>> property) => Set(out parent, BoundId<TItem>.Of(property));
+
+    public GanttResourceBinding<TItem> Parent(Expression<Func<TItem, int?>> property) => Set(out parent, BoundId<TItem>.Of(property));
+
+    public GanttResourceBinding<TItem> Parent(Expression<Func<TItem, long?>> property) => Set(out parent, BoundId<TItem>.Of(property));
+
+    public GanttResourceBinding<TItem> Parent(Expression<Func<TItem, Guid?>> property) => Set(out parent, BoundId<TItem>.Of(property));
+
     internal void Validate()
     {
         if (id is null)
@@ -88,7 +112,7 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         }
 
         BindingItems.RequireConstructor(Create);
-        string?[] bound = [id.Name, name?.Name, color?.Name];
+        string?[] bound = [id.Name, name?.Name, color?.Name, calendar?.Name, maxUnits?.Name, parent?.Name];
         names.UnionWith(bound.OfType<string>());
     }
 
@@ -147,6 +171,28 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
             if (!pending.ContainsKey(resourceId) && !id!.CanHold(resourceId))
             {
                 return BindingRefusal.Id(resourceId, id.Name);
+            }
+        }
+
+        if (calendar is not null)
+        {
+            foreach (var resourceId in changes.Resources.Added.Concat(changes.Resources.Updated.Keys))
+            {
+                if ((after.FindResource(resourceId)?.CalendarId is { } calendarId) && !calendar.CanHold(calendarId))
+                {
+                    return BindingRefusal.Id(calendarId, calendar.Name);
+                }
+            }
+        }
+
+        if (parent is not null)
+        {
+            foreach (var resourceId in changes.Resources.Added.Concat(changes.Resources.Updated.Keys))
+            {
+                if ((after.FindResource(resourceId)?.ParentId is { } parentId) && !parent.CanHold(parentId))
+                {
+                    return BindingRefusal.Id(parentId, parent.Name);
+                }
             }
         }
 
@@ -293,14 +339,6 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
             }
         }
 
-        foreach (var item in changed)
-        {
-            if (ids.TryGetValue(item, out var resourceId) && (editor.FindResource(resourceId) is { } existing))
-            {
-                editor.ReplaceResource(ReadResource(item, resourceId, existing));
-            }
-        }
-
         string? nextId = null;
         for (var i = current.Count - 1; scan && (i >= 0); i--)
         {
@@ -317,9 +355,25 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
                 throw new GanttException($"The resource '{resourceId}' already exists.");
             }
 
-            editor.AddResource(ReadResource(item, resourceId, null), nextId);
+            editor.AddResource(ReadResource(item, resourceId, null) with { ParentId = null }, nextId);
             incoming[resourceId] = item;
             nextId = resourceId;
+        }
+
+        foreach (var item in changed)
+        {
+            if (ids.TryGetValue(item, out var resourceId) && (editor.FindResource(resourceId) is { } existing))
+            {
+                editor.ReplaceResource(ReadResource(item, resourceId, existing));
+            }
+        }
+
+        foreach (var (resourceId, item) in incoming)
+        {
+            if (ReadResource(item, resourceId, null).ParentId is { } parentId)
+            {
+                editor.ReplaceResource(editor.FindResource(resourceId)! with { ParentId = parentId });
+            }
         }
     }
 
@@ -461,7 +515,10 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         {
             Id = resourceId,
             Name = name is null ? resource.Name : name.Read(item) ?? string.Empty,
-            Color = color is null ? resource.Color : color.Read(item)
+            Color = color is null ? resource.Color : color.Read(item),
+            CalendarId = calendar is null ? resource.CalendarId : calendar.Read(item),
+            MaxUnits = maxUnits?.Read(item) ?? resource.MaxUnits,
+            ParentId = parent is null ? resource.ParentId : parent.Read(item)
         };
     }
 
@@ -470,6 +527,9 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         id!.Write(item, resource.Id);
         name?.Write(item, resource.Name);
         color?.Write(item, resource.Color);
+        calendar?.Write(item, resource.CalendarId);
+        maxUnits?.Write(item, resource.MaxUnits);
+        parent?.Write(item, resource.ParentId);
     }
 
     private int InsertPosition(GanttSnapshot snapshot, string resourceId)

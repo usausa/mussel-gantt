@@ -1,5 +1,6 @@
 namespace MusselGantt;
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 
@@ -44,7 +45,7 @@ public sealed partial class MusselGanttView
         {
             var target = row + i;
             var taskId = (target < layout.Count) && (layout[target] >= 0) ? snapshot.Tasks[layout[target]].Id : null;
-            if ((taskId is null) && (target < layout.Count) && (layout[target] == RowLayout.TotalRow))
+            if ((taskId is null) && (ByResource || ((target < layout.Count) && (layout[target] == RowLayout.TotalRow))))
             {
                 continue;
             }
@@ -84,7 +85,7 @@ public sealed partial class MusselGanttView
     internal Task<ScriptCommitResult> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rejectionsSeen, GanttSelection? selection)
     {
         var writes = new List<CellWrite>();
-        foreach (var column in ColumnRange(fromColumn, toColumn).Where(static x => x.Kind is GanttColumnKind.Name or GanttColumnKind.Predecessors or GanttColumnKind.Resources or GanttColumnKind.Notes or GanttColumnKind.Deadline or GanttColumnKind.Constraint))
+        foreach (var column in ColumnRange(fromColumn, toColumn).Where(static x => x.Kind is GanttColumnKind.Name or GanttColumnKind.Predecessors or GanttColumnKind.Resources or GanttColumnKind.Notes or GanttColumnKind.Deadline or GanttColumnKind.Constraint or GanttColumnKind.Calendar))
         {
             foreach (var (id, _) in TaskRows(fromRow, toRow))
             {
@@ -138,6 +139,7 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Progress => !group && ((permissions & GanttTaskPermissions.Progress) != 0),
         GanttColumnKind.Predecessors => (permissions & GanttTaskPermissions.Dependencies) != 0,
         GanttColumnKind.Constraint or GanttColumnKind.ConstraintDate => !group && ((permissions & GanttTaskPermissions.Constraints) != 0),
+        GanttColumnKind.Calendar or GanttColumnKind.IgnoreResourceCalendars => !group && ((permissions & GanttTaskPermissions.Dates) != 0),
         _ => false
     };
 
@@ -190,8 +192,8 @@ public sealed partial class MusselGanttView
         {
             GanttColumnKind.Number => TextFormats.Number(snapshot, task.Id, Numbering),
             GanttColumnKind.Slack => CriticalPathOf().Path.GetSlack(task.Id) is { } days ? DurationText(days) : string.Empty,
-            GanttColumnKind.BaselineStart => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDate(baseline.Start) : string.Empty,
-            GanttColumnKind.BaselineFinish => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDate(baseline.Finish) : string.Empty,
+            GanttColumnKind.BaselineStart => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDateTime(baseline.Start, false) : string.Empty,
+            GanttColumnKind.BaselineFinish => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDateTime(baseline.Finish, true) : string.Empty,
             GanttColumnKind.StartVariance => ComparisonOf()?.GetVariance(task.Id) is { } variance ? TextFormats.Variance(variance.Start, language) : string.Empty,
             GanttColumnKind.FinishVariance => ComparisonOf()?.GetVariance(task.Id) is { } variance ? TextFormats.Variance(variance.Finish, language) : string.Empty,
             _ => string.Empty
@@ -252,7 +254,7 @@ public sealed partial class MusselGanttView
         unread = 0;
         created = null;
         var current = Gantt.Snapshot;
-        if (ReadOnly)
+        if (ReadOnly || (ByResource && writes.Any(static x => x.TaskId is null)))
         {
             return new CommitPlan(Reason(GanttReasonKind.NotAllowed), null, null);
         }
@@ -344,11 +346,25 @@ public sealed partial class MusselGanttView
     private string AddRowTask(SnapshotEditor editor, GanttSnapshot current, List<string> made)
     {
         var above = made.Count > 0 ? editor.Find(made[^1]) : LastShownTask(current);
-        var start = current.AddWorkingDays(above?.Start ?? today, 0);
-        var task = new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = start, Finish = start, ParentId = above?.ParentId };
+        var day = current.AddWorkingDays(above is { } shown ? Dates.StartDay(shown) : today, 0);
+        var task = new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = current.Work.DayStart(day), Finish = current.Work.DayEnd(day), ParentId = above?.ParentId };
         editor.AddTask(task, null);
         made.Add(task.Id);
         return task.Id;
+    }
+
+    private GanttReason? ReadCellTime(string text, DateOnly reference, Func<DateOnly, DateTime> place, out DateTime value)
+    {
+        if (!Hourly)
+        {
+            var dated = TextFormats.ReadDate(text, language, reference, out var day);
+            value = dated is null ? place(day) : default;
+            return dated;
+        }
+
+        var reason = TextFormats.ReadDateTime(text, language, reference, out var date, out var time);
+        value = reason is not null ? default : time is { } timeOfDay ? Dates.Add(date.ToDateTime(TimeOnly.MinValue), timeOfDay) : place(date);
+        return reason;
     }
 
     private GanttReason? WriteCell(SnapshotEditor editor, GanttTask task, GanttColumnKind kind, string text, GanttSnapshot current, Dictionary<string, string> names, bool fresh)
@@ -375,7 +391,45 @@ public sealed partial class MusselGanttView
                 editor.ReplaceTask(task with { Mode = mode });
                 return null;
             case GanttColumnKind.Resources:
-                editor.ReplaceTask(task with { ResourceIds = [.. ReadResources(editor, text, current, names)] });
+            {
+                var reason = ReadResources(editor, text, current, names, task.Assignments, out var assignments);
+                if (reason is null)
+                {
+                    editor.ReplaceTask(task with { Assignments = assignments });
+                }
+
+                return reason;
+            }
+
+            case GanttColumnKind.Calendar:
+            {
+                if (text.Trim().Length == 0)
+                {
+                    editor.ReplaceTask(task with { CalendarId = null });
+                    return null;
+                }
+
+                if (FindCalendarId(text, current) is not { } calendarId)
+                {
+                    return new GanttReason(GanttReasonKind.Unreadable) { Arguments = [text.Trim()] };
+                }
+
+                editor.ReplaceTask(task with { CalendarId = calendarId });
+                return null;
+            }
+
+            case GanttColumnKind.IgnoreResourceCalendars:
+                if (text.Trim().Length == 0)
+                {
+                    return null;
+                }
+
+                if (ReadYesNo(text) is not { } ignore)
+                {
+                    return new GanttReason(GanttReasonKind.Unreadable) { Arguments = [text.Trim()] };
+                }
+
+                editor.ReplaceTask(task with { IgnoreResourceCalendars = ignore });
                 return null;
             case GanttColumnKind.Progress:
             {
@@ -400,10 +454,20 @@ public sealed partial class MusselGanttView
                     return null;
                 }
 
-                var reason = TextFormats.ReadDuration(text, language, out var days);
-                if (reason is null)
+                var reason = TextFormats.ReadDuration(text, language, ShownDurationUnit, out var value, out var unit);
+                if (reason is not null)
                 {
-                    editor.SetDuration(task.Id, days);
+                    return reason;
+                }
+
+                if (unit == GanttDurationUnit.WorkingDays)
+                {
+                    editor.SetDuration(task.Id, value);
+                }
+                else
+                {
+                    var minutes = unit == GanttDurationUnit.WorkingHours ? value * 60 : value;
+                    editor.SetWorkingTime(task.Id, TimeSpan.FromMinutes(Math.Round(minutes, MidpointRounding.AwayFromZero)));
                 }
 
                 return reason;
@@ -418,7 +482,9 @@ public sealed partial class MusselGanttView
                 }
 
                 var start = kind == GanttColumnKind.Start;
-                var reason = TextFormats.ReadDate(text, language, fresh ? today : start ? task.Start : task.Finish, out var date);
+                var work = editor.WorkOf(task, false);
+                var end = !start || (task.Kind == GanttTaskKind.Milestone);
+                var reason = ReadCellTime(text, fresh ? today : start ? Dates.StartDay(task) : Dates.FinishDay(task), date => work.Place(date, end), out var time);
                 if (reason is not null)
                 {
                     return reason;
@@ -426,19 +492,19 @@ public sealed partial class MusselGanttView
 
                 if (task.Kind == GanttTaskKind.Milestone)
                 {
-                    editor.SetDates(task.Id, date, date);
+                    editor.SetDates(task.Id, time, time);
                 }
                 else if (start)
                 {
-                    editor.SetStart(task.Id, date);
+                    editor.SetStart(task.Id, time);
                 }
-                else if (date < task.Start)
+                else if (Hourly ? time < task.Start : Dates.EndDay(time) < Dates.StartDay(task))
                 {
                     return Reason(GanttReasonKind.FinishBeforeStart);
                 }
                 else
                 {
-                    editor.SetFinish(task.Id, date);
+                    editor.SetFinish(task.Id, time);
                 }
 
                 return null;
@@ -452,10 +518,11 @@ public sealed partial class MusselGanttView
                     return null;
                 }
 
-                var reason = TextFormats.ReadDate(text, language, fresh ? today : task.Deadline ?? task.Finish, out var date);
+                var work = editor.WorkOf(task, editor.IsGroup(task.Id));
+                var reason = ReadCellTime(text, fresh ? today : task.Deadline is { } deadline ? Dates.EndDay(deadline) : Dates.FinishDay(task), work.DayEnd, out var time);
                 if (reason is null)
                 {
-                    editor.ReplaceTask(task with { Deadline = date });
+                    editor.ReplaceTask(task with { Deadline = time });
                 }
 
                 return reason;
@@ -495,10 +562,12 @@ public sealed partial class MusselGanttView
                     return Reason(GanttReasonKind.NotAllowed);
                 }
 
-                var reason = TextFormats.ReadDate(text, language, fresh ? today : constraint.Date, out var date);
+                var finish = ConstraintRules.AtFinish(constraint.Type, task.Kind == GanttTaskKind.Milestone);
+                var work = editor.WorkOf(task, false);
+                var reason = ReadCellTime(text, fresh ? today : Dates.ConstraintDay(constraint), date => work.Place(date, finish), out var time);
                 if (reason is null)
                 {
-                    editor.ReplaceTask(task with { Constraint = constraint with { Date = date } });
+                    editor.ReplaceTask(task with { Constraint = constraint with { Date = time } });
                 }
 
                 return reason;
@@ -565,31 +634,100 @@ public sealed partial class MusselGanttView
         _ => "MFO"
     };
 
-    private List<string> ReadResources(SnapshotEditor editor, string text, GanttSnapshot current, Dictionary<string, string> names)
+    private static (string Name, string? Units) SplitUnits(string item)
     {
-        var ids = new List<string>();
-        foreach (var name in TextFormats.SplitList(text, language))
+        var open = item.AsSpan().LastIndexOfAny('[', '［');
+        return (open > 0) && (item[^1] is ']' or '］') ? (item[..open].TrimEnd(), item[(open + 1)..^1]) : (item, null);
+    }
+
+    private static string? FindResourceId(string name, GanttSnapshot current, Dictionary<string, string> names)
+    {
+        var key = TextReading.ToHalfwidth(name).ToUpperInvariant();
+        if (!names.TryGetValue(key, out var id))
         {
-            var key = TextReading.ToHalfwidth(name).ToUpperInvariant();
-            if (!names.TryGetValue(key, out var id))
+            id = current.Resources.FirstOrDefault(x => String.Equals(TextReading.ToHalfwidth(x.Name).ToUpperInvariant(), key, StringComparison.Ordinal))?.Id;
+            if (id is not null)
             {
-                id = current.Resources.FirstOrDefault(x => String.Equals(TextReading.ToHalfwidth(x.Name).ToUpperInvariant(), key, StringComparison.Ordinal))?.Id;
-                if (id is null)
-                {
-                    id = Gantt.NewResourceId();
-                    editor.AddResource(new GanttResource { Id = id, Name = name }, null);
-                }
-
                 names[key] = id;
-            }
-
-            if (!ids.Contains(id, StringComparer.Ordinal))
-            {
-                ids.Add(id);
             }
         }
 
-        return ids;
+        return id;
+    }
+
+    private static string? FindCalendarId(string text, GanttSnapshot current)
+    {
+        var key = TextReading.ToHalfwidth(text).Trim().ToUpperInvariant();
+        return current.Calendars.FirstOrDefault(x => String.Equals(TextReading.ToHalfwidth(CalendarName(x)).ToUpperInvariant(), key, StringComparison.Ordinal))?.Id;
+    }
+
+    private static int KeptUnits(ImmutableArray<GanttAssignment> kept, string id)
+    {
+        foreach (var assignment in kept)
+        {
+            if (String.Equals(assignment.ResourceId, id, StringComparison.Ordinal))
+            {
+                return assignment.Units;
+            }
+        }
+
+        return 100;
+    }
+
+    private GanttReason? ReadResources(SnapshotEditor editor, string text, GanttSnapshot current, Dictionary<string, string> names, ImmutableArray<GanttAssignment> kept, out ImmutableArray<GanttAssignment> assignments)
+    {
+        assignments = [];
+        var items = new List<(string Name, int? Units)>();
+        foreach (var item in TextFormats.SplitList(text, language))
+        {
+            if ((FindResourceId(item, current, names) is null) && (SplitUnits(item) is (var name, { } written)))
+            {
+                var reason = TextFormats.ReadUnits(written, language, out var units);
+                if (reason is not null)
+                {
+                    return reason;
+                }
+
+                items.Add((name, units));
+            }
+            else
+            {
+                items.Add((item, null));
+            }
+        }
+
+        var builder = ImmutableArray.CreateBuilder<GanttAssignment>(items.Count);
+        foreach (var (name, units) in items)
+        {
+            var id = FindResourceId(name, current, names);
+            if (id is null)
+            {
+                id = Gantt.NewResourceId();
+                editor.AddResource(new GanttResource { Id = id, Name = name }, null);
+                names[TextReading.ToHalfwidth(name).ToUpperInvariant()] = id;
+            }
+
+            if (builder.Any(x => String.Equals(x.ResourceId, id, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            builder.Add(new GanttAssignment(id, units ?? KeptUnits(kept, id)));
+        }
+
+        assignments = builder.ToImmutable();
+        return null;
+    }
+
+    private bool? ReadYesNo(string text)
+    {
+        var value = TextReading.ToHalfwidth(text).Trim();
+        if (String.Equals(value, yesText, StringComparison.OrdinalIgnoreCase) || String.Equals(value, GanttTexts.English.YesText, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return String.Equals(value, noText, StringComparison.OrdinalIgnoreCase) || String.Equals(value, GanttTexts.English.NoText, StringComparison.OrdinalIgnoreCase) ? false : null;
     }
 
     private sealed record CellWrite(string? TaskId, int NewRow, GanttColumn Column, string Text);

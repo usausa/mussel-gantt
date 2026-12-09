@@ -1,11 +1,15 @@
 namespace MusselGantt;
 
+using System.Collections.Immutable;
+
 using Microsoft.AspNetCore.Components;
 
 using MusselGantt.Internal;
 
 public sealed partial class MusselGanttView
 {
+    private const int NoDrop = -2;
+
     [Parameter]
     public EventCallback<GanttTaskChangingEventArgs> TaskChanging { get; set; }
 
@@ -36,7 +40,7 @@ public sealed partial class MusselGanttView
     [Parameter]
     public EventCallback<GanttDependencyCommittedEventArgs> DependencyCommitted { get; set; }
 
-    internal Task<ScriptCommitResult> CommitTaskAsync(GanttOperation operation, string id, int value, bool calendarDays, long startVersion, int rejectionsSeen, GanttSelection? selection)
+    internal Task<ScriptCommitResult> CommitTaskAsync(GanttOperation operation, string id, long value, bool calendarDays, long startVersion, int rejectionsSeen, GanttSelection? selection, int fromRow = -1, int toRow = -1)
     {
         IReadOnlyList<string> ids = [id];
         return CommitAsync(
@@ -48,12 +52,13 @@ public sealed partial class MusselGanttView
             {
                 if (operation != GanttOperation.Move)
                 {
-                    return PlanTask(operation, id, value, startVersion);
+                    return PlanTask(operation, id, value, calendarDays, startVersion);
                 }
 
                 var roots = MovedRoots(id, Selection.TaskIds);
                 ids = roots;
-                return PlanMove(id, roots, value, calendarDays, startVersion);
+                var (refusal, assignments) = roots.Count == 1 ? Reassignment(id, fromRow, toRow) : (null, null);
+                return refusal is null ? PlanMove(id, roots, value, calendarDays, startVersion, assignments) : Plan(refusal, static _ => { });
             },
             async changes =>
             {
@@ -64,7 +69,7 @@ public sealed partial class MusselGanttView
             changes => TaskChanged.InvokeAsync(new GanttTaskChangedEventArgs(operation, ids, changes)));
     }
 
-    internal async Task<ScriptCommitResult> CommitAddTaskAsync(int start, int finish, bool calendarDays, int rejectionsSeen, GanttSelection? selection)
+    internal async Task<ScriptCommitResult> CommitAddTaskAsync(long start, long finish, bool calendarDays, int rejectionsSeen, GanttSelection? selection)
     {
         GanttTask? task = null;
         var result = await CommitAsync(
@@ -86,10 +91,10 @@ public sealed partial class MusselGanttView
                 }
 
                 return Plan(
-                    refusal ?? (ReadOnly || (task is null) ? Reason(GanttReasonKind.NotAllowed) : null),
+                    refusal ?? (ReadOnly || ByResource || (task is null) ? Reason(GanttReasonKind.NotAllowed) : null),
                     editor => editor.AddTask(task!, null),
                     task?.Id,
-                    DateOnly.FromDayNumber(Math.Clamp(start, 0, DateOnly.MaxValue.DayNumber)),
+                    Dates.Day(TimeAt(start)),
                     GanttOperation.AddTask);
             },
             async changes =>
@@ -243,6 +248,11 @@ public sealed partial class MusselGanttView
             return new ScriptMove(roots.Count, Gantt.EffectiveOptions.Localize(Reason(GanttReasonKind.NotAllowed)).Message, []);
         }
 
+        if (ByResource)
+        {
+            return new ScriptMove(roots.Count, null, []) { Ids = roots };
+        }
+
         var rows = new List<ScriptRange>();
         foreach (var root in roots)
         {
@@ -273,6 +283,111 @@ public sealed partial class MusselGanttView
         return new ScriptMove(roots.Count, null, rows);
     }
 
+    internal string DropRows(string id, int row)
+    {
+        var current = Gantt.Snapshot;
+        if (!ByResource || ReadOnly || (row < 0) || (row >= layout.Count) || (current.Find(id) is not { } task) || !Holds(row, current.RowOf(id)) ||
+            !Allows(id, GanttTaskPermissions.Dates | GanttTaskPermissions.Other))
+        {
+            return string.Empty;
+        }
+
+        var from = DropKey(row);
+        var marks = new char[layout.Count];
+        for (var index = 0; index < marks.Length; index++)
+        {
+            var key = DropKey(index);
+            marks[index] = (key != NoDrop) && (key != from) && ((key < 0) || !Assigned(task, current.Resources[key].Id)) ? '1' : '0';
+        }
+
+        return new string(marks);
+    }
+
+    private static bool Assigned(GanttTask task, string resourceId)
+    {
+        foreach (var assignment in task.Assignments)
+        {
+            if (String.Equals(assignment.ResourceId, resourceId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool Holds(int index, int taskRow)
+    {
+        if (layout[index] == taskRow)
+        {
+            return true;
+        }
+
+        foreach (var (row, _) in layout.LanesAt(index))
+        {
+            if (row == taskRow)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int DropKey(int index) => layout[index] is RowLayout.TotalRow or RowLayout.EmptyRow ? NoDrop : layout.ResourceAt(index);
+
+    private (GanttReason? Refusal, ImmutableArray<GanttAssignment>? Assignments) Reassignment(string id, int fromRow, int toRow)
+    {
+        var current = Gantt.Snapshot;
+        if (!ByResource || (fromRow < 0) || (toRow < 0) || (fromRow == toRow))
+        {
+            return (null, null);
+        }
+
+        if ((fromRow >= layout.Count) || (toRow >= layout.Count) || (current.Find(id) is not { } task) || !Holds(fromRow, current.RowOf(id)))
+        {
+            return (Reason(GanttReasonKind.Changed), null);
+        }
+
+        var from = DropKey(fromRow);
+        var to = DropKey(toRow);
+        var toId = to >= 0 ? current.Resources[to].Id : null;
+        if ((to == NoDrop) || (to == from) || ((toId is not null) && Assigned(task, toId)))
+        {
+            return (null, null);
+        }
+
+        if (!Allows(id, GanttTaskPermissions.Other))
+        {
+            return (Reason(GanttReasonKind.NotAllowed), null);
+        }
+
+        var assignments = task.Assignments;
+        if (from < 0)
+        {
+            return (null, assignments.Add(new GanttAssignment(toId!)));
+        }
+
+        var fromId = current.Resources[from].Id;
+        for (var i = 0; i < assignments.Length; i++)
+        {
+            if (String.Equals(assignments[i].ResourceId, fromId, StringComparison.Ordinal))
+            {
+                return (null, toId is null ? assignments.RemoveAt(i) : assignments.SetItem(i, assignments[i] with { ResourceId = toId }));
+            }
+        }
+
+        return (Reason(GanttReasonKind.Changed), null);
+    }
+
+    private static void Reassign(SnapshotEditor editor, string id, ImmutableArray<GanttAssignment>? assignments)
+    {
+        if ((assignments is { } next) && (editor.Find(id) is { } task))
+        {
+            editor.ReplaceTask(task with { Assignments = next });
+        }
+    }
+
     private List<string> MovedRoots(string id, IReadOnlyList<string> selected)
     {
         if (!Gantt.Snapshot.Contains(id))
@@ -283,7 +398,7 @@ public sealed partial class MusselGanttView
         return selected.Contains(id, StringComparer.Ordinal) ? Roots(selected) : [id];
     }
 
-    private CommitPlan PlanMove(string id, List<string> roots, int value, bool calendarDays, long startVersion)
+    private CommitPlan PlanMove(string id, List<string> roots, long value, bool calendarDays, long startVersion, ImmutableArray<GanttAssignment>? assignments)
     {
         var current = Gantt.Snapshot;
         if (current.Find(id) is not { } grabbed)
@@ -302,20 +417,26 @@ public sealed partial class MusselGanttView
             return Plan(Reason(GanttReasonKind.Changed), static _ => { });
         }
 
-        var date = DateOnly.FromDayNumber(Math.Clamp(value, 0, DateOnly.MaxValue.DayNumber));
-        var days = date.DayNumber - grabbed.Start.DayNumber;
-        var steps = WorkingDelta(current, grabbed.Start, date);
+        if (Hourly)
+        {
+            return PlanTimeMove(current, grabbed, roots, MinuteAt(value), calendarDays, assignments);
+        }
+
+        var date = DateOnly.FromDayNumber((int)Math.Clamp(value, 0, DateOnly.MaxValue.DayNumber));
+        var from = Dates.StartDay(grabbed);
+        var days = date.DayNumber - from.DayNumber;
+        var steps = WorkingDelta(current, from, date);
         return Plan(null, editor =>
         {
             foreach (var root in roots)
             {
                 if (calendarDays)
                 {
-                    ShiftCalendarDays(editor, [current.Find(root)!, .. current.GetDescendants(root)], days);
+                    ShiftElapsed(editor, [current.Find(root)!, .. current.GetDescendants(root)], TimeSpan.FromDays(days));
                 }
                 else if (String.Equals(root, id, StringComparison.Ordinal) && !editor.IsGroup(root))
                 {
-                    var (start, finish) = ScheduleRules.MoveTo(current.Work, grabbed, date);
+                    var (start, finish) = ScheduleRules.MoveTo(current.WorkOf(grabbed), grabbed, Dates.Add(grabbed.Start, TimeSpan.FromDays(days)));
                     editor.SetDates(root, start, finish);
                 }
                 else
@@ -323,10 +444,41 @@ public sealed partial class MusselGanttView
                     editor.Shift(root, steps);
                 }
             }
+
+            Reassign(editor, id, assignments);
         }, date: date, correction: GanttOperation.Move);
     }
 
-    private CommitPlan PlanTask(GanttOperation operation, string id, int value, long startVersion)
+    private CommitPlan PlanTimeMove(GanttSnapshot current, GanttTask grabbed, List<string> roots, DateTime time, bool calendarDays, ImmutableArray<GanttAssignment>? assignments)
+    {
+        var work = current.WorkOf(grabbed);
+        var milestone = grabbed.Kind == GanttTaskKind.Milestone;
+        var elapsed = time - grabbed.Start;
+        var steps = current.Work.WorkingTime(grabbed.Start, time);
+        return Plan(null, editor =>
+        {
+            foreach (var root in roots)
+            {
+                if (calendarDays)
+                {
+                    ShiftElapsed(editor, [current.Find(root)!, .. current.GetDescendants(root)], elapsed);
+                }
+                else if (String.Equals(root, grabbed.Id, StringComparison.Ordinal) && !editor.IsGroup(root))
+                {
+                    var (start, finish) = ScheduleRules.MoveTo(work, grabbed, work.Snap(time, milestone ? TimeSide.Point : TimeSide.Start));
+                    editor.SetDates(root, start, finish);
+                }
+                else
+                {
+                    editor.Shift(root, steps);
+                }
+            }
+
+            Reassign(editor, grabbed.Id, assignments);
+        }, date: Dates.Day(time), correction: GanttOperation.Move);
+    }
+
+    private CommitPlan PlanTask(GanttOperation operation, string id, long value, bool calendarDays, long startVersion)
     {
         var current = Gantt.Snapshot;
         if (current.Find(id) is not { } task)
@@ -345,22 +497,31 @@ public sealed partial class MusselGanttView
             return Plan(Reason(GanttReasonKind.Changed), static _ => { });
         }
 
-        var date = DateOnly.FromDayNumber(Math.Clamp(value, 0, DateOnly.MaxValue.DayNumber));
+        if (Hourly && (operation != GanttOperation.Progress))
+        {
+            var work = current.WorkOf(task);
+            var time = MinuteAt(value);
+            return operation == GanttOperation.Start
+                ? Plan(time > task.Finish ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, calendarDays ? time : work.Snap(time, TimeSide.Start), task.Finish), date: Dates.Day(time), correction: operation)
+                : Plan(time < task.Start ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, task.Start, calendarDays ? time : work.Snap(time, TimeSide.Finish)), date: Dates.Day(time), correction: operation);
+        }
+
+        var date = DateOnly.FromDayNumber((int)Math.Clamp(value, 0, DateOnly.MaxValue.DayNumber));
         return operation switch
         {
-            GanttOperation.Progress => Plan(value is < 0 or > 100 ? Reason(GanttReasonKind.OutOfRange) : null, editor => editor.SetProgress(id, value), correction: operation),
-            GanttOperation.Start => Plan(date > task.Finish ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, date, task.Finish), date: date, correction: operation),
-            _ => Plan(date < task.Start ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, task.Start, date), date: date, correction: operation)
+            GanttOperation.Progress => Plan(value is < 0 or > 100 ? Reason(GanttReasonKind.OutOfRange) : null, editor => editor.SetProgress(id, (int)value), correction: operation),
+            GanttOperation.Start => Plan(date > Dates.FinishDay(task) ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, editor.WorkOf(task, false).DayStart(date), task.Finish), date: date, correction: operation),
+            _ => Plan(date < Dates.StartDay(task) ? Reason(GanttReasonKind.FinishBeforeStart) : null, editor => editor.SetDates(id, task.Start, editor.WorkOf(task, false).DayEnd(date)), date: date, correction: operation)
         };
     }
 
-    private static void ShiftCalendarDays(SnapshotEditor editor, IEnumerable<GanttTask> family, int days)
+    private static void ShiftElapsed(SnapshotEditor editor, IEnumerable<GanttTask> family, TimeSpan elapsed)
     {
         foreach (var task in family)
         {
             if (!editor.IsGroup(task.Id))
             {
-                editor.SetDates(task.Id, Dates.AddDays(task.Start, days), Dates.AddDays(task.Finish, days));
+                editor.SetDates(task.Id, Dates.Add(task.Start, elapsed), Dates.Add(task.Finish, elapsed));
             }
         }
     }
@@ -375,16 +536,38 @@ public sealed partial class MusselGanttView
         return to > from ? snapshot.CountWorkingDays(from, to.AddDays(-1)) : -snapshot.CountWorkingDays(to, from.AddDays(-1));
     }
 
-    private GanttTask? NewTask(int start, int finish, bool calendarDays)
+    private GanttTask? NewTask(long start, long finish, bool calendarDays)
     {
         var current = Gantt.Snapshot;
+        if (Hourly)
+        {
+            if ((start < 0) || (finish < start) || (finish > DateTime.MaxValue.Ticks / TimeSpan.TicksPerMinute))
+            {
+                return null;
+            }
+
+            var from = MinuteAt(start);
+            var to = MinuteAt(finish);
+            if (!calendarDays)
+            {
+                from = current.Work.Snap(from, TimeSide.Start);
+                to = current.Work.Snap(to, TimeSide.Finish);
+                if (to < from)
+                {
+                    to = from;
+                }
+            }
+
+            return new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = from, Finish = to, ParentId = LastShownTask(current)?.ParentId };
+        }
+
         if ((start < 0) || (finish < start) || (finish > DateOnly.MaxValue.DayNumber))
         {
             return null;
         }
 
-        var first = DateOnly.FromDayNumber(start);
-        var last = DateOnly.FromDayNumber(finish);
+        var first = DateOnly.FromDayNumber((int)start);
+        var last = DateOnly.FromDayNumber((int)finish);
         if (!calendarDays)
         {
             first = current.AddWorkingDays(first, 0);
@@ -395,13 +578,13 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = first, Finish = last, ParentId = LastShownTask(current)?.ParentId };
+        return new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = current.Work.DayStart(first), Finish = current.Work.DayEnd(last), ParentId = LastShownTask(current)?.ParentId };
     }
 
     private GanttReason? CheckConnect(GanttDependency dependency, GanttDependencyKey? replacing, long startVersion)
     {
         var current = Gantt.Snapshot;
-        if (ReadOnly)
+        if (ReadOnly || ByResource)
         {
             return Reason(GanttReasonKind.NotAllowed);
         }

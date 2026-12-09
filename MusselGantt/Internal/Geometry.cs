@@ -10,9 +10,30 @@ internal readonly record struct TimeAxis(DateOnly Origin, int DayCount, double D
 
     public double X(DateOnly date) => DayOf(date) * DayWidth;
 
+    public double X(DateTime time) => (time.Ticks - (Origin.DayNumber * TimeSpan.TicksPerDay)) / (double)TimeSpan.TicksPerDay * DayWidth;
+
     public double XEnd(DateOnly date) => (DayOf(date) + 1) * DayWidth;
 
     public DateOnly DateAt(int day) => DateOnly.FromDayNumber(Math.Clamp(Origin.DayNumber + day, 0, DateOnly.MaxValue.DayNumber));
+}
+
+internal readonly record struct TimePlace(TimeAxis Axis, bool Hourly)
+{
+    public static long Minutes(DateTime time) => time.Ticks / TimeSpan.TicksPerMinute;
+
+    public double Start(DateTime time) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time));
+
+    public double Finish(DateTime start, DateTime finish) => Hourly ? Axis.X(finish) : Axis.XEnd(Dates.FinishDay(start, finish));
+
+    public double End(DateTime time) => Hourly ? Axis.X(time) : Axis.XEnd(Dates.EndDay(time));
+
+    public double Point(DateTime time) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time)) + (Axis.DayWidth / 2);
+
+    public long StartValue(DateTime time) => Hourly ? Minutes(time) : Dates.Day(time).DayNumber;
+
+    public long FinishValue(DateTime start, DateTime finish) => Hourly ? Minutes(finish) : Dates.FinishDay(start, finish).DayNumber;
+
+    public bool SameSlot(DateTime start, DateTime finish) => Hourly ? start == finish : Dates.Day(start) == Dates.FinishDay(start, finish);
 }
 
 internal static class Geometry
@@ -32,16 +53,16 @@ internal static class Geometry
     public static bool MarkerShown(GanttMarker marker, DateOnly first, DateOnly last)
     {
         var finish = marker.Finish ?? marker.Start;
-        return (finish >= marker.Start) && (finish >= first) && (marker.Start <= last);
+        return (finish >= marker.Start) && (Dates.FinishDay(marker.Start, finish) >= first) && (Dates.Day(marker.Start) <= last);
     }
 
     public static string? MarkerStyle(GanttMarker marker) =>
         (marker.Color is { } color) && ColorValues.IsColor(color) ? $"--mussel-gantt-mark:{color}" : null;
 
-    public static double DoneRight(GanttSnapshot snapshot, GanttTask task, int duration, double left, double right, TimeAxis axis) =>
-        DoneRight(snapshot, task.Start, task.Progress, duration, left, right, axis);
+    public static double DoneRight(WorkCalendar work, GanttTask task, double duration, double left, double right, TimePlace place) =>
+        DoneRight(work, task.Start, task.Progress, duration, left, right, place);
 
-    public static double DoneRight(GanttSnapshot snapshot, DateOnly start, int progress, int duration, double left, double right, TimeAxis axis)
+    public static double DoneRight(WorkCalendar work, DateTime start, int progress, double duration, double left, double right, TimePlace place)
     {
         if (progress <= 0)
         {
@@ -58,19 +79,11 @@ internal static class Geometry
             return left + ((right - left) * progress / 100);
         }
 
-        var whole = duration * progress / 100;
-        var fraction = ((duration * progress) % 100) / 100.0;
-        var first = snapshot.AddWorkingDays(start, 0);
-        double edge;
-        if (fraction == 0)
-        {
-            edge = axis.XEnd(snapshot.AddWorkingDays(first, whole - 1));
-        }
-        else
-        {
-            edge = axis.X(snapshot.AddWorkingDays(first, whole)) + (fraction * axis.DayWidth);
-        }
-
+        var done = work.Days(start) + (duration * progress / 100);
+        var fraction = done - Math.Floor(done);
+        var time = work.AtDays(done, TimeSide.Finish);
+        var axis = place.Axis;
+        var edge = place.Hourly ? axis.X(time) : fraction < 1e-9 ? axis.XEnd(Dates.EndDay(time)) : axis.X(Dates.Day(time)) + (fraction * axis.DayWidth);
         return Math.Clamp(edge, left, right);
     }
 

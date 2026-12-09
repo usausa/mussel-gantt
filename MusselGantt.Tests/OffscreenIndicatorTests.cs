@@ -23,7 +23,7 @@ public sealed class OffscreenIndicatorTests : BunitContext
     {
         var view = RenderView(Sample(), static parameters => parameters
             .Add(static p => p.ShowTotalRow, true)
-            .Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+            .Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
         var axis = view.Instance.Axis;
 
         var indicators = view.FindAll(".mussel-gantt-indicators .mussel-gantt-indicator");
@@ -31,11 +31,10 @@ public sealed class OffscreenIndicatorTests : BunitContext
         Assert.All(indicators, static x => Assert.Null(x.GetAttribute("data-side")));
         var task = indicators[2];
         Assert.Equal((Svg.Number(axis.X(Nov(2))), Svg.Number(axis.XEnd(Nov(6)))), (task.GetAttribute("data-left"), task.GetAttribute("data-right")));
-        Assert.Equal(Nov(2).DayNumber.ToString(CultureInfo.InvariantCulture), task.GetAttribute("data-start"));
         Assert.Equal("top:56px", task.GetAttribute("style"));
         Assert.Equal(view.Find(".mussel-gantt-task[data-id='a'] title").TextContent, task.GetAttribute("title"));
         var total = indicators[0];
-        Assert.Equal(Nov(2).DayNumber.ToString(CultureInfo.InvariantCulture), total.GetAttribute("data-start"));
+        Assert.Equal(Svg.Number(axis.X(Nov(2))), total.GetAttribute("data-left"));
         Assert.Equal("Project", total.GetAttribute("title"));
         var milestone = indicators[4];
         var middle = (Double.Parse(milestone.GetAttribute("data-left")!, CultureInfo.InvariantCulture) + Double.Parse(milestone.GetAttribute("data-right")!, CultureInfo.InvariantCulture)) / 2;
@@ -64,7 +63,7 @@ public sealed class OffscreenIndicatorTests : BunitContext
     [Fact]
     public void BarsOutsideTheTimeRangeHaveNoIndicator()
     {
-        var view = RenderView(Sample(), static parameters => parameters.Add(static p => p.TimeRange, new GanttTimeRange(Nov(7), Nov(10))));
+        var view = RenderView(Sample(), static parameters => parameters.Add(static p => p.TimeRange, new GanttTimeRange(S(Nov(7)), F(Nov(10)))));
 
         Assert.Equal(["0", "2", "3"], view.FindAll(".mussel-gantt-indicator").Select(static x => x.GetAttribute("data-row")));
     }

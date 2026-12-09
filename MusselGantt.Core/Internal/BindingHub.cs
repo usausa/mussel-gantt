@@ -63,7 +63,7 @@ internal interface IDependencySide : IBindingSide
 
 internal interface IAssignmentSide : IBindingSide
 {
-    Dictionary<string, List<string>> Read();
+    Dictionary<string, List<GanttAssignment>> Read(GanttSnapshot current);
 }
 
 internal sealed class BindingHub(Gantt gantt)
@@ -257,20 +257,26 @@ internal sealed class BindingHub(Gantt gantt)
     {
         var current = Gantt.Snapshot;
         var editor = new SnapshotEditor(GanttSnapshot.Empty, Gantt.DataType);
-        editor.SetCalendar(current.Calendar);
+        editor.SetCalendars(current.Calendars, current.Calendar.Id);
         editor.SetStatusDate(current.StatusDate);
-        foreach (var resource in Resources?.Read(current) ?? [.. current.Resources])
+        var resources = Resources?.Read(current) ?? [.. current.Resources];
+        foreach (var resource in resources)
         {
-            editor.AddResource(resource, null);
+            editor.AddResource(resource with { ParentId = null }, null);
         }
 
-        var assignments = Assignments?.Read();
+        foreach (var resource in resources.Where(static x => x.ParentId is not null))
+        {
+            editor.ReplaceResource(resource);
+        }
+
+        var assignments = Assignments?.Read(current);
         foreach (var task in Tasks?.Read(current) ?? [.. current.Tasks])
         {
-            var resourceIds = assignments is not null
+            var assigned = assignments is not null
                 ? assignments.GetValueOrDefault(task.Id) ?? []
-                : task.ResourceIds.Where(editor.HasResource);
-            editor.AddTask(task with { ResourceIds = [.. resourceIds] }, null);
+                : task.Assignments.Where(x => editor.HasResource(x.ResourceId));
+            editor.AddTask(task with { Assignments = [.. assigned] }, null);
         }
 
         if (assignments?.Keys.FirstOrDefault(x => editor.Find(x) is null) is { } missing)

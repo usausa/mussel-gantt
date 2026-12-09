@@ -17,7 +17,7 @@ internal static class GanttColors
                 {
                     { Color: { } color } => new GanttTaskColor(GanttColorKind.Color, color),
                     _ when snapshot.HasChildren(task.Id) => new GanttTaskColor(GanttColorKind.GroupDefault),
-                    { ResourceIds: [var first, ..] } when resourceColors.TryGetValue(first, out var resourceColor) => resourceColor,
+                    { Assignments: [var first, ..] } when resourceColors.TryGetValue(first.ResourceId, out var resourceColor) => resourceColor,
                     _ => new GanttTaskColor(GanttColorKind.TaskDefault)
                 };
             }

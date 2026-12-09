@@ -26,7 +26,9 @@ public enum GanttIssueKind
     InvalidColor,
     UnreadableData,
     InvalidDeadline,
-    InvalidConstraint
+    InvalidConstraint,
+    InvalidResourceParent,
+    InvalidUnits
 }
 
 public sealed record GanttIssue(GanttIssueSeverity Severity, GanttIssueKind Kind, string? Message)
@@ -64,6 +66,6 @@ public sealed record GanttReason(GanttReasonKind Kind, string? Message = null)
     public ImmutableArray<string> Arguments { get; init; } = [];
 }
 
-public sealed record GanttViolation(string TaskId, GanttTaskEnd End, DateOnly Required, GanttDependency? Dependency, GanttConstraint? Constraint);
+public sealed record GanttViolation(string TaskId, GanttTaskEnd End, DateTime Required, GanttDependency? Dependency, GanttConstraint? Constraint);
 
 public sealed record GanttScheduleStatus(GanttScheduleState State, int ExpectedProgress, double Days, GanttLateReason? Reason = null);

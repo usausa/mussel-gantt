@@ -83,7 +83,7 @@ public sealed class BarMoveTests : BunitContext
     public async Task ABarThatStartsOnANonWorkingDayLandsWhereItIsDroppedAndTheOthersMoveByTheWorkingDaysBetween()
     {
         var gantt = Plan();
-        gantt.SetDates("d", Nov(7), Nov(9));
+        gantt.SetDates("d", S(Nov(7)), F(Nov(9)));
         var view = RenderView(gantt);
 
         var result = await Move(view, "d", Nov(10), ["c", "d"]);
@@ -192,7 +192,7 @@ public sealed class BarMoveTests : BunitContext
         var gantt = Plan();
         var view = RenderView(gantt);
         var version = gantt.Snapshot.Version;
-        gantt.SetDates("h1", Nov(16), Nov(17));
+        gantt.SetDates("h1", S(Nov(16)), F(Nov(17)));
 
         var stale = await Move(view, "a", Nov(6), ["a", "g"], version: version);
         var other = await Move(view, "a", Nov(6), ["a", "c"], version: version, seen: stale.Rejections);
@@ -237,8 +237,6 @@ public sealed class BarMoveTests : BunitContext
         gantt.ClearHistory();
         return gantt;
     }
-
-    private static (DateOnly Start, DateOnly Finish) DatesOf(Gantt gantt, string id) => (gantt.Find(id)!.Start, gantt.Find(id)!.Finish);
 
     private static Task<ScriptMove> Targets(IRenderedComponent<MusselGanttView> view, string id, params string[] selected) =>
         view.InvokeAsync(() => view.Instance.MoveTargets(id, new GanttSelection { TaskIds = selected }));

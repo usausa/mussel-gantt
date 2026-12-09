@@ -97,7 +97,7 @@ public sealed class FillTests : BunitContext
         var spaced = Create([Task("a", Nov(2), Nov(2)), Task("b", Nov(4), Nov(4)), Task("c", Nov(2), Nov(2)), Task("d", Nov(2), Nov(2))]);
         var uneven = Create([Task("a", Nov(2), Nov(2)), Task("b", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 1)), Task("c", Nov(2), Nov(2))]);
         var skipped = Create([Task("a", Nov(2), Nov(2)), Task("b", new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 2)), Task("c", new DateOnly(2027, 2, 2), new DateOnly(2027, 2, 2)), Task("d", Nov(2), Nov(2))]);
-        var monthly = Create([Task("a", Nov(2), Nov(2)) with { Deadline = new DateOnly(2026, 12, 31) }, Task("b", Nov(2), Nov(2)) with { Deadline = new DateOnly(2027, 1, 31) }, Task("c", Nov(2), Nov(2)), Task("d", Nov(2), Nov(2))]);
+        var monthly = Create([Task("a", Nov(2), Nov(2)) with { Deadline = F(new DateOnly(2026, 12, 31)) }, Task("b", Nov(2), Nov(2)) with { Deadline = F(new DateOnly(2027, 1, 31)) }, Task("c", Nov(2), Nov(2)), Task("d", Nov(2), Nov(2))]);
         var copied = Create([Task("a", Nov(4), Nov(5)), Task("b", Nov(2), Nov(2))]);
         var finished = Create([Task("a", Nov(4), Nov(5)), Task("b", Nov(2), Nov(2))]);
 
@@ -109,13 +109,13 @@ public sealed class FillTests : BunitContext
         await Fill(RenderView(copied), 0, 0, "Finish", 1, true);
         await Fill(RenderView(finished), 0, 0, "Finish", 1);
 
-        Assert.Equal([Nov(5), Nov(6), Nov(9), Nov(10)], single.Snapshot.Tasks.Select(static x => x.Start));
-        Assert.Equal([Nov(2), Nov(4), Nov(6), Nov(10)], spaced.Snapshot.Tasks.Select(static x => x.Start));
-        Assert.Equal(new DateOnly(2026, 12, 30), uneven.Find("c")!.Start);
-        Assert.Equal(new DateOnly(2027, 3, 15), skipped.Find("d")!.Start);
-        Assert.Equal([new DateOnly(2027, 2, 28), new DateOnly(2027, 3, 31)], monthly.Snapshot.Tasks.Skip(2).Select(static x => x.Deadline!.Value));
-        Assert.Equal(Nov(5), copied.Find("b")!.Finish);
-        Assert.Equal(Nov(6), finished.Find("b")!.Finish);
+        Assert.Equal([Nov(5), Nov(6), Nov(9), Nov(10)], single.Snapshot.Tasks.Select(x => DaysOf(single, x).Start));
+        Assert.Equal([Nov(2), Nov(4), Nov(6), Nov(10)], spaced.Snapshot.Tasks.Select(x => DaysOf(spaced, x).Start));
+        Assert.Equal(new DateOnly(2026, 12, 30), DatesOf(uneven, "c").Start);
+        Assert.Equal(new DateOnly(2027, 3, 15), DatesOf(skipped, "d").Start);
+        Assert.Equal([F(new DateOnly(2027, 2, 28)), F(new DateOnly(2027, 3, 31))], monthly.Snapshot.Tasks.Skip(2).Select(static x => x.Deadline!.Value));
+        Assert.Equal(Nov(5), DatesOf(copied, "b").Finish);
+        Assert.Equal(Nov(6), DatesOf(finished, "b").Finish);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class FillTests : BunitContext
         var added = gantt.Snapshot.Tasks.Skip(5).ToList();
         Assert.True(result.Accepted);
         Assert.Equal(["Task 2", "Task 3", "Task 4"], added.Select(static x => x.Name));
-        Assert.All(added, static x => Assert.Equal((null, Nov(11)), (x.ParentId, x.Start)));
+        Assert.All(added, x => Assert.Equal((null, Nov(11)), (x.ParentId, DaysOf(gantt, x).Start)));
         gantt.Undo();
         Assert.Equal(5, gantt.Snapshot.Tasks.Length);
         Assert.False(gantt.CanUndo);

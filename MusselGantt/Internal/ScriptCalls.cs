@@ -91,6 +91,8 @@ internal sealed record ScriptOptions
 
     public required IReadOnlyList<double> BandLimits { get; init; }
 
+    public required IReadOnlyList<double> HourBandLimits { get; init; }
+
     public required double MinColumnWidth { get; init; }
 
     public required double MinTableWidth { get; init; }
@@ -100,13 +102,29 @@ internal sealed record ScriptOptions
     public required double DefaultDayWidth { get; init; }
 }
 
-internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies, bool Revert, int WeekStart, bool Fill, bool Adds, bool Total);
+internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool Dependencies, bool Revert, int WeekStart, bool Fill, bool Adds, bool Total)
+{
+    public bool Hourly { get; init; }
+
+    public double MaxDayWidth { get; init; }
+
+    public int DurationUnit { get; init; }
+
+    public bool ByResource { get; init; }
+}
+
+internal sealed record ScriptInitial(ScriptState State, ScriptCalendar Calendar, IReadOnlyList<string> Resources, IReadOnlyList<string> CalendarNames, ScriptTexts Texts, IReadOnlyList<ScriptCommand> Commands);
 
 internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? Id = null, string? Notice = null);
 
 internal sealed record ScriptCommand(string Name, IReadOnlyList<string> Keys, bool Enabled, bool Local);
 
-internal sealed record ScriptCalendar(IReadOnlyList<int> Off, IReadOnlyList<int> Days, IReadOnlyDictionary<string, string> Names, IReadOnlyDictionary<string, string> Colors);
+internal sealed record ScriptCalendar(IReadOnlyList<int> Off, IReadOnlyList<int> Days, IReadOnlyDictionary<string, string> Names, IReadOnlyDictionary<string, string> Colors)
+{
+    public IReadOnlyList<IReadOnlyList<int>> WeekTimes { get; init; } = [];
+
+    public IReadOnlyList<int> DayTimes { get; init; } = [];
+}
 
 internal sealed record ScriptTexts
 {
@@ -126,7 +144,13 @@ internal sealed record ScriptTexts
 
     public required string DateWithDay { get; init; }
 
+    public required string DateTime { get; init; }
+
     public required string WorkingDayUnit { get; init; }
+
+    public required string WorkingHourUnit { get; init; }
+
+    public required string WorkingMinuteUnit { get; init; }
 
     public required IReadOnlyDictionary<string, string> Reasons { get; init; }
 
@@ -163,6 +187,10 @@ internal sealed record ScriptTexts
     public required string CancelText { get; init; }
 
     public required string ConfirmText { get; init; }
+
+    public required string YesText { get; init; }
+
+    public required string NoText { get; init; }
 }
 
 internal sealed record ScriptMenuEntry(string Name, string Label, string? Key, bool Enabled, string? Argument, bool? Checked = null);
@@ -175,7 +203,10 @@ internal sealed record ScriptReorder(int Count, string? Reason, IReadOnlyList<Sc
 
 internal sealed record ScriptRange(int From, int To);
 
-internal sealed record ScriptMove(int Count, string? Reason, IReadOnlyList<ScriptRange> Rows);
+internal sealed record ScriptMove(int Count, string? Reason, IReadOnlyList<ScriptRange> Rows)
+{
+    public IReadOnlyList<string>? Ids { get; init; }
+}
 
 internal sealed record ScriptDependency(string PredecessorId, string SuccessorId, string Predecessor, string Successor, int Type, string Lag);
 
@@ -197,9 +228,11 @@ internal sealed record ScriptExportOptions
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, GenerationMode = JsonSourceGenerationMode.Serialization)]
 [JsonSerializable(typeof(ScriptOptions))]
 [JsonSerializable(typeof(ScriptState))]
+[JsonSerializable(typeof(ScriptInitial))]
 [JsonSerializable(typeof(ScriptCommitResult))]
 [JsonSerializable(typeof(List<ScriptCommand>))]
 [JsonSerializable(typeof(ScriptCalendar))]
+[JsonSerializable(typeof(Dictionary<string, ScriptCalendar>))]
 [JsonSerializable(typeof(ScriptTexts))]
 [JsonSerializable(typeof(List<ScriptMenuEntry>))]
 [JsonSerializable(typeof(ScriptTargets))]
@@ -216,11 +249,15 @@ internal static class ScriptJson
 
     public static JsonElement ToElement(ScriptState value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptState);
 
+    public static JsonElement ToElement(ScriptInitial value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptInitial);
+
     public static JsonElement ToElement(ScriptCommitResult value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptCommitResult);
 
     public static JsonElement ToElement(List<ScriptCommand> value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ListScriptCommand);
 
     public static JsonElement ToElement(ScriptCalendar value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptCalendar);
+
+    public static JsonElement ToElement(Dictionary<string, ScriptCalendar> value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.DictionaryStringScriptCalendar);
 
     public static JsonElement ToElement(ScriptTexts value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptTexts);
 

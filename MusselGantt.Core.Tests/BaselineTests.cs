@@ -9,15 +9,15 @@ public sealed class BaselineTests
     {
         var gantt = Create(Task("a", Nov(2), Nov(4)), Task("b", Nov(9), Nov(13)));
         var baseline = gantt.Snapshot;
-        gantt.SetDates("a", Nov(5), Nov(10));
-        gantt.SetDates("b", Nov(4), Nov(6));
+        gantt.SetDates("a", S(Nov(5)), F(Nov(10)));
+        gantt.SetDates("b", S(Nov(4)), F(Nov(6)));
 
         var comparison = gantt.Snapshot.CompareWith(baseline);
 
         Assert.Equal(new GanttVariance(3, 4, 1), comparison.GetVariance("a"));
         Assert.Equal(new GanttVariance(-3, -5, -2), comparison.GetVariance("b"));
         Assert.Equal(-2, comparison.GetVariance("b")!.Value.Duration);
-        Assert.Equal((Nov(2), Nov(4)), (comparison.GetBaseline("a")!.Start, comparison.GetBaseline("a")!.Finish));
+        Assert.Equal((S(Nov(2)), F(Nov(4))), (comparison.GetBaseline("a")!.Start, comparison.GetBaseline("a")!.Finish));
     }
 
     [Fact]
@@ -52,11 +52,11 @@ public sealed class BaselineTests
     {
         var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(4), "g"), Task("b", Nov(5), Nov(6), "g"));
         var baseline = gantt.Snapshot;
-        gantt.SetDates("b", Nov(5), Nov(10));
+        gantt.SetDates("b", S(Nov(5)), F(Nov(10)));
 
         var comparison = gantt.Snapshot.CompareWith(baseline);
 
-        Assert.Equal(Nov(6), comparison.GetBaseline("g")!.Finish);
+        Assert.Equal(F(Nov(6)), comparison.GetBaseline("g")!.Finish);
         Assert.Equal(new GanttVariance(0, 2, 2), comparison.GetVariance("g"));
     }
 
@@ -66,7 +66,7 @@ public sealed class BaselineTests
         var gantt = Create(Task("a", Nov(2), Nov(4)));
         var baseline = gantt.Snapshot;
         gantt.SetCalendar(new GanttCalendar { Days = [new GanttCalendarDay { Date = Nov(3), Kind = GanttDayKind.NonWorking }] });
-        gantt.SetFinish("a", Nov(5));
+        gantt.SetFinish("a", F(Nov(5)));
 
         var variance = gantt.Snapshot.CompareWith(baseline).GetVariance("a");
 
@@ -77,10 +77,10 @@ public sealed class BaselineTests
     public void DeadlinesAreMissedOnlyByLaterFinishes()
     {
         var gantt = Create(
-            Task("g", Nov(2), Nov(2)) with { Deadline = Nov(5) },
-            Task("a", Nov(2), Nov(4), "g") with { Deadline = Nov(4) },
-            Task("b", Nov(2), Nov(6), "g") with { Deadline = Nov(5) },
-            Milestone("m", Nov(9)) with { Deadline = Nov(6) },
+            Task("g", Nov(2), Nov(2)) with { Deadline = F(Nov(5)) },
+            Task("a", Nov(2), Nov(4), "g") with { Deadline = F(Nov(4)) },
+            Task("b", Nov(2), Nov(6), "g") with { Deadline = F(Nov(5)) },
+            Milestone("m", Nov(9)) with { Deadline = F(Nov(6)) },
             Task("c", Nov(2), Nov(30)));
 
         Assert.Equal(["g", "b", "m"], gantt.Snapshot.GetMissedDeadlines().Select(static x => x.Id));
@@ -93,7 +93,7 @@ public sealed class BaselineTests
         var events = new List<GanttChangedEventArgs>();
         gantt.Changed += (_, e) => events.Add(e);
 
-        gantt.Replace(gantt.Find("a")! with { Deadline = Nov(6) });
+        gantt.Replace(gantt.Find("a")! with { Deadline = F(Nov(6)) });
         gantt.Undo();
 
         Assert.Equal(GanttChangeParts.Deadline, events[0].GetTaskChanges("a"));
@@ -106,10 +106,10 @@ public sealed class BaselineTests
         var gantt = Create(Task("a", Nov(2), Nov(4)));
         gantt.SetProgress("a", 20);
 
-        gantt.Replace(gantt.Find("a")! with { Deadline = Nov(6) }, new GanttWriteOptions { History = GanttHistoryMode.Skip });
+        gantt.Replace(gantt.Find("a")! with { Deadline = F(Nov(6)) }, new GanttWriteOptions { History = GanttHistoryMode.Skip });
         gantt.Undo();
 
-        Assert.Equal((0, Nov(6)), (gantt.Find("a")!.Progress, gantt.Find("a")!.Deadline));
+        Assert.Equal((0, F(Nov(6))), (gantt.Find("a")!.Progress, gantt.Find("a")!.Deadline));
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class BaselineTests
         var json = gantt.ToJson();
         var baseline = gantt.Snapshot;
 
-        gantt.SetFinish("a", Nov(9));
+        gantt.SetFinish("a", F(Nov(9)));
 
         Assert.Equal(json, gantt.ToJson(baseline));
         Assert.NotEqual(json, gantt.ToJson());

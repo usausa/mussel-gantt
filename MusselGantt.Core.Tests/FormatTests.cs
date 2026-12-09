@@ -17,6 +17,30 @@ public sealed class FormatTests
         Assert.Equal("Sat 11/28/2026", TextFormats.DateWithDay(Nov(28), English));
     }
 
+    [Fact]
+    public void DateTimesShowTheClockAndAnEndAtMidnightIsTheEndOfTheDayBefore()
+    {
+        Assert.Equal("Mon 11/2/2026 8:00", TextFormats.DateTimeWithDay(Nov(2).ToDateTime(new TimeOnly(8, 0)), false, English));
+        Assert.Equal("Mon 11/2/2026 24:00", TextFormats.DateTimeWithDay(Nov(3).ToDateTime(TimeOnly.MinValue), true, English));
+        Assert.Equal("Tue 11/3/2026 0:00", TextFormats.DateTimeWithDay(Nov(3).ToDateTime(TimeOnly.MinValue), false, English));
+        Assert.Equal("11/2/2026 24:00", TextFormats.EditDateTime(Nov(3).ToDateTime(TimeOnly.MinValue), true, English));
+        Assert.Equal(("17:30", "24:00", "0:00"), (TextFormats.ClockText(Nov(2).ToDateTime(new TimeOnly(17, 30)), true), TextFormats.ClockText(Nov(3).ToDateTime(TimeOnly.MinValue), true), TextFormats.ClockText(Nov(3).ToDateTime(TimeOnly.MinValue), false)));
+    }
+
+    [Theory]
+    [InlineData("ja-JP", 8, 0, false)]
+    [InlineData("ja-JP", 0, 0, true)]
+    [InlineData("en-US", 13, 45, false)]
+    [InlineData("de-DE", 0, 0, true)]
+    public void EditedDateTimesReadBackToTheSameTime(string culture, int hour, int minute, bool end)
+    {
+        var language = MusselGanttOptions.Default.LanguageFor(CultureInfo.GetCultureInfo(culture));
+        var time = Nov(5).ToDateTime(new TimeOnly(hour, minute));
+
+        Assert.Null(TextFormats.ReadDateTime(TextFormats.EditDateTime(time, end, language), language, Nov(1), out var date, out var clock));
+        Assert.Equal(time, date.ToDateTime(TimeOnly.MinValue).Add(clock!.Value));
+    }
+
     [Theory]
     [InlineData("ja-JP", "MM/dd")]
     [InlineData("en-US", "M/d")]
@@ -49,9 +73,21 @@ public sealed class FormatTests
         var gantt = Create(Task("t", Nov(2), Nov(3)));
         gantt.Add(new GanttResource { Id = "a", Name = "Aoki" });
         gantt.Add(new GanttResource { Id = "b", Name = "Baba" });
-        gantt.Replace(gantt.Find("t")! with { ResourceIds = ["a", "b"] });
+        gantt.Replace(gantt.Find("t")! with { Assignments = [new("a"), new("b")] });
 
         Assert.Equal("Aoki,Baba", TextFormats.Resources(gantt.Snapshot, gantt.Find("t")!, English));
+    }
+
+    [Fact]
+    public void UnitsOtherThanAHundredFollowTheResourceName()
+    {
+        var gantt = Create(Task("t", Nov(2), Nov(3)));
+        gantt.Add(new GanttResource { Id = "a", Name = "Aoki" });
+        gantt.Add(new GanttResource { Id = "b", Name = "Baba" });
+        gantt.Add(new GanttResource { Id = "c", Name = "Chiba" });
+        gantt.Replace(gantt.Find("t")! with { Assignments = [new("a", 50), new("b"), new("c", 0)] });
+
+        Assert.Equal("Aoki[50%],Baba,Chiba[0%]", TextFormats.Resources(gantt.Snapshot, gantt.Find("t")!, English));
     }
 
     [Fact]
@@ -68,19 +104,19 @@ public sealed class FormatTests
     [InlineData(" 12d ", 12)]
     [InlineData("0", 0)]
     [InlineData("9999", 9999)]
-    public void DurationsAreRead(string text, int expected)
+    public void DurationsAreRead(string text, double expected)
     {
-        Assert.Null(TextFormats.ReadDuration(text, English, out var days));
-        Assert.Equal(expected, days);
+        Assert.Null(TextFormats.ReadDuration(text, English, GanttDurationUnit.WorkingDays, out var days, out var unit));
+        Assert.Equal((expected, GanttDurationUnit.WorkingDays), (days, unit));
     }
 
     [Fact]
     public void UnitsOfTheLanguageAreReadBesideD()
     {
-        Assert.Null(TextFormats.ReadDuration("5日", Japanese, out var japanese));
-        Assert.Null(TextFormats.ReadDuration("5d", Japanese, out var letter));
-        Assert.Equal((5, 5), (japanese, letter));
-        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadDuration("5日", English, out _)?.Kind);
+        Assert.Null(TextFormats.ReadDuration("5日", Japanese, GanttDurationUnit.WorkingDays, out var japanese, out _));
+        Assert.Null(TextFormats.ReadDuration("5d", Japanese, GanttDurationUnit.WorkingDays, out var letter, out _));
+        Assert.Equal((5.0, 5.0), (japanese, letter));
+        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadDuration("5日", English, GanttDurationUnit.WorkingDays, out _, out _)?.Kind);
     }
 
     [Theory]
@@ -93,13 +129,40 @@ public sealed class FormatTests
     [InlineData("5暦日")]
     public void OtherDurationsAreNotRead(string text)
     {
-        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadDuration(text, Japanese, out _)?.Kind);
+        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadDuration(text, Japanese, GanttDurationUnit.WorkingDays, out _, out _)?.Kind);
     }
 
     [Fact]
     public void LongDurationsAreOutOfRange()
     {
-        Assert.Equal(GanttReasonKind.OutOfRange, TextFormats.ReadDuration("10000", English, out _)?.Kind);
+        Assert.Equal(GanttReasonKind.OutOfRange, TextFormats.ReadDuration("10000", English, GanttDurationUnit.WorkingDays, out _, out _)?.Kind);
+    }
+
+    [Fact]
+    public void DurationsInHoursKeepTheUnit()
+    {
+        Assert.Null(TextFormats.ReadDuration("6h", English, GanttDurationUnit.WorkingDays, out var value, out var unit));
+        Assert.Equal((6.0, GanttDurationUnit.WorkingHours), (value, unit));
+    }
+
+    [Theory]
+    [InlineData("239976h", null)]
+    [InlineData("239977h", GanttReasonKind.OutOfRange)]
+    [InlineData("14398560m", null)]
+    [InlineData("14398561m", GanttReasonKind.OutOfRange)]
+    public void DurationsInHoursAndMinutesHaveTheLimitOfTheDays(string text, GanttReasonKind? expected)
+    {
+        Assert.Equal(expected, TextFormats.ReadDuration(text, English, GanttDurationUnit.WorkingDays, out _, out _)?.Kind);
+    }
+
+    [Theory]
+    [InlineData("+239976h", null)]
+    [InlineData("+239977h", GanttReasonKind.OutOfRange)]
+    [InlineData("-14398560m", null)]
+    [InlineData("-14398561m", GanttReasonKind.OutOfRange)]
+    public void LagsInHoursAndMinutesHaveTheLimitOfTheDays(string text, GanttReasonKind? expected)
+    {
+        Assert.Equal(expected, TextFormats.ReadLag(text, English, out _)?.Kind);
     }
 
     [Fact]

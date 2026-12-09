@@ -1,35 +1,63 @@
 namespace MusselGantt.Internal;
 
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+
+internal enum TimeSide
+{
+    Start,
+    Finish,
+    Point
+}
 
 internal sealed class WorkCalendar
 {
+    private const long TicksPerMinute = TimeSpan.TicksPerMinute;
+
+    private const int MinutesPerDay = 1440;
+
     private static readonly ConditionalWeakTable<GanttCalendar, WorkCalendar> Cache = new();
 
-    private readonly bool[] working = new bool[7];
+    private readonly DaySchedule[] weekdays = new DaySchedule[7];
 
-    private readonly int perWeek;
+    private readonly int[] blockDays = new int[8];
+
+    private readonly long[] blockMinutes = new long[8];
 
     private readonly Dictionary<int, GanttCalendarDay> days = [];
 
-    private readonly int[] changedDays;
+    private readonly Dictionary<int, DaySchedule> exceptions = [];
 
-    private readonly int[] changeSums;
+    private readonly int[] exceptionDays;
+
+    private readonly int[] dayChanges;
+
+    private readonly long[] minuteChanges;
+
+    private readonly DaySchedule nominal;
 
     private WorkCalendar(GanttCalendar calendar)
     {
-        Array.Fill(working, true);
-        foreach (var day in calendar.NonWorkingDays)
+        var standard = DaySchedule.Of(calendar.WorkingTimes);
+        Array.Fill(weekdays, standard);
+        foreach (var weekDay in calendar.WeekDays.IsDefault ? [] : calendar.WeekDays)
         {
-            if (day is >= DayOfWeek.Sunday and <= DayOfWeek.Saturday)
+            if (weekDay.Day is >= DayOfWeek.Sunday and <= DayOfWeek.Saturday)
             {
-                working[(int)day] = false;
+                weekdays[(int)weekDay.Day] = DaySchedule.Of(weekDay.WorkingTimes);
             }
         }
 
-        perWeek = working.Count(static x => x);
-        var changes = new SortedDictionary<int, int>();
-        foreach (var entry in calendar.Days)
+        nominal = standard.IsWorking ? standard : Array.Find(weekdays, static x => x.IsWorking) ?? DaySchedule.FullDay;
+        for (var i = 0; i < 7; i++)
+        {
+            var schedule = weekdays[Dates.Weekday(i)];
+            blockDays[i + 1] = blockDays[i] + (schedule.IsWorking ? 1 : 0);
+            blockMinutes[i + 1] = blockMinutes[i] + schedule.Minutes;
+        }
+
+        var changes = new SortedDictionary<int, (int Days, long Minutes)>();
+        foreach (var entry in calendar.Days.IsDefault ? [] : calendar.Days)
         {
             var number = entry.Date.DayNumber;
             if (!days.TryAdd(number, entry))
@@ -37,36 +65,40 @@ internal sealed class WorkCalendar
                 continue;
             }
 
-            var rule = working[Dates.Weekday(number)];
-            var effective = entry.Kind switch
+            var rule = weekdays[Dates.Weekday(number)];
+            var schedule = entry.Kind switch
             {
-                GanttDayKind.NonWorking => false,
-                GanttDayKind.Working => true,
+                GanttDayKind.NonWorking => DaySchedule.None,
+                GanttDayKind.Working when !entry.WorkingTimes.IsDefaultOrEmpty => DaySchedule.Of(entry.WorkingTimes),
+                GanttDayKind.Working => rule.IsWorking ? rule : nominal,
                 _ => rule
             };
-            if (effective != rule)
+            if (!schedule.SameAs(rule))
             {
-                changes[number] = effective ? 1 : -1;
+                exceptions[number] = schedule;
+                changes[number] = ((schedule.IsWorking ? 1 : 0) - (rule.IsWorking ? 1 : 0), schedule.Minutes - rule.Minutes);
             }
         }
 
-        changedDays = [.. changes.Keys];
-        changeSums = new int[changedDays.Length + 1];
-        var i = 0;
-        foreach (var change in changes.Values)
+        exceptionDays = [.. changes.Keys];
+        dayChanges = new int[exceptionDays.Length + 1];
+        minuteChanges = new long[exceptionDays.Length + 1];
+        var index = 0;
+        foreach (var (dayChange, minuteChange) in changes.Values)
         {
-            changeSums[i + 1] = changeSums[i] + change;
-            i++;
+            dayChanges[index + 1] = dayChanges[index] + dayChange;
+            minuteChanges[index + 1] = minuteChanges[index] + minuteChange;
+            index++;
         }
     }
 
     public static WorkCalendar For(GanttCalendar calendar) => Cache.GetValue(calendar, static x => new WorkCalendar(x));
 
-    public bool IsWorking(DateOnly date) => IsWorking(date.DayNumber);
+    public bool IsWorking(DateOnly date) => ScheduleOf(date.DayNumber).IsWorking;
 
     public GanttCalendarDay? FindDay(DateOnly date) => days.GetValueOrDefault(date.DayNumber);
 
-    public int Count(DateOnly from, DateOnly to) => to < from ? 0 : Count(from.DayNumber, to.DayNumber);
+    public int Count(DateOnly from, DateOnly to) => to < from ? 0 : (int)(WorkDaysBefore(to.DayNumber + 1) - WorkDaysBefore(from.DayNumber));
 
     public int Between(DateOnly from, DateOnly to) =>
         to >= from ? Count(from, to) - (IsWorking(from) ? 1 : 0) : -(Count(to, from) - (IsWorking(to) ? 1 : 0));
@@ -74,88 +106,102 @@ internal sealed class WorkCalendar
     public DateOnly Add(DateOnly date, long count)
     {
         var day = date.DayNumber;
-        if (count == 0)
+        var index = count switch
         {
-            return IsWorking(day) ? date : Forward(day, 1);
-        }
-
-        return count > 0 ? Forward(day, count) : Backward(day, -count);
+            0 => WorkDaysBefore(day),
+            > 0 => WorkDaysBefore(day + 1) + count - 1,
+            _ => WorkDaysBefore(day) + count
+        };
+        return DateOnly.FromDayNumber(DayOfIndex(index));
     }
 
-    public DateOnly FinishOf(DateOnly start, int duration) => IsWorking(start) ? Add(start, duration - 1) : Add(start, duration);
+    public ReadOnlySpan<int> ExceptionDays => exceptionDays;
 
-    public DateOnly StartFor(DateOnly finish, int duration) => Add(Add(finish, 0), -(duration - 1));
+    public IEnumerable<GanttCalendarDay> SpecifiedDays => days.Values;
 
-    private bool IsWorking(int day) =>
-        (days.TryGetValue(day, out var entry) && (entry.Kind != GanttDayKind.Default)) ? entry.Kind == GanttDayKind.Working : working[Dates.Weekday(day)];
+    public ImmutableArray<GanttWorkingTime> NominalTimes => nominal.Times();
 
-    private int Count(int from, int to)
+    public ImmutableArray<GanttWorkingTime> WorkingTimesOf(DateOnly date) => ScheduleOf(date.DayNumber).Times();
+
+    public ImmutableArray<GanttWorkingTime> WeekTimes(DayOfWeek day) => weekdays[(int)day].Times();
+
+    public DateTime DayStart(DateOnly date) => Combine(date.DayNumber, Nominal(date.DayNumber).Bounds[0] * TicksPerMinute);
+
+    public DateTime DayEnd(DateOnly date) => Combine(date.DayNumber, Nominal(date.DayNumber).Bounds[^1] * TicksPerMinute);
+
+    public DateTime Place(DateOnly date, bool end) => end ? DayEnd(date) : DayStart(date);
+
+    public long Ticks(DateTime time)
     {
-        var length = to - from + 1;
-        var count = (length / 7) * perWeek;
-        var weekday = Dates.Weekday(from);
-        for (var i = 0; i < length % 7; i++)
-        {
-            if (working[(weekday + i) % 7])
-            {
-                count++;
-            }
-        }
-
-        return count + ChangesBetween(from, to);
+        var (day, offset) = Split(time);
+        return (MinutesBefore(day) * TicksPerMinute) + ScheduleOf(day).Worked(offset);
     }
 
-    private int ChangesBetween(int from, int to)
+    public double Days(DateTime time)
     {
-        if (changedDays.Length == 0)
-        {
-            return 0;
-        }
-
-        return changeSums[LowerBound(to + 1)] - changeSums[LowerBound(from)];
+        var (day, offset) = Split(time);
+        var schedule = ScheduleOf(day);
+        var fraction = schedule.IsWorking ? schedule.Worked(offset) / (double)(schedule.Minutes * TicksPerMinute) : 0;
+        return WorkDaysBefore(day) + fraction;
     }
 
-    private int LowerBound(int day)
-    {
-        var index = Array.BinarySearch(changedDays, day);
-        return index >= 0 ? index : ~index;
-    }
+    public double Days(DateTime from, DateTime to) => Days(to) - Days(from);
 
-    private int Estimate(long count) => perWeek == 0 ? Dates.SearchDays : (int)Math.Min(Dates.MaxDay, ((count / perWeek) + 2) * 7);
+    public TimeSpan WorkingTime(DateTime from, DateTime to) => new(Ticks(to) - Ticks(from));
 
-    private DateOnly Forward(int day, long count)
+    public int Compare(DateTime x, DateTime y) => x == y ? 0 : Ticks(x).CompareTo(Ticks(y));
+
+    public DateTime Snap(DateTime time, TimeSide side) => side switch
     {
-        var first = day + 1;
-        if (first > Dates.MaxDay)
+        TimeSide.Point => IsOnWorkingTime(time) ? time : At(Ticks(time), TimeSide.Start),
+        _ => At(Ticks(time), side)
+    };
+
+    public DateTime AddDays(DateTime time, double count, TimeSide side) => AtDays(Days(time) + count, Resolve(time, side));
+
+    public DateTime AddTime(DateTime time, long ticks, TimeSide side) => At(Ticks(time) + ticks, Resolve(time, side));
+
+    public DateTime AddElapsed(DateTime time, double count, TimeSide side)
+    {
+        var ticks = Math.Round(count * TimeSpan.TicksPerDay, MidpointRounding.AwayFromZero);
+        var result = time.Ticks + ticks;
+        if (Double.IsNaN(result) || (result < 0) || (result > DateTime.MaxValue.Ticks))
         {
             throw Dates.OutOfRange();
         }
 
-        var high = (int)Math.Min(Dates.MaxDay, (long)first + Estimate(count) - 1);
-        long found = Count(first, high);
-        while (found < count)
+        return Snap(new DateTime((long)result), side);
+    }
+
+    public DateTime AtDays(double position, TimeSide side)
+    {
+        var whole = Math.Floor(position);
+        if (Double.IsNaN(whole) || (whole < 0) || (whole > Int32.MaxValue))
         {
-            if (high == Dates.MaxDay)
-            {
-                throw Dates.OutOfRange();
-            }
-
-            var next = Math.Min(Dates.MaxDay, high + Dates.SearchDays);
-            var more = Count(high + 1, next);
-            if ((more == 0) && (next - high >= Dates.SearchDays))
-            {
-                throw Dates.NoWorkingDay();
-            }
-
-            found += more;
-            high = next;
+            throw Dates.OutOfRange();
         }
 
-        var low = first;
+        var day = DayOfIndex((long)whole);
+        var schedule = ScheduleOf(day);
+        var minutes = (long)Math.Round((position - whole) * schedule.Minutes, MidpointRounding.AwayFromZero);
+        return At((MinutesBefore(day) + minutes) * TicksPerMinute, side);
+    }
+
+    public DateTime At(long ticks, TimeSide side)
+    {
+        var finish = side == TimeSide.Finish;
+        if ((ticks < 0) || (finish && (ticks == 0)) || (ticks > MinutesBefore(Dates.MaxDay + 1) * TicksPerMinute) || (!finish && (ticks == MinutesBefore(Dates.MaxDay + 1) * TicksPerMinute)))
+        {
+            throw Dates.OutOfRange();
+        }
+
+        var low = 0;
+        var high = Dates.MaxDay;
         while (low < high)
         {
             var middle = low + ((high - low) / 2);
-            if (Count(first, middle) >= count)
+            var after = MinutesBefore(middle + 1) * TicksPerMinute;
+            if (finish ? after >= ticks : after > ticks)
             {
                 high = middle;
             }
@@ -165,51 +211,229 @@ internal sealed class WorkCalendar
             }
         }
 
-        return DateOnly.FromDayNumber(low);
+        var offset = ticks - (MinutesBefore(low) * TicksPerMinute);
+        var schedule = ScheduleOf(low);
+        return Combine(low, finish ? schedule.FinishTime(offset) : schedule.StartTime(offset));
     }
 
-    private DateOnly Backward(int day, long count)
+    private static (int Day, long Offset) Split(DateTime time) => ((int)(time.Ticks / TimeSpan.TicksPerDay), time.Ticks % TimeSpan.TicksPerDay);
+
+    private static DateTime Combine(int day, long offset)
     {
-        var last = day - 1;
-        if (last < 0)
+        var ticks = (day * TimeSpan.TicksPerDay) + offset;
+        return ticks > DateTime.MaxValue.Ticks ? throw Dates.OutOfRange() : new DateTime(ticks);
+    }
+
+    private TimeSide Resolve(DateTime time, TimeSide side)
+    {
+        if (side != TimeSide.Point)
+        {
+            return side;
+        }
+
+        var (day, offset) = Split(time);
+        var bounds = ScheduleOf(day).Bounds;
+        for (var i = 0; i < bounds.Length; i += 2)
+        {
+            if (offset == bounds[i] * TicksPerMinute)
+            {
+                return TimeSide.Start;
+            }
+
+            if (offset == bounds[i + 1] * TicksPerMinute)
+            {
+                return TimeSide.Finish;
+            }
+        }
+
+        return (offset == 0) && EndsAtMidnight(day - 1) ? TimeSide.Finish : TimeSide.Start;
+    }
+
+    private bool IsOnWorkingTime(DateTime time)
+    {
+        var (day, offset) = Split(time);
+        var bounds = ScheduleOf(day).Bounds;
+        for (var i = 0; i < bounds.Length; i += 2)
+        {
+            if ((offset >= bounds[i] * TicksPerMinute) && (offset <= bounds[i + 1] * TicksPerMinute))
+            {
+                return true;
+            }
+        }
+
+        return (offset == 0) && EndsAtMidnight(day - 1);
+    }
+
+    private bool EndsAtMidnight(int day) => (day >= 0) && (ScheduleOf(day).Bounds is [.., MinutesPerDay]);
+
+    private DaySchedule ScheduleOf(int day) => exceptions.TryGetValue(day, out var schedule) ? schedule : weekdays[Dates.Weekday(day)];
+
+    private DaySchedule Nominal(int day)
+    {
+        var schedule = ScheduleOf(day);
+        return schedule.IsWorking ? schedule : nominal;
+    }
+
+    private long WorkDaysBefore(int day)
+    {
+        var (weeks, rest) = Math.DivRem(day, 7);
+        return (weeks * blockDays[7]) + blockDays[rest] + dayChanges[LowerBound(day)];
+    }
+
+    private long MinutesBefore(int day)
+    {
+        var (weeks, rest) = Math.DivRem(day, 7);
+        return (weeks * blockMinutes[7]) + blockMinutes[rest] + minuteChanges[LowerBound(day)];
+    }
+
+    private int LowerBound(int day)
+    {
+        if (exceptionDays.Length == 0)
+        {
+            return 0;
+        }
+
+        var index = Array.BinarySearch(exceptionDays, day);
+        return index >= 0 ? index : ~index;
+    }
+
+    private int DayOfIndex(long index)
+    {
+        if ((index < 0) || (WorkDaysBefore(Dates.MaxDay + 1) <= index))
         {
             throw Dates.OutOfRange();
         }
 
-        var low = (int)Math.Max(0, (long)last - Estimate(count) + 1);
-        long found = Count(low, last);
-        while (found < count)
-        {
-            if (low == 0)
-            {
-                throw Dates.OutOfRange();
-            }
-
-            var next = Math.Max(0, low - Dates.SearchDays);
-            var more = Count(next, low - 1);
-            if ((more == 0) && (low - next >= Dates.SearchDays))
-            {
-                throw Dates.NoWorkingDay();
-            }
-
-            found += more;
-            low = next;
-        }
-
-        var high = last;
+        var low = 0;
+        var high = Dates.MaxDay;
         while (low < high)
         {
-            var middle = low + ((high - low + 1) / 2);
-            if (Count(middle, last) >= count)
+            var middle = low + ((high - low) / 2);
+            if (WorkDaysBefore(middle + 1) > index)
             {
-                low = middle;
+                high = middle;
             }
             else
             {
-                high = middle - 1;
+                low = middle + 1;
             }
         }
 
-        return DateOnly.FromDayNumber(low);
+        return low;
+    }
+
+    private sealed class DaySchedule
+    {
+        private DaySchedule(int[] bounds)
+        {
+            Bounds = bounds;
+            for (var i = 0; i < bounds.Length; i += 2)
+            {
+                Minutes += bounds[i + 1] - bounds[i];
+            }
+        }
+
+        public static DaySchedule None { get; } = new([]);
+
+        public static DaySchedule FullDay { get; } = new([0, MinutesPerDay]);
+
+        public int[] Bounds { get; }
+
+        public int Minutes { get; }
+
+        public bool IsWorking => Minutes > 0;
+
+        public static DaySchedule Of(ImmutableArray<GanttWorkingTime> times)
+        {
+            if (times.IsDefaultOrEmpty)
+            {
+                return None;
+            }
+
+            var ranges = times
+                .Select(static x => (Start: Math.Clamp((int)(x.Start.Ticks / TicksPerMinute), 0, MinutesPerDay), End: Math.Clamp((int)(x.End.Ticks / TicksPerMinute), 0, MinutesPerDay)))
+                .Where(static x => x.Start < x.End)
+                .OrderBy(static x => x.Start)
+                .ToList();
+            var bounds = new List<int>(ranges.Count * 2);
+            foreach (var (start, end) in ranges)
+            {
+                if ((bounds.Count > 0) && (start <= bounds[^1]))
+                {
+                    bounds[^1] = Math.Max(bounds[^1], end);
+                }
+                else
+                {
+                    bounds.Add(start);
+                    bounds.Add(end);
+                }
+            }
+
+            return bounds.Count == 0 ? None : new DaySchedule([.. bounds]);
+        }
+
+        public bool SameAs(DaySchedule other) => Bounds.AsSpan().SequenceEqual(other.Bounds);
+
+        public ImmutableArray<GanttWorkingTime> Times()
+        {
+            var builder = ImmutableArray.CreateBuilder<GanttWorkingTime>(Bounds.Length / 2);
+            for (var i = 0; i < Bounds.Length; i += 2)
+            {
+                builder.Add(new GanttWorkingTime(TimeSpan.FromMinutes(Bounds[i]), TimeSpan.FromMinutes(Bounds[i + 1])));
+            }
+
+            return builder.MoveToImmutable();
+        }
+
+        public long Worked(long offset)
+        {
+            long worked = 0;
+            for (var i = 0; i < Bounds.Length; i += 2)
+            {
+                var start = Bounds[i] * TicksPerMinute;
+                if (offset <= start)
+                {
+                    break;
+                }
+
+                worked += Math.Min(offset, Bounds[i + 1] * TicksPerMinute) - start;
+            }
+
+            return worked;
+        }
+
+        public long StartTime(long worked)
+        {
+            long total = 0;
+            for (var i = 0; i < Bounds.Length; i += 2)
+            {
+                var length = (Bounds[i + 1] - Bounds[i]) * TicksPerMinute;
+                if (worked < total + length)
+                {
+                    return (Bounds[i] * TicksPerMinute) + (worked - total);
+                }
+
+                total += length;
+            }
+
+            return Bounds[^1] * TicksPerMinute;
+        }
+
+        public long FinishTime(long worked)
+        {
+            long total = 0;
+            for (var i = 0; i < Bounds.Length; i += 2)
+            {
+                var length = (Bounds[i + 1] - Bounds[i]) * TicksPerMinute;
+                if (worked <= total + length)
+                {
+                    return (Bounds[i] * TicksPerMinute) + (worked - total);
+                }
+
+                total += length;
+            }
+
+            return Bounds[^1] * TicksPerMinute;
+        }
     }
 }

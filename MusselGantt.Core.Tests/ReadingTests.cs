@@ -71,6 +71,32 @@ public sealed class ReadingTests
     }
 
     [Theory]
+    [InlineData("en-US", "11/5/2025 10:30", "2025-11-05", "10:30")]
+    [InlineData("en-US", "Thu 11/5/2026 8:05", "2026-11-05", "08:05")]
+    [InlineData("ja-JP", "２０２６/１１/５\u3000１３：１５", "2026-11-05", "13:15")]
+    [InlineData("de-DE", "5.11.2025 24:00", "2025-11-05", "1.00:00")]
+    [InlineData("en-US", "11/5/2025", "2025-11-05", null)]
+    [InlineData("en-US", " 9:45 ", "2026-11-02", "09:45")]
+    public void DateTimesAreReadWithAnOptionalTimeAndATimeAloneTakesTheReferenceDay(string culture, string text, string expectedDate, string? expectedTime)
+    {
+        Assert.Null(TextFormats.ReadDateTime(text, Language(culture), Reference, out var date, out var time));
+        Assert.Equal((DateOnly.Parse(expectedDate, CultureInfo.InvariantCulture), expectedTime is null ? null : TimeSpan.Parse(expectedTime, CultureInfo.InvariantCulture)), (date, time));
+    }
+
+    [Theory]
+    [InlineData("11/5/2025 24:30")]
+    [InlineData("11/5/2025 10:60")]
+    [InlineData("11/5/2025 25:00")]
+    [InlineData("11/5/2025 123:00")]
+    [InlineData("11/45/2025 10:00")]
+    [InlineData("10:00 11/5/2025")]
+    [InlineData("11/5/2025 10:5")]
+    public void OtherTextIsNotADateTime(string text)
+    {
+        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadDateTime(text, English, Reference, out _, out _)?.Kind);
+    }
+
+    [Theory]
     [InlineData("1/5")]
     [InlineData("0105")]
     [InlineData("1月5日")]
@@ -153,10 +179,23 @@ public sealed class ReadingTests
     {
         Assert.Null(TextFormats.ReadLag("＋３日", Japanese, out var lag));
         Assert.Null(TextFormats.ReadLag("ー２暦日", Japanese, out var lead));
-        Assert.Null(TextFormats.ReadDuration("１２日", Japanese, out var days));
+        Assert.Null(TextFormats.ReadDuration("１２日", Japanese, GanttDurationUnit.WorkingDays, out var days, out _));
         Assert.Null(TextFormats.ReadProgress("５０％", Japanese, out var progress));
 
-        Assert.Equal((new GanttLag(3), new GanttLag(-2, GanttLagUnit.CalendarDays), 12, 50), (lag, lead, days, progress));
+        Assert.Equal((new GanttLag(3), new GanttLag(-2, GanttLagUnit.CalendarDays), 12.0, 50), (lag, lead, days, progress));
+    }
+
+    [Fact]
+    public void UnitsAreWholePercentsOfZeroOrMore()
+    {
+        Assert.Null(TextFormats.ReadUnits("５０％", Japanese, out var half));
+        Assert.Null(TextFormats.ReadUnits(" 300 ", English, out var team));
+        Assert.Null(TextFormats.ReadUnits("0%", English, out var none));
+
+        Assert.Equal((50, 300, 0), (half, team, none));
+        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadUnits("12.5%", English, out _)?.Kind);
+        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadUnits("-10%", English, out _)?.Kind);
+        Assert.Equal(GanttReasonKind.Unreadable, TextFormats.ReadUnits("%", English, out _)?.Kind);
     }
 
     [Fact]

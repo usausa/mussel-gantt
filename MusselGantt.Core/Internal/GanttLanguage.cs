@@ -6,6 +6,10 @@ internal sealed record GanttLanguage(string WorkingDayUnit, string CalendarDayUn
 {
     public CultureInfo Culture { get; init; } = CultureInfo.InvariantCulture;
 
+    public string WorkingHourUnit { get; init; } = "h";
+
+    public string WorkingMinuteUnit { get; init; } = "m";
+
     public string MonthDayPattern { get; init; } = "M/d";
 
     public string DateWithDayFormat { get; init; } = "{0}";
@@ -19,6 +23,12 @@ internal sealed record GanttLanguage(string WorkingDayUnit, string CalendarDayUn
     public string QuarterFormat { get; init; } = "{3}";
 
     public string WeekFormat { get; init; } = "{4}";
+
+    public string HourFormat { get; init; } = "{0}";
+
+    public string MinuteFormat { get; init; } = "{1}";
+
+    public string DateTimeFormat { get; init; } = "{0} {1}";
 
     public DateRules Dates { get; init; } = DateRules.None;
 

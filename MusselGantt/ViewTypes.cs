@@ -30,9 +30,21 @@ public enum GanttProgressDate
     Today
 }
 
-public readonly record struct GanttTimeRange(DateOnly Start, DateOnly End);
+public enum GanttPrecision
+{
+    Day,
+    Hour
+}
 
-public readonly record struct GanttScrollPosition(DateOnly Date, double Top);
+public enum GanttViewMode
+{
+    Tasks,
+    Resources
+}
+
+public readonly record struct GanttTimeRange(DateTime Start, DateTime End);
+
+public readonly record struct GanttScrollPosition(DateTime Date, double Top);
 
 public readonly record struct GanttLegendItem(string Id, string Name, string Color);
 
@@ -103,9 +115,9 @@ public sealed record GanttSelection
 
 public sealed record GanttMarker
 {
-    public required DateOnly Start { get; init; }
+    public required DateTime Start { get; init; }
 
-    public DateOnly? Finish { get; init; }
+    public DateTime? Finish { get; init; }
 
     public string Text { get; init; } = string.Empty;
 

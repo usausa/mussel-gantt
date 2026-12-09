@@ -18,13 +18,13 @@ public sealed class BindingIntakeTests
         var changes = new List<GanttChangedEventArgs>();
         gantt.Changed += (_, e) => changes.Add(e);
 
-        project.Jobs[0].End = At(Nov(5));
+        project.Jobs[0].End = F(Nov(5));
 
-        Assert.Equal(Nov(5), gantt.Find("1")!.Finish);
-        Assert.Equal((At(Nov(6)), At(Nov(9))), (project.Jobs[1].Begin, project.Jobs[1].End));
+        Assert.Equal(F(Nov(5)), gantt.Find("1")!.Finish);
+        Assert.Equal((S(Nov(6)), F(Nov(9))), (project.Jobs[1].Begin, project.Jobs[1].End));
         Assert.Equal(GanttChangeOrigin.Api, Assert.Single(changes).Origin);
         gantt.Undo();
-        Assert.Equal(Nov(5), gantt.Find("1")!.Finish);
+        Assert.Equal(F(Nov(5)), gantt.Find("1")!.Finish);
         Assert.False(gantt.CanUndo);
     }
 
@@ -36,7 +36,7 @@ public sealed class BindingIntakeTests
         BindAll(gantt, project);
         var changed = 0;
         gantt.Changed += (_, _) => changed++;
-        Assert.Throws<GanttException>(() => project.Jobs[0].Begin = At(Nov(5)));
+        Assert.Throws<GanttException>(() => project.Jobs[0].Begin = S(Nov(5)));
 
         project.Jobs[0].Memo = "x";
 
@@ -50,13 +50,13 @@ public sealed class BindingIntakeTests
         var gantt = new Gantt();
         BindAll(gantt, project);
 
-        Assert.Throws<GanttException>(() => project.Jobs[0].Begin = At(Nov(5)));
-        Assert.Equal(Nov(2), gantt.Find("1")!.Start);
+        Assert.Throws<GanttException>(() => project.Jobs[0].Begin = S(Nov(5)));
+        Assert.Equal(S(Nov(2)), gantt.Find("1")!.Start);
         project.Jobs[1].Title = "z";
         Assert.Equal("z", gantt.Find("2")!.Name);
-        project.Jobs[0].End = At(Nov(6));
+        project.Jobs[0].End = F(Nov(6));
 
-        Assert.Equal((Nov(5), Nov(6)), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish));
+        Assert.Equal((S(Nov(5)), F(Nov(6))), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish));
     }
 
     [Fact]
@@ -84,13 +84,13 @@ public sealed class BindingIntakeTests
 
         using (gantt.BeginUpdate())
         {
-            project.Jobs[0].Begin = At(Nov(5));
-            project.Jobs[0].End = At(Nov(6));
-            Assert.Equal((0, Nov(2)), (changed, gantt.Find("1")!.Start));
+            project.Jobs[0].Begin = S(Nov(5));
+            project.Jobs[0].End = F(Nov(6));
+            Assert.Equal((0, S(Nov(2))), (changed, gantt.Find("1")!.Start));
         }
 
         Assert.Equal(1, changed);
-        Assert.Equal((Nov(5), Nov(6)), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish));
+        Assert.Equal((S(Nov(5)), F(Nov(6))), (gantt.Find("1")!.Start, gantt.Find("1")!.Finish));
         Assert.False(gantt.CanUndo);
     }
 
@@ -106,12 +106,12 @@ public sealed class BindingIntakeTests
         using (gantt.BeginUpdate())
         {
             project.Jobs[1].Title = "renamed";
-            gantt.SetFinish("1", Nov(4));
+            gantt.SetFinish("1", F(Nov(4)));
         }
 
-        Assert.Equal(("renamed", At(Nov(4))), seen[0]);
+        Assert.Equal(("renamed", S(Nov(4))), seen[0]);
         Assert.Equal("renamed", gantt.Find("2")!.Name);
-        Assert.Equal(gantt.Find("2")!.Start, DateOnly.FromDateTime(project.Jobs[1].Begin));
+        Assert.Equal(gantt.Find("2")!.Start, project.Jobs[1].Begin);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class BindingIntakeTests
 
         Assert.Equal(["1", "6", "2", "5", "3"], gantt.Snapshot.Tasks.Select(static x => x.Id));
         Assert.Equal([1, 6, 2, 5, 3], project.Jobs.Select(static x => x.Id));
-        Assert.Equal(At(Nov(4)), project.Jobs[0].End);
+        Assert.Equal(F(Nov(4)), project.Jobs[0].End);
         Assert.False(gantt.CanUndo);
     }
 
@@ -145,7 +145,7 @@ public sealed class BindingIntakeTests
         }
 
         Assert.Equal(["10", "1", "11", "2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
-        Assert.Equal((At(Nov(2)), At(Nov(6))), (project.Jobs[0].Begin, project.Jobs[0].End));
+        Assert.Equal((S(Nov(2)), F(Nov(6))), (project.Jobs[0].Begin, project.Jobs[0].End));
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class BindingIntakeTests
         Assert.Equal(["101", "102", "3"], gantt.Snapshot.Tasks.Select(static x => x.Id));
         Assert.Equal((101, 102), (project.Jobs[1].ParentId, project.Steps[0].From));
         gantt.Undo();
-        Assert.Equal(Nov(4), gantt.Find("3")!.Start);
+        Assert.Equal(S(Nov(4)), gantt.Find("3")!.Start);
         Assert.Equal("102", gantt.Snapshot.Dependencies[0].PredecessorId);
     }
 
@@ -275,9 +275,9 @@ public sealed class BindingIntakeTests
         binding.Refresh();
 
         Assert.Equal(["11", "3", "9"], gantt.Snapshot.Tasks.Select(static x => x.Id));
-        Assert.Equal(Nov(4), gantt.Find("11")!.Finish);
+        Assert.Equal(F(Nov(4)), gantt.Find("11")!.Finish);
         gantt.Undo();
-        Assert.Equal(Nov(4), gantt.Find("3")!.Start);
+        Assert.Equal(S(Nov(4)), gantt.Find("3")!.Start);
         Assert.Equal(["11", "3", "9"], gantt.Snapshot.Tasks.Select(static x => x.Id));
     }
 
@@ -305,12 +305,12 @@ public sealed class BindingIntakeTests
         var changed = 0;
         gantt.Changed += (_, _) => changed++;
 
-        gantt.SetDates("1", Nov(4), Nov(5));
+        gantt.SetDates("1", S(Nov(4)), F(Nov(5)));
         gantt.Undo();
 
         Assert.Equal(2, changed);
         Assert.False(gantt.CanUndo);
-        Assert.Equal(At(Nov(2)), project.Jobs[0].Begin);
+        Assert.Equal(S(Nov(2)), project.Jobs[0].Begin);
     }
 
     [Fact]
@@ -323,8 +323,8 @@ public sealed class BindingIntakeTests
         project.Steps.Add(new Step { From = 1, To = 3 });
         Assert.Equal(("1", "3"), (gantt.Snapshot.Dependencies[0].PredecessorId, gantt.Snapshot.Dependencies[0].SuccessorId));
         project.Steps[0].Lag = 2;
-        Assert.True(gantt.Find("3")!.Start > Nov(4));
-        Assert.Equal(gantt.Find("3")!.Start, DateOnly.FromDateTime(project.Jobs[2].Begin));
+        Assert.True(gantt.Find("3")!.Start > S(Nov(4)));
+        Assert.Equal(gantt.Find("3")!.Start, project.Jobs[2].Begin);
         project.Steps[0].From = 2;
         Assert.Equal(("2", 2), (gantt.Snapshot.Dependencies[0].PredecessorId, gantt.Snapshot.Dependencies[0].Lag.Value));
         Assert.Single(project.Steps);
@@ -348,19 +348,19 @@ public sealed class BindingIntakeTests
 
         project.Members.Add(new Member { Id = 2, Name = "B" });
         project.Duties.Add(new Duty { JobId = 1, MemberId = 2 });
-        Assert.Equal(["1", "2"], gantt.Find("1")!.ResourceIds);
+        Assert.Equal(["1", "2"], gantt.Find("1")!.Assignments.Select(static x => x.ResourceId));
         project.Members[0].Name = "Ann";
         project.Members[1].Id = 20;
         Assert.Equal(("Ann", 20), (gantt.Snapshot.Resources[0].Name, project.Duties[1].MemberId));
-        Assert.Equal(["1", "20"], gantt.Find("1")!.ResourceIds);
+        Assert.Equal(["1", "20"], gantt.Find("1")!.Assignments.Select(static x => x.ResourceId));
         project.Duties[0].JobId = 2;
-        Assert.Equal(["20"], gantt.Find("1")!.ResourceIds);
-        Assert.Equal(["1"], gantt.Find("2")!.ResourceIds);
+        Assert.Equal(["20"], gantt.Find("1")!.Assignments.Select(static x => x.ResourceId));
+        Assert.Equal(["1"], gantt.Find("2")!.Assignments.Select(static x => x.ResourceId));
         project.Members.RemoveAt(0);
         project.Members.Insert(0, new Member { Id = 3, Name = "C" });
 
         Assert.Equal(["3", "20"], gantt.Snapshot.Resources.Select(static x => x.Id));
-        Assert.Empty(gantt.Find("2")!.ResourceIds);
+        Assert.Empty(gantt.Find("2")!.Assignments);
         Assert.Single(project.Duties);
     }
 
@@ -382,7 +382,7 @@ public sealed class BindingIntakeTests
             project.Duties.Add(new Duty { JobId = 1, MemberId = 1 });
         }
 
-        Assert.Equal(["1"], gantt.Find("1")!.ResourceIds);
+        Assert.Equal(["1"], gantt.Find("1")!.Assignments.Select(static x => x.ResourceId));
         Assert.Equal([1], project.Duties.Select(static x => x.JobId));
         Assert.Throws<GanttException>(() => project.Duties.Add(new Duty { JobId = 9, MemberId = 1 }));
     }
@@ -480,18 +480,18 @@ public sealed class BindingIntakeTests
     {
         var job = Item(1, "a", Nov(2), Nov(3));
         job.Limit = GanttConstraintType.StartNoEarlierThan;
-        job.LimitDate = At(Nov(9));
+        job.LimitDate = S(Nov(9));
         var project = new Project { Jobs = [job] };
         var gantt = new Gantt();
         gantt.Bind(project).Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Constraint(static x => x.Limit, static x => x.LimitDate));
-        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(9)), gantt.Find("1")!.Constraint);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(9))), gantt.Find("1")!.Constraint);
 
-        job.LimitDate = At(Nov(16));
-        Assert.Equal((At(Nov(16)), At(Nov(17))), (job.Begin, job.End));
+        job.LimitDate = S(Nov(16));
+        Assert.Equal((S(Nov(16)), F(Nov(17))), (job.Begin, job.End));
 
-        gantt.Replace(gantt.Find("1")! with { Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, Nov(20)) });
-        Assert.Equal((GanttConstraintType.MustFinishOn, At(Nov(20))), (job.Limit, job.LimitDate));
-        Assert.Equal((At(Nov(19)), At(Nov(20))), (job.Begin, job.End));
+        gantt.Replace(gantt.Find("1")! with { Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, F(Nov(20))) });
+        Assert.Equal((GanttConstraintType.MustFinishOn, F(Nov(20))), (job.Limit, job.LimitDate));
+        Assert.Equal((S(Nov(19)), F(Nov(20))), (job.Begin, job.End));
 
         gantt.Replace(gantt.Find("1")! with { Constraint = null });
         Assert.Null(job.Limit);
@@ -516,10 +516,8 @@ public sealed class BindingIntakeTests
         Assert.Equal((Nov(9), Nov(10)), (card.Begin, card.End));
     }
 
-    private static DateTime At(DateOnly date) => date.ToDateTime(TimeOnly.MinValue);
-
     private static Job Item(int id, string title, DateOnly begin, DateOnly end, int? parent = null, int order = 0) =>
-        new() { Id = id, Title = title, Begin = At(begin), End = At(end), ParentId = parent, Order = order };
+        new() { Id = id, Title = title, Begin = S(begin), End = F(end), ParentId = parent, Order = order };
 
     private static PlainTask Plain(int id, DateOnly begin, DateOnly end) => new() { Id = id, Begin = begin, End = end };
 

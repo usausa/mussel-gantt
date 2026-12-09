@@ -10,6 +10,10 @@ internal static class TextFormats
 
     private const string CalendarDay = "ed";
 
+    private const string WorkingHour = "h";
+
+    private const string WorkingMinute = "m";
+
     private static readonly (string Name, GanttDependencyType Type)[] TypeNames =
     [
         ("FS", GanttDependencyType.FinishToStart),
@@ -18,38 +22,63 @@ internal static class TextFormats
         ("SF", GanttDependencyType.StartToFinish)
     ];
 
-    public static string Duration(int days, GanttLanguage language) => days.ToString(CultureInfo.InvariantCulture) + language.WorkingDayUnit;
+    public static string Duration(double days, GanttLanguage language) => Duration(days, GanttDurationUnit.WorkingDays, language);
+
+    public static string Duration(double value, GanttDurationUnit unit, GanttLanguage language) => Number(value) + UnitText(unit, language);
+
+    public static double DurationLimit(GanttDurationUnit unit) => unit switch
+    {
+        GanttDurationUnit.WorkingHours => Dates.MaxDuration * 24.0,
+        GanttDurationUnit.WorkingMinutes => Dates.MaxDuration * 1440.0,
+        _ => Dates.MaxDuration
+    };
 
     public static string LateDays(double days, GanttLanguage language) =>
         (Math.Ceiling(Math.Round(days * 100) / 10) / 10).ToString("0.#", CultureInfo.InvariantCulture) + language.WorkingDayUnit;
 
-    public static GanttReason? ReadDuration(string text, GanttLanguage language, out int days)
+    public static GanttReason? ReadDuration(string text, GanttLanguage language, GanttDurationUnit fallback, out double value, out GanttDurationUnit unit)
     {
-        days = 0;
-        var value = TextReading.Normalize(text, language);
-        var digits = CountDigits(value, 0);
-        var unit = value[digits..];
-        if ((digits == 0) || ((unit.Length > 0) && !String.Equals(unit, WorkingDay, StringComparison.OrdinalIgnoreCase) && !String.Equals(unit, language.WorkingDayUnit, StringComparison.OrdinalIgnoreCase)))
+        value = 0;
+        unit = fallback;
+        var normalized = TextReading.Normalize(text, language);
+        var length = ReadNumber(normalized, 0, out var number);
+        var suffix = normalized[length..].Trim();
+        var known = suffix.Length == 0 ? fallback : ReadDurationUnit(suffix, language);
+        if ((length == 0) || (known is not { } read))
         {
-            return Reason(GanttReasonKind.Unreadable, value);
+            return Reason(GanttReasonKind.Unreadable, normalized);
         }
 
-        if (digits > 4)
+        if (number > DurationLimit(read))
         {
-            return Reason(GanttReasonKind.OutOfRange, value);
+            return Reason(GanttReasonKind.OutOfRange, normalized);
         }
 
-        days = Int32.Parse(value.AsSpan(0, digits), NumberStyles.None, CultureInfo.InvariantCulture);
+        value = number;
+        unit = read;
         return null;
     }
 
-    public static string Variance(int days, GanttLanguage language) =>
-        (days > 0 ? "+" : string.Empty) + days.ToString(CultureInfo.InvariantCulture) + language.WorkingDayUnit;
+    public static string Variance(double days, GanttLanguage language) =>
+        (Math.Round(days, 2) > 0 ? "+" : string.Empty) + Number(days) + language.WorkingDayUnit;
 
     public static string Lag(GanttLag lag, GanttLanguage language) =>
         (lag.Value < 0 ? "-" : "+") +
-        Math.Abs((long)lag.Value).ToString(CultureInfo.InvariantCulture) +
-        (lag.Unit == GanttLagUnit.CalendarDays ? language.CalendarDayUnit : language.WorkingDayUnit);
+        Number(Math.Abs(lag.Value)) +
+        lag.Unit switch
+        {
+            GanttLagUnit.CalendarDays => language.CalendarDayUnit,
+            GanttLagUnit.WorkingHours => language.WorkingHourUnit,
+            GanttLagUnit.WorkingMinutes => language.WorkingMinuteUnit,
+            _ => language.WorkingDayUnit
+        };
+
+    public static string UnitText(GanttDurationUnit unit, GanttLanguage language) => unit switch
+    {
+        GanttDurationUnit.WorkingHours => language.WorkingHourUnit,
+        GanttDurationUnit.WorkingMinutes => language.WorkingMinuteUnit,
+        _ => language.WorkingDayUnit
+    };
 
     public static string TypeName(GanttDependencyType type) => type switch
     {
@@ -110,15 +139,15 @@ internal static class TextFormats
 
     public static string Resources(GanttSnapshot snapshot, GanttTask task, GanttLanguage language)
     {
-        if (task.ResourceIds.IsEmpty)
+        if (task.Assignments.IsEmpty)
         {
             return string.Empty;
         }
 
         var builder = new StringBuilder();
-        foreach (var resourceId in task.ResourceIds)
+        foreach (var assignment in task.Assignments)
         {
-            if (snapshot.FindResource(resourceId) is not { } resource)
+            if (snapshot.FindResource(assignment.ResourceId) is not { } resource)
             {
                 continue;
             }
@@ -129,6 +158,10 @@ internal static class TextFormats
             }
 
             builder.Append(resource.Name);
+            if (assignment.Units != 100)
+            {
+                builder.Append('[').Append(assignment.Units.ToString(CultureInfo.InvariantCulture)).Append("%]");
+            }
         }
 
         return builder.ToString();
@@ -172,7 +205,7 @@ internal static class TextFormats
                 return ([], Reason(GanttReasonKind.Unreadable, item));
             }
 
-            if ((lag is { } value) && (value.Value is < -Dates.MaxLag or > Dates.MaxLag))
+            if ((lag is { } value) && (Math.Abs(value.Value) > Dates.MaxLagOf(value.Unit)))
             {
                 return ([], Reason(GanttReasonKind.OutOfRange, item));
             }
@@ -221,15 +254,19 @@ internal static class TextFormats
 
     public static GanttReason? ReadProgress(string text, GanttLanguage language, out int progress)
     {
-        progress = 0;
         var value = TextReading.Normalize(text, language);
-        var number = (value.Length > 0) && (value[^1] == '%') ? value[..^1].TrimEnd() : value;
-        if ((number.Length == 0) || !Int32.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out progress))
+        if (!TryReadPercent(value, out progress))
         {
             return Reason(GanttReasonKind.Unreadable, value);
         }
 
         return progress > 100 ? Reason(GanttReasonKind.OutOfRange, value) : null;
+    }
+
+    public static GanttReason? ReadUnits(string text, GanttLanguage language, out int units)
+    {
+        var value = TextReading.Normalize(text, language);
+        return TryReadPercent(value, out units) ? null : Reason(GanttReasonKind.Unreadable, value);
     }
 
     public static GanttReason? ReadDate(string text, GanttLanguage language, DateOnly reference, out DateOnly date)
@@ -242,6 +279,74 @@ internal static class TextFormats
 
     public static string EditDate(DateOnly date, GanttLanguage language) => date.ToString(language.EditDateFormat, language.Culture);
 
+    public static string DateTimeWithDay(DateTime time, bool end, GanttLanguage language)
+    {
+        var (date, clock) = Clock(time, end);
+        return Fill(language.DateTimeFormat, DateWithDay(date, language), clock);
+    }
+
+    public static string EditDateTime(DateTime time, bool end, GanttLanguage language)
+    {
+        var (date, clock) = Clock(time, end);
+        return EditDate(date, language) + " " + clock;
+    }
+
+    public static string ClockText(DateTime time, bool end) => Clock(time, end).Text;
+
+    public static GanttReason? ReadDateTime(string text, GanttLanguage language, DateOnly reference, out DateOnly date, out TimeSpan? time)
+    {
+        var value = TextReading.ToHalfwidth(text).Trim();
+        time = null;
+        var end = value.Length;
+        var minute = end;
+        while ((minute > 0) && Char.IsAsciiDigit(value[minute - 1]))
+        {
+            minute--;
+        }
+
+        if ((end - minute == 2) && (minute > 1) && (value[minute - 1] == ':'))
+        {
+            var colon = minute - 1;
+            var hour = colon;
+            while ((hour > 0) && Char.IsAsciiDigit(value[hour - 1]) && (colon - hour < 2))
+            {
+                hour--;
+            }
+
+            if (hour < colon)
+            {
+                var hours = TextReading.Number(value.AsSpan(hour, colon - hour));
+                var minutes = TextReading.Number(value.AsSpan(minute));
+                if ((minutes > 59) || (hours > 24) || ((hours == 24) && (minutes > 0)))
+                {
+                    date = reference;
+                    return Reason(GanttReasonKind.Unreadable, text.Trim());
+                }
+
+                time = new TimeSpan(hours, minutes, 0);
+                value = value[..hour].TrimEnd();
+                if (value.Length == 0)
+                {
+                    date = reference;
+                    return null;
+                }
+            }
+        }
+
+        return ReadDate(value, language, reference, out date) is null ? null : Reason(GanttReasonKind.Unreadable, text.Trim());
+    }
+
+    private static (DateOnly Date, string Text) Clock(DateTime time, bool end)
+    {
+        var date = Dates.Day(time);
+        if (end && (time.TimeOfDay == TimeSpan.Zero) && (date > DateOnly.MinValue))
+        {
+            return (date.AddDays(-1), "24:00");
+        }
+
+        return (date, time.ToString("H:mm", CultureInfo.InvariantCulture));
+    }
+
     public static GanttReason? ReadLag(string text, GanttLanguage language, out GanttLag lag)
     {
         lag = default;
@@ -252,21 +357,20 @@ internal static class TextFormats
         }
 
         var index = value[0] is '+' or '-' ? 1 : 0;
-        var digits = CountDigits(value, index);
-        if ((digits == 0) || (digits > 9))
+        var length = ReadNumber(value, index, out var amount);
+        if (length == 0)
         {
             return Reason(GanttReasonKind.Unreadable, value);
         }
 
-        var amount = Int32.Parse(value.AsSpan(index, digits), NumberStyles.None, CultureInfo.InvariantCulture);
-        var unit = value[(index + digits)..].Trim();
+        var unit = value[(index + length)..].Trim();
         var lagUnit = unit.Length == 0 ? GanttLagUnit.WorkingDays : ReadUnit(unit, language);
         if (lagUnit is not { } known)
         {
             return Reason(GanttReasonKind.Unreadable, value);
         }
 
-        if (amount > Dates.MaxLag)
+        if (amount > Dates.MaxLagOf(known))
         {
             return Reason(GanttReasonKind.OutOfRange, value);
         }
@@ -297,6 +401,13 @@ internal static class TextFormats
         Int32.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var row) ? snapshot.FindByRowNumber(row) : null;
 
     private static GanttReason Reason(GanttReasonKind kind, string argument) => new(kind) { Arguments = [argument] };
+
+    private static bool TryReadPercent(string value, out int number)
+    {
+        var digits = (value.Length > 0) && (value[^1] == '%') ? value[..^1].TrimEnd() : value;
+        number = 0;
+        return (digits.Length > 0) && Int32.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number);
+    }
 
     private static IEnumerable<string> Split(string text, IEnumerable<string> separators)
     {
@@ -415,14 +526,14 @@ internal static class TextFormats
         }
 
         index++;
-        var lagDigits = CountDigits(item, index);
-        if ((lagDigits == 0) || (lagDigits > 9))
+        var lagLength = ReadNumber(item, index, out var lagValue);
+        if (lagLength == 0)
         {
             return false;
         }
 
-        var amount = sign * Int32.Parse(item.AsSpan(index, lagDigits), NumberStyles.None, CultureInfo.InvariantCulture);
-        var unit = item[(index + lagDigits)..];
+        var amount = sign * lagValue;
+        var unit = item[(index + lagLength)..];
         var lagUnit = unit.Length == 0 ? GanttLagUnit.WorkingDays : ReadUnit(unit, language);
         if (lagUnit is not { } known)
         {
@@ -440,11 +551,59 @@ internal static class TextFormats
             return GanttLagUnit.CalendarDays;
         }
 
+        return ReadDurationUnit(unit, language) switch
+        {
+            GanttDurationUnit.WorkingDays => GanttLagUnit.WorkingDays,
+            GanttDurationUnit.WorkingHours => GanttLagUnit.WorkingHours,
+            GanttDurationUnit.WorkingMinutes => GanttLagUnit.WorkingMinutes,
+            _ => null
+        };
+    }
+
+    private static GanttDurationUnit? ReadDurationUnit(string unit, GanttLanguage language)
+    {
         if (String.Equals(unit, WorkingDay, StringComparison.OrdinalIgnoreCase) || String.Equals(unit, language.WorkingDayUnit, StringComparison.OrdinalIgnoreCase))
         {
-            return GanttLagUnit.WorkingDays;
+            return GanttDurationUnit.WorkingDays;
+        }
+
+        if (String.Equals(unit, WorkingHour, StringComparison.OrdinalIgnoreCase) || String.Equals(unit, language.WorkingHourUnit, StringComparison.OrdinalIgnoreCase))
+        {
+            return GanttDurationUnit.WorkingHours;
+        }
+
+        if (String.Equals(unit, WorkingMinute, StringComparison.OrdinalIgnoreCase) || String.Equals(unit, language.WorkingMinuteUnit, StringComparison.OrdinalIgnoreCase))
+        {
+            return GanttDurationUnit.WorkingMinutes;
         }
 
         return null;
+    }
+
+    private static string Number(double value)
+    {
+        var rounded = Math.Round(value, 2, MidpointRounding.AwayFromZero);
+        return (rounded == 0 ? 0 : rounded).ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
+    private static int ReadNumber(string text, int start, out double value)
+    {
+        value = 0;
+        var whole = CountDigits(text, start);
+        var end = start + whole;
+        var fraction = 0;
+        if ((end < text.Length) && (text[end] == '.'))
+        {
+            fraction = CountDigits(text, end + 1);
+            end += fraction + 1;
+        }
+
+        if (((whole == 0) && (fraction == 0)) || (whole > 9) || (fraction > 9))
+        {
+            return 0;
+        }
+
+        value = Double.Parse(text.AsSpan(start, end - start), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        return end - start;
     }
 }

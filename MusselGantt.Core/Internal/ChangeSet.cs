@@ -221,7 +221,7 @@ internal sealed class ChangeSet
             Compare(result.Resources, id, from.FindResource(id), to.FindResource(id), recorded.Resources, SnapshotContent.PartsOf, SnapshotContent.Same);
         }
 
-        result.CalendarChanged = !SnapshotContent.Same(from.Calendar, to.Calendar);
+        result.CalendarChanged = !SnapshotContent.SameCalendars(from, to);
         result.StatusDateChanged = from.StatusDate != to.StatusDate;
         return result;
     }

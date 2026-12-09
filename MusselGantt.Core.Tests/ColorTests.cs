@@ -68,12 +68,12 @@ public sealed class ColorTests
         gantt.Add(new GanttResource { Id = "r1", Color = "#00aa00" });
         gantt.Add(new GanttResource { Id = "r2" });
         gantt.Add(new GanttResource { Id = "r3" });
-        gantt.Add(Task("x", Nov(2), Nov(2)) with { ResourceIds = ["r2", "r1"] });
-        gantt.Add(Task("y", Nov(2), Nov(2)) with { ResourceIds = ["r1"] });
+        gantt.Add(Task("x", Nov(2), Nov(2)) with { Assignments = [new("r2"), new("r1")] });
+        gantt.Add(Task("y", Nov(2), Nov(2)) with { Assignments = [new("r1")] });
         gantt.Add(Task("z", Nov(2), Nov(2)));
-        gantt.Add(Task("w", Nov(2), Nov(2)) with { Color = "blue", ResourceIds = ["r1"] });
-        gantt.Add(Task("g", Nov(2), Nov(2)) with { ResourceIds = ["r3"] });
-        gantt.Add(Task("v", Nov(2), Nov(2), "g") with { ResourceIds = ["r3"] });
+        gantt.Add(Task("w", Nov(2), Nov(2)) with { Color = "blue", Assignments = [new("r1")] });
+        gantt.Add(Task("g", Nov(2), Nov(2)) with { Assignments = [new("r3")] });
+        gantt.Add(Task("v", Nov(2), Nov(2), "g") with { Assignments = [new("r3")] });
 
         var colors = gantt.Snapshot.GetColors(GanttColorMode.Resource, 0, 8);
 

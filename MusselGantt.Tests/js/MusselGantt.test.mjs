@@ -6,14 +6,17 @@ import {
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll,
     reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, indicatorSide,
-    dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, nextIndex, filterItems, currentItem,
-    canDrawAt
+    dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
+    canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newTimes,
+    timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
 const limits = scale.limits;
 const schedule = JSON.parse(readFileSync(new URL('./fixtures/schedule.json', import.meta.url), 'utf8'));
+const hours = JSON.parse(readFileSync(new URL('./fixtures/hours.json', import.meta.url), 'utf8'));
 const first = 739914;
+const at = (dayNumber, hour, minute = 0) => (dayNumber * 1440) + (hour * 60) + minute;
 const day = (y, m, d) => 739921 + Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2026, 10, 2)) / 86400000);
 
 test('bands follow the same day widths as the C# code', () => {
@@ -57,6 +60,22 @@ test('the visible range stops at the last row and day', () => {
     const range = visibleRange({ top: 0, height: 1000, left: 0, width: 2000, rowHeight: 28, dayWidth: 24, rows: 5, days: 10 });
 
     assert.deepEqual(range, { first: 0, last: 4, dayFirst: 0, dayLast: 9 });
+});
+
+test('tall rows move the rows below them and the rows found by position', () => {
+    const tops = rowTops('1:3,4:2', 6);
+
+    assert.deepEqual(tops, [0, 1, 4, 5, 6, 8, 9]);
+    assert.deepEqual([0, 1, 2, 6, 7, -1].map(row => unitTop(tops, row)), [0, 1, 4, 9, 10, -1]);
+    assert.deepEqual([0, 1, 3.9, 4, 7.5, 9, 10.5, -0.5].map(unit => rowAtUnit(tops, unit)), [0, 1, 1, 2, 4, 6, 7, -1]);
+    assert.equal(rowTops(undefined, 6), null);
+    assert.deepEqual([unitTop(null, 3), rowAtUnit(null, 3.5)], [3, 3]);
+});
+
+test('the visible range counts tall rows by their height', () => {
+    const range = visibleRange({ top: 56, height: 140, left: 0, width: 240, rowHeight: 28, dayWidth: 24, rows: 6, days: 50, tops: rowTops('1:3,4:2', 6) });
+
+    assert.deepEqual(range, { first: 1, last: 4, dayFirst: 0, dayLast: 9 });
 });
 
 test('the drawn window adds a screen of rows and a screen of days', () => {
@@ -385,6 +404,13 @@ test('list items filter by prefix first in any case and width', () => {
     assert.deepEqual(filterItems(items, 'x'), []);
 });
 
+test('the checked resources keep the units written after their names', () => {
+    const units = assignedUnits('kim[50%]; Team [A], Park［30％］, Kim, Lee', [',', ';'], ['Kim', 'Lee', 'Team [A]', 'Park']);
+    assert.deepEqual([...units], [['KIM', '[50%]'], ['TEAM [A]', ''], ['PARK', '［30％］'], ['LEE', '']]);
+    assert.deepEqual([...assignedUnits('Team [A][200%]', [','], ['Team [A]'])], [['TEAM [A]', '[200%]']]);
+    assert.deepEqual([...assignedUnits('[50%]', [','], [])], [['[50%]', '']]);
+});
+
 test('the current item matches the whole text in any case and width', () => {
     assert.equal(currentItem(['Auto', 'Manual'], ' manual '), 1);
     assert.equal(currentItem(['Auto', 'Manual'], 'ＡＵＴＯ'), 0);
@@ -407,4 +433,134 @@ test('a canvas beyond the limits of the browser is too large, whether the probe 
     const context = (getImageData) => ({ fillStyle: '', fillRect() { }, clearRect() { }, getImageData });
     assert.equal(canDrawAt(context(() => ({ data: [0, 0, 0, 0] })), 70000, 0), false);
     assert.equal(canDrawAt(context(() => { throw new Error('NS_ERROR_FAILURE'); }), 70000, 0), false);
+});
+
+test('working minutes, working days and snaps match the C# calendar in minutes', () => {
+    for (const item of hours.calendars) {
+        const calendar = createTimeCalendar(item.calendar);
+        for (const [time, work, days, start, finish, point] of item.times) {
+            assert.equal(calendar.work(time), work, `${item.name} work ${time}`);
+            assert.ok(Math.abs(calendar.days(time) - days) < 1e-6, `${item.name} days ${time}`);
+            assert.equal(calendar.snap(time, 'start'), start, `${item.name} start ${time}`);
+            assert.equal(calendar.snap(time, 'finish'), finish, `${item.name} finish ${time}`);
+            assert.equal(calendar.snap(time, 'point'), point, `${item.name} point ${time}`);
+        }
+    }
+});
+
+test('adding working days and working minutes matches the C# calendar', () => {
+    for (const item of hours.calendars) {
+        const calendar = createTimeCalendar(item.calendar);
+        for (const [time, days, side, expected] of item.adds) {
+            assert.equal(calendar.addDays(time, days, hours.sides[side]), expected, `${item.name} ${time} ${days} days ${hours.sides[side]}`);
+        }
+
+        for (const [time, minutes, side, expected] of item.works) {
+            assert.equal(calendar.addWork(time, minutes, hours.sides[side]), expected, `${item.name} ${time} ${minutes} minutes ${hours.sides[side]}`);
+        }
+    }
+});
+
+test('moving in minutes keeps the working days like the C# code', () => {
+    for (const item of hours.calendars) {
+        const calendar = createTimeCalendar(item.calendar);
+        for (const [start, finish, to, expected] of item.moves) {
+            assert.equal(moveTimeTo(calendar, { start, finish }, to).finish, expected, `${item.name} ${start}-${finish} to ${to}`);
+        }
+    }
+});
+
+test('the done edge in minutes matches the C# bars', () => {
+    for (const item of hours.calendars) {
+        const calendar = createTimeCalendar(item.calendar);
+        for (const [start, finish, progress, expected] of item.done) {
+            assert.ok(Math.abs(timeDonePosition(calendar, { start, finish }, progress) - expected) < 1e-6, `${item.name} ${start}-${finish} ${progress}%`);
+        }
+    }
+});
+
+test('date times and durations are written like the table cells', () => {
+    for (const item of hours.texts) {
+        for (const [time, end, expected] of item.clocks) {
+            assert.equal(formatDateTime(time, end, item.texts), expected, `${item.culture} ${time} ${end}`);
+        }
+
+        for (const [value, unit, expected] of item.durations) {
+            assert.equal(formatDuration(value, unit, item.texts), expected, `${item.culture} ${value} ${unit}`);
+        }
+    }
+});
+
+test('the snap unit follows the hour bands and the text size', () => {
+    assert.equal(timeStep(2304, 12), 15);
+    assert.equal(timeStep(2303, 12), 60);
+    assert.equal(timeStep(576, 12), 60);
+    assert.equal(timeStep(575, 12), 0);
+    assert.equal(timeStep(2304, 24), 60);
+});
+
+test('zooming out of the hour bands hides the rows whose unit changes', () => {
+    const limits = [2304, 576, 20, 6, 1.5];
+    assert.deepEqual(hiddenRows(2400, 1000, limits, 2), { lower: true, upper: true });
+    assert.deepEqual(hiddenRows(1000, 500, limits, 2), { lower: true, upper: true });
+    assert.deepEqual(hiddenRows(100, 15, limits, 2), { lower: true, upper: false });
+    assert.deepEqual(hiddenRows(500, 100, limits, 2), { lower: false, upper: false });
+});
+
+test('a bar moved in hours lands its start on working time and keeps its working days', () => {
+    const calendar = createTimeCalendar(null);
+    const task = { start: at(first, 8), finish: at(first, 17) };
+    assert.deepEqual(moveTimes(calendar, task, at(first, 17, 30), false), { start: at(first + 1, 8), finish: at(first + 1, 17) });
+    assert.deepEqual(moveTimes(calendar, task, at(first + 1, 7), false), { start: at(first + 1, 8), finish: at(first + 1, 17) });
+    assert.deepEqual(moveTimes(calendar, task, at(first, 10), false), { start: at(first, 10), finish: at(first + 1, 10) });
+    assert.deepEqual(moveTimes(calendar, task, at(first, 18), true), { start: at(first, 18), finish: at(first + 1, 3) });
+    assert.deepEqual(moveTimes(calendar, { ...task, milestone: true }, at(first, 17), false), { start: at(first, 17), finish: at(first, 17) });
+    assert.deepEqual(moveTimes(calendar, { ...task, group: true }, at(first + 4, 18), false), { start: at(first + 7, 8), finish: at(first + 7, 17) });
+});
+
+test('the other bars shift in hours by the working minutes of the grabbed bar', () => {
+    const calendar = createTimeCalendar(null);
+    const task = { start: at(first, 15), finish: at(first + 1, 10) };
+    assert.deepEqual(shiftTimes(calendar, task, 120, 0, false), { start: at(first + 1, 8), finish: at(first + 1, 12) });
+    assert.deepEqual(shiftTimes(calendar, task, 0, 0, false), task);
+    assert.deepEqual(shiftTimes(calendar, task, 0, 90, true), { start: at(first, 16, 30), finish: at(first + 1, 11, 30) });
+});
+
+test('a day move in hours keeps the time of day and skips the days off', () => {
+    const calendar = createTimeCalendar(null);
+    assert.equal(shiftDays(calendar, at(first + 4, 10), 1, false, false), at(first + 7, 10));
+    assert.equal(shiftDays(calendar, at(first + 7, 10), -1, false, false), at(first + 4, 10));
+    assert.equal(shiftDays(calendar, at(first + 4, 10), 1, false, true), at(first + 5, 10));
+    const nights = createTimeCalendar(hours.calendars.find(x => x.name === 'nights').calendar);
+    assert.equal(shiftDays(nights, at(first + 5, 0), 1, true, false), at(first + 8, 0));
+});
+
+test('the ends in hours land on working time and stay one step apart', () => {
+    const calendar = createTimeCalendar(null);
+    const task = { start: at(first, 8), finish: at(first, 17) };
+    assert.deepEqual(startTimes(calendar, task, at(first, 16, 30), false, 60), { start: at(first, 16), finish: task.finish });
+    assert.deepEqual(startTimes(calendar, task, at(first, 12, 30), false, 60), { start: at(first, 13), finish: task.finish });
+    assert.deepEqual(startTimes(calendar, task, at(first - 3, 10), false, 0), { start: at(first - 3, 10), finish: task.finish });
+    assert.deepEqual(finishTimes(calendar, task, at(first, 9), false, 60), { start: task.start, finish: at(first, 9) });
+    assert.deepEqual(finishTimes(calendar, task, at(first, 7), false, 60), { start: task.start, finish: at(first, 9) });
+    assert.deepEqual(finishTimes(calendar, task, at(first, 9), false, 0), { start: task.start, finish: at(first, 17) });
+    assert.deepEqual(finishTimes(calendar, task, at(first, 7), true, 60), { start: task.start, finish: at(first, 9) });
+});
+
+test('a task drawn in hours covers the cells under the pointer on working time', () => {
+    const calendar = createTimeCalendar(null);
+    assert.deepEqual(newTimes(calendar, at(first, 10), at(first, 8), 60, false), { start: at(first, 8), finish: at(first, 11) });
+    assert.deepEqual(newTimes(calendar, at(first + 5, 10), at(first + 5, 12), 60, false), { start: at(first + 7, 8), finish: at(first + 7, 9) });
+    assert.deepEqual(newTimes(calendar, at(first, 0), at(first + 1, 0), 0, false), { start: at(first, 8), finish: at(first + 1, 17) });
+    assert.deepEqual(newTimes(calendar, at(first + 5, 10), at(first + 5, 12), 60, true), { start: at(first + 5, 10), finish: at(first + 5, 13) });
+});
+
+test('progress in hours counts the working time under the pointer', () => {
+    const calendar = createTimeCalendar(null);
+    const task = { start: at(first, 8), finish: at(first + 1, 17) };
+    assert.equal(timeProgressAt(calendar, task, at(first, 17)), 50);
+    assert.equal(timeProgressAt(calendar, task, at(first, 12, 30)), 25);
+    assert.equal(timeProgressAt(calendar, task, at(first, 7)), 0);
+    assert.equal(timeProgressAt(calendar, task, at(first + 2, 9)), 100);
+    assert.equal(timeProgressAt(calendar, { start: at(first, 18), finish: at(first, 20) }, at(first, 19)), 50);
 });

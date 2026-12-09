@@ -13,10 +13,10 @@ public sealed class EditTests
         gantt.Connect(Link("a", "b"));
         var version = gantt.Snapshot.Version;
 
-        var preview = gantt.Preview(editor => editor.SetDates("a", Nov(4), Nov(5)));
+        var preview = gantt.Preview(editor => editor.SetDates("a", S(Nov(4)), F(Nov(5))));
 
         Assert.Equal(version, gantt.Snapshot.Version);
-        Assert.Equal(Nov(6), preview.After.Find("b")!.Start);
+        Assert.Equal(S(Nov(6)), preview.After.Find("b")!.Start);
         Assert.Contains("b", preview.ToArgs(GanttChangeOrigin.User).UpdatedTasks);
     }
 
@@ -47,11 +47,11 @@ public sealed class EditTests
         using (gantt.BeginUpdate())
         {
             gantt.SetProgress("a", 10);
-            Assert.True(gantt.Apply(gantt.Preview(editor => editor.SetDates("a", Nov(3), Nov(4))), null, GanttChangeOrigin.User));
+            Assert.True(gantt.Apply(gantt.Preview(editor => editor.SetDates("a", S(Nov(3)), F(Nov(4)))), null, GanttChangeOrigin.User));
         }
 
         Assert.Single(changes);
-        Assert.Equal((Nov(3), 10), (gantt.Find("a")!.Start, gantt.Find("a")!.Progress));
+        Assert.Equal((S(Nov(3)), 10), (gantt.Find("a")!.Start, gantt.Find("a")!.Progress));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class EditTests
     {
         var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(3), "g"), Task("b", Nov(4), Nov(5), "g"), Task("c", Nov(6), Nov(6)));
         gantt.Add(new GanttResource { Id = "r", Name = "R" });
-        gantt.Replace(gantt.Find("a")! with { ResourceIds = ["r"] });
+        gantt.Replace(gantt.Find("a")! with { Assignments = [new("r")] });
         gantt.Connect(Link("a", "b"));
         gantt.Connect(Link("b", "c"));
 
@@ -75,7 +75,7 @@ public sealed class EditTests
         Assert.Equal(["g", added[0], "c"], top.Select(static x => x.Id));
         var copies = gantt.Snapshot.GetChildren(added[0]);
         Assert.Equal(["a", "b"], copies.Select(static x => x.Name));
-        Assert.Equal(["r"], copies[0].ResourceIds);
+        Assert.Equal(["r"], copies[0].Assignments.Select(static x => x.ResourceId));
         Assert.NotNull(gantt.Snapshot.FindDependency(copies[0].Id, copies[1].Id));
         Assert.Empty(gantt.Snapshot.GetSuccessors(copies[1].Id));
     }
@@ -85,14 +85,14 @@ public sealed class EditTests
     {
         var gantt = Create(Task("a", Nov(2), Nov(3)));
         gantt.Add(new GanttResource { Id = "r", Name = "R" });
-        gantt.Replace(gantt.Find("a")! with { ResourceIds = ["r"] });
+        gantt.Replace(gantt.Find("a")! with { Assignments = [new("r")] });
         var clip = TaskClipboard.Copy(gantt.Snapshot, ["a"]);
         gantt.DeleteResources(["r"]);
 
         List<string>? added = null;
         gantt.Write(null, GanttChangeOrigin.User, editor => added = TaskClipboard.Paste(editor, clip, null, null, gantt.NewTaskId));
 
-        Assert.Empty(gantt.Find(added![0])!.ResourceIds);
+        Assert.Empty(gantt.Find(added![0])!.Assignments);
     }
 
     [Fact]

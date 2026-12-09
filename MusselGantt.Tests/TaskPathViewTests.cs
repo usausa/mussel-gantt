@@ -149,7 +149,7 @@ public sealed class TaskPathViewTests : BunitContext
             Task("design", Nov(5), Nov(6)),
             Task("build", Nov(9), Nov(11)),
             Task("test", Nov(12), Nov(13)),
-            new GanttTask { Id = "launch", Name = "launch", Kind = GanttTaskKind.Milestone, Start = Nov(18), Finish = Nov(18) },
+            new GanttTask { Id = "launch", Name = "launch", Kind = GanttTaskKind.Milestone, Start = F(Nov(18)), Finish = F(Nov(18)) },
             Task("other", Nov(4), Nov(6)),
             Task("extra", Nov(9), Nov(10))
         ],
@@ -173,7 +173,7 @@ public sealed class TaskPathViewTests : BunitContext
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {
-            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0));
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0));
             configure?.Invoke(parameters);
         });
 }

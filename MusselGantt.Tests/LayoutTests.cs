@@ -62,7 +62,7 @@ public sealed class LayoutTests
         var gantt = Create([Task("t", Nov(6), Nov(10)) with { Progress = progress }]);
         var axis = new TimeAxis(Nov(6), 10, 24);
 
-        Assert.Equal(done, Geometry.DoneRight(gantt.Snapshot, gantt.Find("t")!, 3, 0, 120, axis), 6);
+        Assert.Equal(done, Geometry.DoneRight(gantt.Snapshot.Work, gantt.Find("t")!, 3, 0, 120, new TimePlace(axis, false)), 6);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class LayoutTests
     {
         var gantt = Create([Task("t", Nov(7), Nov(8)) with { Progress = 50, Mode = GanttTaskMode.Manual }]);
 
-        Assert.Equal(24, Geometry.DoneRight(gantt.Snapshot, gantt.Find("t")!, 0, 0, 48, new TimeAxis(Nov(7), 2, 24)));
+        Assert.Equal(24, Geometry.DoneRight(gantt.Snapshot.Work, gantt.Find("t")!, 0, 0, 48, new TimePlace(new TimeAxis(Nov(7), 2, 24), false)));
     }
 
     [Theory]

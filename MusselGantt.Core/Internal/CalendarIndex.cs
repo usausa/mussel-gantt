@@ -1,0 +1,103 @@
+namespace MusselGantt.Internal;
+
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+
+internal sealed class CalendarIndex
+{
+    private readonly Dictionary<string, GanttCalendar> calendars;
+
+    private readonly Dictionary<string, WorkCalendar> works;
+
+    private readonly ConcurrentDictionary<string, WorkCalendar> overlaps = new(StringComparer.Ordinal);
+
+    public CalendarIndex(ImmutableArray<GanttCalendar> list, string projectId)
+    {
+        List = list;
+        ProjectId = projectId;
+        calendars = new Dictionary<string, GanttCalendar>(list.Length, StringComparer.Ordinal);
+        foreach (var calendar in list)
+        {
+            calendars[calendar.Id] = calendar;
+        }
+
+        works = new Dictionary<string, WorkCalendar>(list.Length, StringComparer.Ordinal);
+        foreach (var calendar in list)
+        {
+            var baseCalendar = calendar.BaseCalendarId is { } baseId ? calendars.GetValueOrDefault(baseId) : null;
+            works[calendar.Id] = WorkCalendar.For(CalendarRules.Flatten(calendar, baseCalendar));
+        }
+
+        Project = calendars[projectId];
+        ProjectWork = works[projectId];
+    }
+
+    public static CalendarIndex Default { get; } = new([GanttCalendar.Default], GanttCalendar.Default.Id);
+
+    public ImmutableArray<GanttCalendar> List { get; }
+
+    public string ProjectId { get; }
+
+    public GanttCalendar Project { get; }
+
+    public WorkCalendar ProjectWork { get; }
+
+    public GanttCalendar? Find(string id) => calendars.GetValueOrDefault(id);
+
+    public bool Contains(string? id) => (id is not null) && calendars.ContainsKey(id);
+
+    public WorkCalendar Of(string? id) => (id is not null) && works.TryGetValue(id, out var work) ? work : ProjectWork;
+
+    public WorkCalendar WorkOf(GanttTask task, bool group, IReadOnlyDictionary<string, GanttResource> resources)
+    {
+        if (group)
+        {
+            return ProjectWork;
+        }
+
+        var own = Resolve(task.CalendarId);
+        if (task.IgnoreResourceCalendars || task.Assignments.IsDefaultOrEmpty)
+        {
+            return works[own];
+        }
+
+        List<string>? others = null;
+        foreach (var assignment in task.Assignments)
+        {
+            if (!resources.TryGetValue(assignment.ResourceId, out var resource))
+            {
+                continue;
+            }
+
+            var id = Resolve(resource.CalendarId);
+            if (String.Equals(id, own, StringComparison.Ordinal))
+            {
+                return works[own];
+            }
+
+            others ??= [];
+            if (!others.Contains(id, StringComparer.Ordinal))
+            {
+                others.Add(id);
+            }
+        }
+
+        if (others is null)
+        {
+            return works[own];
+        }
+
+        others.Sort(StringComparer.Ordinal);
+        var key = String.Concat(own, "\n", String.Join('\n', others));
+        return overlaps.GetOrAdd(key, _ => Overlap(own, others));
+    }
+
+    private string Resolve(string? id) => (id is not null) && calendars.ContainsKey(id) ? id : ProjectId;
+
+    private WorkCalendar Overlap(string own, IEnumerable<string> others)
+    {
+        var ownWork = works[own];
+        var calendar = CalendarRules.Overlap(ownWork, [.. others.Select(x => works[x])]);
+        return calendar is null ? ownWork : WorkCalendar.For(calendar);
+    }
+}

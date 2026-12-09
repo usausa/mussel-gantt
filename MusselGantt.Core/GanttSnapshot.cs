@@ -14,14 +14,14 @@ public sealed class GanttSnapshot
         ImmutableArray<GanttTask> tasks,
         ImmutableArray<GanttDependency> dependencies,
         ImmutableArray<GanttResource> resources,
-        GanttCalendar calendar,
-        DateOnly? statusDate)
+        CalendarIndex calendars,
+        DateTime? statusDate)
     {
         Version = version;
         Tasks = tasks;
         Dependencies = dependencies;
         Resources = resources;
-        Calendar = calendar;
+        CalendarIndex = calendars;
         StatusDate = statusDate;
     }
 
@@ -33,25 +33,29 @@ public sealed class GanttSnapshot
 
     public ImmutableArray<GanttResource> Resources { get; }
 
-    public GanttCalendar Calendar { get; }
+    public GanttCalendar Calendar => CalendarIndex.Project;
 
-    public DateOnly? StatusDate { get; }
+    public ImmutableArray<GanttCalendar> Calendars => CalendarIndex.List;
+
+    public DateTime? StatusDate { get; }
 
     public ImmutableArray<GanttTask> TopLevel => Index.TopLevel;
 
-    public DateOnly? Start => Index.Totals.Start;
+    public DateTime? Start => Index.Totals.Start;
 
-    public DateOnly? Finish => Index.Totals.Finish;
+    public DateTime? Finish => Index.Totals.Finish;
 
     public int Progress => Index.Totals.Progress;
 
     public ImmutableArray<GanttViolation> Violations => Index.Violations;
 
-    internal static GanttSnapshot Empty { get; } = new(0, [], [], [], GanttCalendar.Default, null);
+    internal static GanttSnapshot Empty { get; } = new(0, [], [], [], CalendarIndex.Default, null);
 
     private static IReadOnlyList<GanttDependency> NoDependencies { get; } = [];
 
-    internal WorkCalendar Work => WorkCalendar.For(Calendar);
+    internal CalendarIndex CalendarIndex { get; }
+
+    internal WorkCalendar Work => CalendarIndex.ProjectWork;
 
     private Lookup Index => field ??= new Lookup(this);
 
@@ -91,7 +95,9 @@ public sealed class GanttSnapshot
 
     public GanttTask? FindByWbsNumber(string number) => Index.WbsRows.TryGetValue(number, out var row) ? Tasks[row] : null;
 
-    public int GetDuration(string id) => Find(id) is { } task ? DurationOf(task) : 0;
+    public double GetDuration(string id) => Find(id) is { } task ? DurationOf(task) : 0;
+
+    public TimeSpan GetWorkingTime(string id) => (Find(id) is { Kind: GanttTaskKind.Task } task) ? WorkOf(task).WorkingTime(task.Start, task.Finish) : TimeSpan.Zero;
 
     public GanttTaskStatus GetStatus(string id) => Find(id)?.Progress switch
     {
@@ -109,17 +115,17 @@ public sealed class GanttSnapshot
 
     public ImmutableArray<GanttViolation> GetTaskViolations(string taskId) => Index.ViolationsOf(taskId);
 
-    public GanttScheduleStatus GetScheduleStatus(string taskId, DateOnly asOf) =>
+    public GanttScheduleStatus GetScheduleStatus(string taskId, DateTime asOf) =>
         Index.Rows.TryGetValue(taskId, out var row) ? ScheduleAt(row, asOf) : ScheduleRules.OnSchedule;
 
-    public GanttScheduleStatus GetScheduleStatus(DateOnly asOf) =>
-        (Start is { } start) && (Finish is { } finish) ? ScheduleRules.Schedule(Work, start, finish, Work.Count(start, finish), false, Progress, asOf) : ScheduleRules.OnSchedule;
+    public GanttScheduleStatus GetScheduleStatus(DateTime asOf) =>
+        (Start is { } start) && (Finish is { } finish) ? ScheduleRules.Schedule(Work, start, finish, Work.Days(start, finish), false, Progress, asOf) : ScheduleRules.OnSchedule;
 
     public GanttTaskPath GetTaskPath(string taskId) => Index.Rows.TryGetValue(taskId, out var row) ? TaskPaths.Find(this, row) : GanttTaskPath.Empty;
 
     public GanttCriticalPath GetCriticalPath(int slackLimit, bool multipleCriticalPaths) => CriticalPaths.Find(this, slackLimit, multipleCriticalPaths);
 
-    public ImmutableArray<GanttTask> GetLateTasks(DateOnly asOf)
+    public ImmutableArray<GanttTask> GetLateTasks(DateTime asOf)
     {
         var builder = ImmutableArray.CreateBuilder<GanttTask>();
         for (var row = 0; row < Tasks.Length; row++)
@@ -133,16 +139,22 @@ public sealed class GanttSnapshot
         return builder.ToImmutable();
     }
 
-    public ImmutableArray<GanttTask> GetMissedDeadlines() => [.. Tasks.Where(static x => (x.Deadline is { } deadline) && (x.Finish > deadline))];
+    public ImmutableArray<GanttTask> GetMissedDeadlines() => [.. Tasks.Where(x => (x.Deadline is { } deadline) && (WorkOf(x).Compare(x.Finish, deadline) > 0))];
 
     public GanttBaselineComparison CompareWith(GanttSnapshot baseline) => new(this, baseline);
 
     public GanttResource? FindResource(string id) => Index.Resources.GetValueOrDefault(id);
 
+    public GanttCalendar? FindCalendar(string id) => CalendarIndex.Find(id);
+
     public ImmutableArray<GanttResource> GetAssignedResources(string taskId) =>
-        Find(taskId) is { } task ? [.. task.ResourceIds.Select(FindResource).OfType<GanttResource>()] : [];
+        Find(taskId) is { } task ? [.. task.Assignments.Select(x => FindResource(x.ResourceId)).OfType<GanttResource>()] : [];
 
     public ImmutableArray<GanttTask> GetAssignedTasks(string resourceId) => Index.TasksByResource.TryGetValue(resourceId, out var list) ? [.. list] : [];
+
+    public ImmutableArray<GanttResource> GetChildResources(string id) => Index.ChildResources.TryGetValue(id, out var list) ? [.. list] : [];
+
+    public GanttResourceLoad GetResourceLoad(string resourceId, DateTime start, DateTime end) => ResourceLoads.Of(this, resourceId, start, end);
 
     public ImmutableDictionary<string, GanttTaskColor> GetColors(GanttColorMode mode, int autoLevel, int paletteSize) =>
         GanttColors.Resolve(this, mode, autoLevel, paletteSize);
@@ -179,19 +191,31 @@ public sealed class GanttSnapshot
 
     internal int LevelAt(int row) => Index.Levels[row];
 
-    internal int DurationAt(int row) => DurationOf(Tasks[row]);
+    internal double DurationAt(int row) => DurationOf(Tasks[row]);
 
-    internal GanttScheduleStatus ScheduleAt(int row, DateOnly asOf)
+    internal WorkCalendar WorkOf(GanttTask task) => CalendarIndex.WorkOf(task, HasChildren(task.Id), Index.Resources);
+
+    internal WorkCalendar WorkAt(int row) => Index.RowWorks[row] ??= CalendarIndex.WorkOf(Tasks[row], SizeAt(row) > 1, Index.Resources);
+
+    internal IReadOnlyList<(int Row, int Units)> AssignedRowsOf(string resourceId) => Index.RowsByResource.GetValueOrDefault(resourceId) ?? [];
+
+    internal bool HasChildResources(string id) => Index.ChildResources.ContainsKey(id);
+
+    internal IReadOnlyList<GanttResource> ChildResourcesOf(string id) => Index.ChildResources.GetValueOrDefault(id) ?? [];
+
+    internal WorkCalendar LagWorkOf(GanttTask task) => HasChildren(task.Id) ? Work : CalendarIndex.Of(task.CalendarId);
+
+    internal GanttScheduleStatus ScheduleAt(int row, DateTime asOf)
     {
         var task = Tasks[row];
-        return ScheduleRules.Schedule(Work, task.Start, task.Finish, DurationOf(task), task.Kind == GanttTaskKind.Milestone, task.Progress, asOf);
+        return ScheduleRules.Schedule(WorkAt(row), task.Start, task.Finish, DurationOf(task), task.Kind == GanttTaskKind.Milestone, task.Progress, asOf);
     }
 
-    internal GanttSnapshot WithVersion(long version) => new(version, Tasks, Dependencies, Resources, Calendar, StatusDate);
+    internal GanttSnapshot WithVersion(long version) => new(version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate);
 
-    private int DurationOf(GanttTask task) => task.Kind == GanttTaskKind.Milestone ? 0 : Work.Count(task.Start, task.Finish);
+    private double DurationOf(GanttTask task) => ScheduleRules.Duration(WorkOf(task), task);
 
-    private sealed record ProjectTotals(DateOnly? Start, DateOnly? Finish, int Progress);
+    private sealed record ProjectTotals(DateTime? Start, DateTime? Finish, int Progress);
 
     private sealed class Lookup
     {
@@ -283,6 +307,12 @@ public sealed class GanttSnapshot
         public Dictionary<string, int> WbsRows => field ??= BuildWbsRows();
 
         public Dictionary<string, List<GanttTask>> TasksByResource => field ??= BuildTasksByResource();
+
+        public Dictionary<string, List<(int Row, int Units)>> RowsByResource => field ??= BuildRowsByResource();
+
+        public Dictionary<string, List<GanttResource>> ChildResources => field ??= BuildChildResources();
+
+        public WorkCalendar?[] RowWorks => field ??= new WorkCalendar?[snapshot.Tasks.Length];
 
         public ProjectTotals Totals => field ??= BuildTotals();
 
@@ -378,9 +408,42 @@ public sealed class GanttSnapshot
             var map = new Dictionary<string, List<GanttTask>>(StringComparer.Ordinal);
             foreach (var task in snapshot.Tasks)
             {
-                foreach (var resourceId in task.ResourceIds)
+                foreach (var assignment in task.Assignments)
                 {
-                    Add(map, resourceId, task);
+                    Add(map, assignment.ResourceId, task);
+                }
+            }
+
+            return map;
+        }
+
+        private Dictionary<string, List<(int Row, int Units)>> BuildRowsByResource()
+        {
+            var map = new Dictionary<string, List<(int Row, int Units)>>(StringComparer.Ordinal);
+            for (var row = 0; row < snapshot.Tasks.Length; row++)
+            {
+                if (!IsLeaf(row))
+                {
+                    continue;
+                }
+
+                foreach (var assignment in snapshot.Tasks[row].Assignments)
+                {
+                    Add(map, assignment.ResourceId, (row, assignment.Units));
+                }
+            }
+
+            return map;
+        }
+
+        private Dictionary<string, List<GanttResource>> BuildChildResources()
+        {
+            var map = new Dictionary<string, List<GanttResource>>(StringComparer.Ordinal);
+            foreach (var resource in snapshot.Resources)
+            {
+                if (resource.ParentId is { } parentId)
+                {
+                    Add(map, parentId, resource);
                 }
             }
 
@@ -389,9 +452,9 @@ public sealed class GanttSnapshot
 
         private ProjectTotals BuildTotals()
         {
-            DateOnly? start = null;
-            DateOnly? finish = null;
-            var leaves = new List<(int Duration, int Progress)>();
+            DateTime? start = null;
+            DateTime? finish = null;
+            var leaves = new List<(double Duration, int Progress)>();
             for (var i = 0; i < snapshot.Tasks.Length; i++)
             {
                 if (!IsLeaf(i))
@@ -429,7 +492,7 @@ public sealed class GanttSnapshot
 
             for (var row = 0; row < snapshot.Tasks.Length; row++)
             {
-                if (IsLeaf(row) && (ConstraintRules.Check(snapshot.Work, snapshot.Tasks[row]) is { } violation))
+                if (IsLeaf(row) && (ConstraintRules.Check(snapshot.WorkAt(row), snapshot.Tasks[row]) is { } violation))
                 {
                     builder.Add(violation);
                 }
@@ -462,7 +525,7 @@ public sealed class GanttSnapshot
                 found.Sort((x, y) => order[x.Dependency!.Key].CompareTo(order[y.Dependency!.Key]));
             }
 
-            if (ConstraintRules.Check(snapshot.Work, snapshot.Tasks[row]) is { } constraint)
+            if (ConstraintRules.Check(snapshot.WorkAt(row), snapshot.Tasks[row]) is { } constraint)
             {
                 found.Add(constraint);
             }
@@ -498,13 +561,14 @@ public sealed class GanttSnapshot
             var task = snapshot.Tasks[row];
             try
             {
-                var (end, bound) = ScheduleRules.Bound(snapshot.Work, dependency, snapshot.Tasks[predecessorRow], !IsLeaf(predecessorRow), task);
+                var work = snapshot.WorkAt(row);
+                var (end, bound) = ScheduleRules.Bound(snapshot.LagWorkOf(task), work, dependency, snapshot.Tasks[predecessorRow], task);
                 var actual = end == GanttTaskEnd.Start ? task.Start : task.Finish;
-                return actual < bound ? new GanttViolation(task.Id, end, bound, dependency, null) : null;
+                return work.Compare(actual, bound) < 0 ? new GanttViolation(task.Id, end, bound, dependency, null) : null;
             }
             catch (GanttException)
             {
-                return new GanttViolation(task.Id, GanttTaskEnd.Start, DateOnly.MaxValue, dependency, null);
+                return new GanttViolation(task.Id, GanttTaskEnd.Start, DateTime.MaxValue, dependency, null);
             }
         }
     }

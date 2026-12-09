@@ -2,21 +2,26 @@ namespace MusselGantt.Internal;
 
 internal static class ScheduleRules
 {
+    private const double Tolerance = 1e-9;
+
     public static GanttScheduleStatus OnSchedule { get; } = new(GanttScheduleState.OnSchedule, 0, 0);
 
-    public static GanttScheduleStatus Schedule(WorkCalendar work, DateOnly start, DateOnly finish, int duration, bool milestone, int progress, DateOnly asOf)
+    public static double Duration(WorkCalendar work, GanttTask task) => task.Kind == GanttTaskKind.Milestone ? 0 : work.Days(task.Start, task.Finish);
+
+    public static GanttScheduleStatus Schedule(WorkCalendar work, DateTime start, DateTime finish, double duration, bool milestone, int progress, DateTime asOf)
     {
         int expected;
         int ceiling;
+        var finished = work.Compare(finish, asOf) <= 0;
         if (duration > 0)
         {
-            var done = Math.Min(work.Count(start, asOf), duration);
-            expected = (int)(100L * done / duration);
-            ceiling = (int)(((100L * done) + duration - 1) / duration);
+            var ratio = 100 * Math.Clamp(work.Days(start, asOf), 0, duration) / duration;
+            expected = (int)Math.Floor(ratio + Tolerance);
+            ceiling = (int)Math.Ceiling(ratio - Tolerance);
         }
         else
         {
-            expected = finish <= asOf ? 100 : 0;
+            expected = finished ? 100 : 0;
             ceiling = expected;
         }
 
@@ -25,59 +30,58 @@ internal static class ScheduleRules
             return new GanttScheduleStatus(GanttScheduleState.OnSchedule, expected, 0);
         }
 
-        var point = milestone ? 100L * work.Count(start, start) : (long)duration * progress;
-        var now = asOf >= start ? 100L * work.Count(start, asOf) : -100L * work.Count(asOf.AddDays(1), start.AddDays(-1));
+        var point = milestone ? 0 : duration * progress / 100;
+        var now = work.Days(start, asOf);
         if (progress > ceiling)
         {
-            return new GanttScheduleStatus(GanttScheduleState.Ahead, expected, Math.Max(0, point - now) / 100.0);
+            return new GanttScheduleStatus(GanttScheduleState.Ahead, expected, Round(Math.Max(0, point - now)));
         }
 
-        var reason = (finish <= asOf, progress) switch
+        var reason = (finished, progress) switch
         {
             (true, _) => GanttLateReason.Finish,
             (_, 0) => GanttLateReason.Start,
             _ => GanttLateReason.Progress
         };
-        return new GanttScheduleStatus(GanttScheduleState.Late, expected, Math.Max(0, now - point) / 100.0, reason);
+        return new GanttScheduleStatus(GanttScheduleState.Late, expected, Round(Math.Max(0, now - point)), reason);
     }
 
-    public static (GanttTaskEnd End, DateOnly Bound) Bound(WorkCalendar work, GanttDependency dependency, GanttTask predecessor, bool predecessorIsGroup, GanttTask successor)
+    public static (GanttTaskEnd End, DateTime Bound) Bound(WorkCalendar lagWork, WorkCalendar work, GanttDependency dependency, GanttTask predecessor, GanttTask successor)
     {
         var anchor = dependency.Type is GanttDependencyType.FinishToStart or GanttDependencyType.FinishToFinish ? predecessor.Finish : predecessor.Start;
-        var (offset, end) = Target(dependency, (predecessor.Kind == GanttTaskKind.Milestone) && !predecessorIsGroup, successor.Kind == GanttTaskKind.Milestone);
-        return (end, BoundFrom(work, dependency.Lag, anchor, offset));
+        var milestone = successor.Kind == GanttTaskKind.Milestone;
+        var end = Target(dependency.Type, milestone);
+        var side = SideOf(end, milestone);
+        var bound = Advance(lagWork, anchor, dependency.Lag, side);
+        return (end, ReferenceEquals(lagWork, work) ? bound : work.Snap(bound, side));
     }
 
-    public static (int Offset, GanttTaskEnd End) Target(GanttDependency dependency, bool predecessorMilestone, bool successorMilestone) =>
-        successorMilestone
-            ? (0, GanttTaskEnd.Start)
-            : dependency.Type switch
-            {
-                GanttDependencyType.FinishToStart => (1, GanttTaskEnd.Start),
-                GanttDependencyType.StartToStart => (predecessorMilestone ? 1 : 0, GanttTaskEnd.Start),
-                GanttDependencyType.FinishToFinish => (0, GanttTaskEnd.Finish),
-                _ => (predecessorMilestone ? 0 : -1, GanttTaskEnd.Finish)
-            };
+    public static GanttTaskEnd Target(GanttDependencyType type, bool successorMilestone) =>
+        successorMilestone || (type is GanttDependencyType.FinishToStart or GanttDependencyType.StartToStart) ? GanttTaskEnd.Start : GanttTaskEnd.Finish;
 
-    public static DateOnly BoundFrom(WorkCalendar work, GanttLag lag, DateOnly anchor, int offset) =>
-        lag.Unit == GanttLagUnit.CalendarDays
-            ? work.Add(Dates.AddDays(anchor, lag.Value), offset)
-            : work.Add(anchor, (long)lag.Value + offset);
+    public static TimeSide SideOf(GanttTaskEnd end, bool milestone) => milestone ? TimeSide.Point : end == GanttTaskEnd.Start ? TimeSide.Start : TimeSide.Finish;
 
-    public static (DateOnly Start, DateOnly Finish) MoveTo(WorkCalendar work, GanttTask task, DateOnly start)
+    public static DateTime Advance(WorkCalendar work, DateTime anchor, GanttLag lag, TimeSide side) => lag.Unit switch
+    {
+        GanttLagUnit.CalendarDays => work.AddElapsed(anchor, lag.Value, side),
+        GanttLagUnit.WorkingHours or GanttLagUnit.WorkingMinutes => work.AddTime(anchor, Dates.TicksOf(lag), side),
+        _ => work.AddDays(anchor, lag.Value, side)
+    };
+
+    public static (DateTime Start, DateTime Finish) MoveTo(WorkCalendar work, GanttTask task, DateTime start)
     {
         if (task.Kind == GanttTaskKind.Milestone)
         {
             return (start, start);
         }
 
-        var duration = work.Count(task.Start, task.Finish);
+        var duration = work.Days(task.Start, task.Finish);
         return duration > 0
-            ? (start, work.FinishOf(start, duration))
-            : (start, Dates.AddDays(start, task.Finish.DayNumber - task.Start.DayNumber));
+            ? (start, work.AddDays(start, duration, TimeSide.Finish))
+            : (start, Dates.Add(start, task.Finish - task.Start));
     }
 
-    public static DateOnly? EarliestStart(WorkCalendar work, GanttTask task, DateOnly? startBound, DateOnly? finishBound)
+    public static DateTime? EarliestStart(WorkCalendar work, GanttTask task, DateTime? startBound, DateTime? finishBound)
     {
         if ((finishBound is not { } bound) || (task.Kind == GanttTaskKind.Milestone))
         {
@@ -87,20 +91,20 @@ internal static class ScheduleRules
         return Max(startBound, StartFor(work, task, bound));
     }
 
-    public static DateOnly StartFor(WorkCalendar work, GanttTask task, DateOnly finish)
+    public static DateTime StartFor(WorkCalendar work, GanttTask task, DateTime finish)
     {
         if (task.Kind == GanttTaskKind.Milestone)
         {
             return finish;
         }
 
-        var duration = work.Count(task.Start, task.Finish);
+        var duration = work.Days(task.Start, task.Finish);
         return duration > 0
-            ? work.StartFor(finish, duration)
-            : Dates.AddDays(finish, -(task.Finish.DayNumber - task.Start.DayNumber));
+            ? work.AddDays(finish, -duration, TimeSide.Start)
+            : Dates.Add(finish, task.Start - task.Finish);
     }
 
-    public static DateOnly? Max(DateOnly? x, DateOnly? y)
+    public static DateTime? Max(DateTime? x, DateTime? y)
     {
         if (x is not { } first)
         {
@@ -115,25 +119,27 @@ internal static class ScheduleRules
         return first > second ? first : second;
     }
 
-    public static int Progress(IEnumerable<(int Duration, int Progress)> leaves)
+    public static int Progress(IEnumerable<(double Duration, int Progress)> leaves)
     {
-        long weighted = 0;
-        long total = 0;
+        double weighted = 0;
+        double total = 0;
         var any = false;
         var complete = true;
         foreach (var (duration, progress) in leaves)
         {
             any = true;
-            weighted += (long)duration * progress;
+            weighted += duration * progress;
             total += duration;
             complete &= progress == 100;
         }
 
         if (total > 0)
         {
-            return (int)(weighted / total);
+            return Math.Min(100, (int)Math.Floor((weighted / total) + Tolerance));
         }
 
         return any && complete ? 100 : 0;
     }
+
+    private static double Round(double days) => Math.Round(days, 9);
 }

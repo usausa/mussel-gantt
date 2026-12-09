@@ -6,13 +6,15 @@ using System.Text;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
-internal readonly record struct TableBlockRow(TableRowData Data, int Index, bool Expanded, object Key);
+internal readonly record struct TableBlockRow(TableRowData Data, int Index, bool Expanded, object Key, int Top, int Height);
 
-internal readonly record struct BarBlockItem(BarRowData Data, int Index, object Key);
+internal readonly record struct BarBlockItem(BarRowData Data, int Index, object Key, int Top, int Lane, int Slot);
 
-internal readonly record struct BaselineItem(string Id, int Index, double Left, double Right, bool Mark, bool OverMark, bool Dimmed, string Classes);
+internal readonly record struct BaselineItem(string Id, int Index, double Left, double Right, bool Mark, bool OverMark, bool Dimmed, string Classes, object Key, int Top);
 
-internal readonly record struct IndicatorItem(int Index, double Left, double Right, int Start, string Tooltip, object Key, bool Tentative);
+internal readonly record struct IndicatorItem(int Index, double Left, double Right, string Tooltip, object Key, bool Tentative, int Top);
+
+internal readonly record struct LoadItem(double Left, double Width, int Top, int Percent, bool Over, bool Mark, bool Text, string Tooltip);
 
 internal readonly record struct LinkItem(GanttDependency Dependency, LinkData Data);
 
@@ -46,8 +48,6 @@ internal sealed class GanttTableBlock : ComponentBase
 
     private ViewColumns? renderedColumns;
 
-    private int renderedHeight;
-
     [Parameter]
     [EditorRequired]
     public IReadOnlyList<TableBlockRow> Rows { get; set; } = default!;
@@ -56,17 +56,13 @@ internal sealed class GanttTableBlock : ComponentBase
     [EditorRequired]
     public ViewColumns Columns { get; set; } = default!;
 
-    [Parameter]
-    public int RowHeight { get; set; }
-
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Columns, renderedColumns) || (RowHeight != renderedHeight) || !BlockItems.Same(renderedRows, Rows);
+        !ReferenceEquals(Columns, renderedColumns) || !BlockItems.Same(renderedRows, Rows);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedRows = Rows;
         renderedColumns = Columns;
-        renderedHeight = RowHeight;
         foreach (var row in Rows)
         {
             builder.OpenComponent<GanttTableRow>(0);
@@ -75,7 +71,8 @@ internal sealed class GanttTableBlock : ComponentBase
             builder.AddComponentParameter(2, nameof(GanttTableRow.Index), row.Index);
             builder.AddComponentParameter(3, nameof(GanttTableRow.Columns), Columns);
             builder.AddComponentParameter(4, nameof(GanttTableRow.Expanded), row.Expanded);
-            builder.AddComponentParameter(5, nameof(GanttTableRow.RowHeight), RowHeight);
+            builder.AddComponentParameter(5, nameof(GanttTableRow.Top), row.Top);
+            builder.AddComponentParameter(6, nameof(GanttTableRow.Height), row.Height);
             builder.CloseComponent();
         }
     }
@@ -120,9 +117,12 @@ internal sealed class GanttBarBlock : ComponentBase
             builder.SetKey(bar.Key);
             builder.AddComponentParameter(1, nameof(GanttBarRow.Data), bar.Data);
             builder.AddComponentParameter(2, nameof(GanttBarRow.Index), bar.Index);
-            builder.AddComponentParameter(3, nameof(GanttBarRow.RowHeight), RowHeight);
-            builder.AddComponentParameter(4, nameof(GanttBarRow.Hatch), Hatch);
-            builder.AddComponentParameter(5, nameof(GanttBarRow.Dimmed), (Path is not null) && (bar.Data.Id.Length > 0) && !Path.Keeps(bar.Data.Id));
+            builder.AddComponentParameter(3, nameof(GanttBarRow.Top), bar.Top);
+            builder.AddComponentParameter(4, nameof(GanttBarRow.Lane), bar.Lane);
+            builder.AddComponentParameter(5, nameof(GanttBarRow.Slot), bar.Slot);
+            builder.AddComponentParameter(6, nameof(GanttBarRow.RowHeight), RowHeight);
+            builder.AddComponentParameter(7, nameof(GanttBarRow.Hatch), Hatch);
+            builder.AddComponentParameter(8, nameof(GanttBarRow.Dimmed), (Path is not null) && (bar.Data.Id.Length > 0) && !Path.Keeps(bar.Data.Id));
             builder.CloseComponent();
         }
     }
@@ -166,10 +166,10 @@ internal sealed class GanttBaselineBlock : ComponentBase
             }
 
             builder.OpenElement(0, "g");
-            builder.SetKey(item.Id);
+            builder.SetKey(item.Key);
             builder.AddAttribute(1, "class", classes.ToString());
             builder.AddAttribute(2, "data-id", item.Id);
-            builder.AddAttribute(3, "transform", $"translate(0,{(item.Index * RowHeight).ToString(CultureInfo.InvariantCulture)})");
+            builder.AddAttribute(3, "transform", $"translate(0,{item.Top.ToString(CultureInfo.InvariantCulture)})");
             if (item.Mark)
             {
                 builder.OpenElement(4, "rect");
@@ -218,8 +218,7 @@ internal sealed class GanttIndicatorBlock : ComponentBase
             builder.AddAttribute(2, "data-row", item.Index);
             builder.AddAttribute(3, "data-left", Svg.Number(item.Left));
             builder.AddAttribute(4, "data-right", Svg.Number(item.Right));
-            builder.AddAttribute(5, "data-start", item.Start);
-            builder.AddAttribute(6, "style", $"top:{(item.Index * RowHeight).ToString(CultureInfo.InvariantCulture)}px");
+            builder.AddAttribute(6, "style", $"top:{item.Top.ToString(CultureInfo.InvariantCulture)}px");
             if (item.Tooltip.Length > 0)
             {
                 builder.AddAttribute(7, "title", item.Tooltip);
@@ -227,6 +226,77 @@ internal sealed class GanttIndicatorBlock : ComponentBase
 
             builder.CloseElement();
         }
+    }
+}
+
+internal sealed class GanttLoadBlock : ComponentBase
+{
+    private const double Inset = 3;
+
+    private const double MarkHeight = 3;
+
+    private IReadOnlyList<LoadItem>? renderedItems;
+
+    private int renderedHeight;
+
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<LoadItem> Items { get; set; } = default!;
+
+    [Parameter]
+    public int RowHeight { get; set; }
+
+    protected override bool ShouldRender() => (RowHeight != renderedHeight) || !BlockItems.Same(renderedItems, Items);
+
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        renderedItems = Items;
+        renderedHeight = RowHeight;
+        foreach (var item in Items)
+        {
+            if (item.Mark)
+            {
+                builder.OpenElement(0, "rect");
+                builder.AddAttribute(1, "class", "mussel-gantt-over-mark");
+                builder.AddAttribute(2, "x", Svg.Number(item.Left));
+                builder.AddAttribute(3, "y", Svg.Number(item.Top));
+                builder.AddAttribute(4, "width", Svg.Number(item.Width));
+                builder.AddAttribute(5, "height", Svg.Number(MarkHeight));
+                AddTitle(builder, item.Tooltip);
+                builder.CloseElement();
+                continue;
+            }
+
+            builder.OpenElement(10, "rect");
+            builder.AddAttribute(11, "class", item.Over ? "mussel-gantt-load mussel-gantt-load-over" : "mussel-gantt-load");
+            builder.AddAttribute(12, "x", Svg.Number(item.Left));
+            builder.AddAttribute(13, "y", Svg.Number(item.Top + Inset));
+            builder.AddAttribute(14, "width", Svg.Number(item.Width));
+            builder.AddAttribute(15, "height", Svg.Number(RowHeight - (2 * Inset)));
+            if (!item.Over)
+            {
+                builder.AddAttribute(16, "fill-opacity", Svg.Number(0.15 + (0.5 * Math.Min(item.Percent, 100) / 100.0)));
+            }
+
+            AddTitle(builder, item.Tooltip);
+            builder.CloseElement();
+            if (item.Text)
+            {
+                builder.OpenElement(20, "text");
+                builder.AddAttribute(21, "class", "mussel-gantt-load-text");
+                builder.AddAttribute(22, "x", Svg.Number(item.Left + (item.Width / 2)));
+                builder.AddAttribute(23, "y", Svg.Number(item.Top + (RowHeight / 2.0)));
+                builder.AddContent(24, item.Percent.ToString(CultureInfo.InvariantCulture) + "%");
+                builder.CloseElement();
+            }
+        }
+    }
+
+    private static void AddTitle(RenderTreeBuilder builder, string tooltip)
+    {
+        builder.OpenElement(30, "title");
+        builder.AddContent(31, tooltip);
+        builder.CloseElement();
     }
 }
 

@@ -27,14 +27,14 @@ public sealed class ConstraintViewTests : BunitContext
         var view = RenderView(gantt);
 
         var type = await Commit(view, "c", "Constraint", "snet");
-        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(11)), gantt.Find("c")!.Constraint);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(11))), gantt.Find("c")!.Constraint);
         Assert.Equal((Nov(11), Nov(13)), DatesOf(gantt, "c"));
 
         var date = await Commit(view, "c", "ConstraintDate", "11/16/2026", type.Rejections);
         Assert.Equal((Nov(16), Nov(18)), DatesOf(gantt, "c"));
 
         var finish = await Commit(view, "c", "Constraint", "Must Finish On", date.Rejections);
-        Assert.Equal(new GanttConstraint(GanttConstraintType.MustFinishOn, Nov(18)), gantt.Find("c")!.Constraint);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.MustFinishOn, F(Nov(18))), gantt.Find("c")!.Constraint);
 
         var same = await Commit(view, "c", "Constraint", "MustFinishOn", finish.Rejections);
         var cleared = await Commit(view, "c", "Constraint", string.Empty, same.Rejections);
@@ -66,9 +66,9 @@ public sealed class ConstraintViewTests : BunitContext
     {
         var gantt = Create(
             [
-                Task("g", Nov(2), Nov(2)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)) },
+                Task("g", Nov(2), Nov(2)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(2))) },
                 Task("a", Nov(2), Nov(4), "g"),
-                Task("c", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, Nov(13)) },
+                Task("c", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, F(Nov(13))) },
                 Task("d", Nov(9), Nov(10))
             ],
             []);
@@ -97,7 +97,7 @@ public sealed class ConstraintViewTests : BunitContext
 
         var pasted = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Constraint", [["MSO", "11/16/2026"]], 0, null));
         Assert.True(pasted.Accepted);
-        Assert.Equal(new GanttConstraint(GanttConstraintType.MustStartOn, Nov(16)), gantt.Find("c")!.Constraint);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.MustStartOn, S(Nov(16))), gantt.Find("c")!.Constraint);
         Assert.Equal((Nov(16), Nov(18)), DatesOf(gantt, "c"));
         Assert.Equal("Must Start On\t11/16/2026\r\n", view.Instance.CopyCells(4, 4, "Constraint", "ConstraintDate"));
 
@@ -110,7 +110,7 @@ public sealed class ConstraintViewTests : BunitContext
     [Fact]
     public async Task WritesThatMoveAFixedEndAreRefusedWithTheReason()
     {
-        var gantt = Create([Task("s", Nov(9), Nov(11)) with { Constraint = new GanttConstraint(GanttConstraintType.MustStartOn, Nov(9)) }], []);
+        var gantt = Create([Task("s", Nov(9), Nov(11)) with { Constraint = new GanttConstraint(GanttConstraintType.MustStartOn, S(Nov(9))) }], []);
         var view = RenderView(gantt);
 
         var cell = await Commit(view, "s", "Start", "11/10/2026");
@@ -146,18 +146,16 @@ public sealed class ConstraintViewTests : BunitContext
         Assert.Equal((Nov(5), Nov(9)), DatesOf(gantt, "s"));
     }
 
-    private static (DateOnly Start, DateOnly Finish) DatesOf(Gantt gantt, string id) => (gantt.Find(id)!.Start, gantt.Find(id)!.Finish);
-
     [Fact]
     public void TheTimelineMarksConstraintsOnTheSideTheyGuardAndViolatedOnesTurnRed()
     {
         var gantt = Create(
             [
-                Task("lower", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(9)) },
-                Task("upper", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, Nov(13)) },
-                Task("fixed", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.MustStartOn, Nov(9)) },
-                Task("bad", Nov(2), Nov(3)) with { Mode = GanttTaskMode.Manual, Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(9)) },
-                Task("g", Nov(2), Nov(2)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)) },
+                Task("lower", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(9))) },
+                Task("upper", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, F(Nov(13))) },
+                Task("fixed", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.MustStartOn, S(Nov(9))) },
+                Task("bad", Nov(2), Nov(3)) with { Mode = GanttTaskMode.Manual, Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(9))) },
+                Task("g", Nov(2), Nov(2)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(2))) },
                 Task("a", Nov(2), Nov(3), "g")
             ],
             []);

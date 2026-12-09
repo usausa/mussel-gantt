@@ -28,6 +28,9 @@
     --mussel-gantt-link: #57606a;
     --mussel-gantt-link-width: 1.2;
     --mussel-gantt-violation: var(--mussel-critical, #cf222e);
+    --mussel-gantt-load: var(--mussel-gantt-task-color);
+    --mussel-gantt-overallocation: var(--mussel-gantt-violation);
+    --mussel-gantt-overallocation-text: #ffffff;
     --mussel-gantt-late: #9a6700;
     --mussel-gantt-progress-line: var(--mussel-gantt-late);
     --mussel-gantt-path-predecessor: #8250df;
@@ -199,7 +202,8 @@
     border-bottom: 1px solid var(--mussel-gantt-grid-lower);
 }
 
-.mussel-gantt-row.mussel-gantt-group {
+.mussel-gantt-row.mussel-gantt-group,
+.mussel-gantt-row.mussel-gantt-resource {
     background-color: var(--mussel-gantt-row-background, color-mix(in oklch, var(--mussel-gantt-c, var(--mussel-gantt-group-color)) var(--mussel-gantt-band-mix), var(--mussel-gantt-background)));
 }
 
@@ -317,8 +321,13 @@
     text-overflow: ellipsis;
 }
 
-.mussel-gantt-group .mussel-gantt-text {
+.mussel-gantt-group .mussel-gantt-text,
+.mussel-gantt-resource .mussel-gantt-text {
     font-weight: 600;
+}
+
+.mussel-gantt-overallocated .mussel-gantt-text {
+    color: var(--mussel-gantt-overallocation);
 }
 
 .mussel-gantt-issue {
@@ -422,12 +431,35 @@
     stroke: var(--mussel-gantt-grid-upper);
 }
 
-.mussel-gantt-off-days {
+.mussel-gantt-off-days,
+.mussel-gantt-row-off {
     fill: var(--mussel-gantt-off-day);
 }
 
 .mussel-gantt-band {
     fill: color-mix(in oklch, var(--mussel-gantt-c, var(--mussel-gantt-group-color)) var(--mussel-gantt-band-mix), transparent);
+}
+
+.mussel-gantt-load {
+    fill: var(--mussel-gantt-load);
+}
+
+.mussel-gantt-load-over {
+    fill: var(--mussel-gantt-overallocation);
+    fill-opacity: 0.75;
+}
+
+.mussel-gantt-chart .mussel-gantt-load-text {
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+.mussel-gantt-chart .mussel-gantt-load-over + .mussel-gantt-load-text {
+    fill: var(--mussel-gantt-overallocation-text);
+}
+
+.mussel-gantt-over-mark {
+    fill: var(--mussel-gantt-overallocation);
 }
 
 .mussel-gantt-link {
@@ -860,11 +892,13 @@ rect.mussel-gantt-baseline-bar {
 }
 
 @supports not (color: color-mix(in oklch, red 50%, blue)) {
-    .mussel-gantt-row.mussel-gantt-group {
+    .mussel-gantt-row.mussel-gantt-group,
+    .mussel-gantt-row.mussel-gantt-resource {
         background-color: var(--mussel-gantt-row-background, var(--mussel-gantt-background));
     }
 
-    .mussel-gantt-row.mussel-gantt-group::before {
+    .mussel-gantt-row.mussel-gantt-group::before,
+    .mussel-gantt-row.mussel-gantt-resource::before {
         content: "";
         position: absolute;
         inset: 0;
@@ -1381,6 +1415,10 @@ rect.mussel-gantt-baseline-bar {
     font-weight: 600;
 }
 
+.mussel-gantt-export-over {
+    fill: var(--mussel-gantt-overallocation);
+}
+
 .mussel-gantt-export-muted {
     fill: var(--mussel-gantt-muted-text);
 }
@@ -1633,6 +1671,9 @@ rect.mussel-gantt-baseline-bar {
         --mussel-gantt-status: CanvasText;
         --mussel-gantt-link: CanvasText;
         --mussel-gantt-violation: CanvasText;
+        --mussel-gantt-load: CanvasText;
+        --mussel-gantt-overallocation: CanvasText;
+        --mussel-gantt-overallocation-text: Canvas;
         --mussel-gantt-late: CanvasText;
         --mussel-gantt-progress-line: CanvasText;
         --mussel-gantt-path-predecessor: CanvasText;
@@ -1673,7 +1714,22 @@ rect.mussel-gantt-baseline-bar {
         fill: none;
     }
 
-    .mussel-gantt-off-days {
+    .mussel-gantt-load {
+        fill: none;
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-load-over {
+        fill: CanvasText;
+        fill-opacity: 1;
+    }
+
+    .mussel-gantt-overallocated .mussel-gantt-text {
+        text-decoration: underline wavy CanvasText;
+    }
+
+    .mussel-gantt-off-days,
+    .mussel-gantt-row-off {
         fill-opacity: 0.25;
     }
 

@@ -45,6 +45,8 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
 
     private BoundId<TItem>? resource;
 
+    private BoundSlot<TItem, int>? units;
+
     internal GanttAssignmentBinding(BindingHub hub, string listName, Func<IList<TItem>?> source)
     {
         this.hub = hub;
@@ -80,6 +82,8 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
 
     public GanttAssignmentBinding<TItem> Resource(Expression<Func<TItem, Guid>> property) => Set(out resource, BoundId<TItem>.Of(property));
 
+    public GanttAssignmentBinding<TItem> Units(Expression<Func<TItem, int>> property) => Set(out units, BoundSlot<TItem, int>.Of(property));
+
     internal void Validate()
     {
         if ((task is null) || (resource is null))
@@ -90,13 +94,17 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
         BindingItems.RequireConstructor(Create);
         names.Add(task.Name);
         names.Add(resource.Name);
+        if (units is not null)
+        {
+            names.Add(units.Name);
+        }
     }
 
-    Dictionary<string, List<string>> IAssignmentSide.Read()
+    Dictionary<string, List<GanttAssignment>> IAssignmentSide.Read(GanttSnapshot current)
     {
         var next = source();
         var read = new List<(TItem Item, string Task, string Resource)>();
-        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var result = new Dictionary<string, List<GanttAssignment>>(StringComparer.Ordinal);
         var index = 0;
         foreach (var item in next ?? [])
         {
@@ -107,7 +115,7 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
                 result[taskId] = resources;
             }
 
-            resources.Add(resourceId);
+            resources.Add(new GanttAssignment(resourceId, ReadUnits(item, current.Find(taskId), resourceId)));
             read.Add((item, taskId, resourceId));
             index++;
         }
@@ -121,8 +129,8 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
     {
         foreach (var taskId in Affected(changes.Tasks.Added, changes.Tasks.Deleted, changes.Tasks.Updated.Where(static x => (x.Value & GanttChangeParts.Assignments) != 0).Select(static x => x.Key)))
         {
-            var old = before.Find(taskId)?.ResourceIds ?? [];
-            var now = after.Find(taskId)?.ResourceIds ?? [];
+            var old = before.Find(taskId)?.Assignments.Select(static x => x.ResourceId).ToArray() ?? [];
+            var now = after.Find(taskId)?.Assignments.Select(static x => x.ResourceId).ToArray() ?? [];
             if (!CanChangeItems && !old.ToHashSet(StringComparer.Ordinal).SetEquals(now))
             {
                 return BindingRefusal.ReadOnly("assignments");
@@ -261,8 +269,9 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
         Retrack(entries);
         foreach (var taskId in previous.Concat(byTask.Keys).Distinct(StringComparer.Ordinal))
         {
-            var desired = byTask.TryGetValue(taskId, out var items) ? items.Select(x => pairs[x].Resource).ToArray() : [];
-            if (editor.Find(taskId) is not { } existing)
+            var existing = editor.Find(taskId);
+            GanttAssignment[] desired = byTask.TryGetValue(taskId, out var items) ? [.. items.Select(x => new GanttAssignment(pairs[x].Resource, ReadUnits(x, existing, pairs[x].Resource)))] : [];
+            if (existing is null)
             {
                 if ((desired.Length > 0) && !hub.Gantt.Snapshot.Contains(taskId))
                 {
@@ -272,9 +281,9 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
                 continue;
             }
 
-            if (!existing.ResourceIds.SequenceEqual(desired, StringComparer.Ordinal))
+            if (!existing.Assignments.AsSpan().SequenceEqual(desired))
             {
-                editor.ReplaceTask(existing with { ResourceIds = [.. desired] });
+                editor.ReplaceTask(existing with { Assignments = [.. desired] });
             }
         }
     }
@@ -315,6 +324,21 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
         slot = value;
         return this;
     }
+
+    private static int UnitsIn(GanttTask? task, string resourceId)
+    {
+        foreach (var assignment in task?.Assignments ?? [])
+        {
+            if (String.Equals(assignment.ResourceId, resourceId, StringComparison.Ordinal))
+            {
+                return assignment.Units;
+            }
+        }
+
+        return 100;
+    }
+
+    private int ReadUnits(TItem item, GanttTask? current, string resourceId) => units?.Read(item) ?? UnitsIn(current, resourceId);
 
     private (string Task, string Resource) ReadPair(TItem item, int index) =>
         (task!.Read(item) ?? throw new GanttException($"The assignment at {index} in the list has no task."),
@@ -428,9 +452,14 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
     private void Reconcile(GanttTask current)
     {
         var items = byTask.GetValueOrDefault(current.Id) ?? [];
-        var desired = current.ResourceIds;
+        var desired = current.Assignments.Select(static x => x.ResourceId).ToArray();
         if (items.Select(x => pairs[x].Resource).SequenceEqual(desired, StringComparer.Ordinal) || !CanChangeItems)
         {
+            foreach (var item in items)
+            {
+                units?.Write(item, UnitsIn(current, pairs[item].Resource));
+            }
+
             remembered.AddOrUpdate(current, [.. items]);
             return;
         }
@@ -480,6 +509,7 @@ public sealed class GanttAssignmentBinding<[DynamicallyAccessedMembers(Dynamical
             var item = result[i];
             task!.Write(item, current.Id);
             resource!.Write(item, desired[i]);
+            units?.Write(item, current.Assignments[i].Units);
             if (inOrder && !kept.Exists(x => ReferenceEquals(x, item)))
             {
                 list!.Insert(PositionFor(result, i), item);

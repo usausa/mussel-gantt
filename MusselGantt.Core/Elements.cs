@@ -12,11 +12,11 @@ public sealed record GanttTask
 
     public GanttTaskKind Kind { get; init; }
 
-    public required DateOnly Start { get; init; }
+    public required DateTime Start { get; init; }
 
-    public required DateOnly Finish { get; init; }
+    public required DateTime Finish { get; init; }
 
-    public DateOnly? Deadline { get; init; }
+    public DateTime? Deadline { get; init; }
 
     public int Progress { get; init; }
 
@@ -30,7 +30,11 @@ public sealed record GanttTask
 
     public string? Color { get; init; }
 
-    public ImmutableArray<string> ResourceIds { get; init; } = [];
+    public ImmutableArray<GanttAssignment> Assignments { get; init; } = [];
+
+    public string? CalendarId { get; init; }
+
+    public bool IgnoreResourceCalendars { get; init; }
 
     public object? Data { get; init; }
 
@@ -49,7 +53,9 @@ public sealed record GanttTask
          String.Equals(ParentId, other.ParentId, StringComparison.Ordinal) &&
          String.Equals(Notes, other.Notes, StringComparison.Ordinal) &&
          String.Equals(Color, other.Color, StringComparison.Ordinal) &&
-         ResourceIds.AsSpan().SequenceEqual(other.ResourceIds.AsSpan()) &&
+         Assignments.AsSpan().SequenceEqual(other.Assignments.AsSpan()) &&
+         String.Equals(CalendarId, other.CalendarId, StringComparison.Ordinal) &&
+         (IgnoreResourceCalendars == other.IgnoreResourceCalendars) &&
          Equals(Data, other.Data));
 
     public override int GetHashCode()
@@ -67,19 +73,24 @@ public sealed record GanttTask
         hash.Add(ParentId, StringComparer.Ordinal);
         hash.Add(Notes, StringComparer.Ordinal);
         hash.Add(Color, StringComparer.Ordinal);
-        foreach (var id in ResourceIds.AsSpan())
+        foreach (var assignment in Assignments.AsSpan())
         {
-            hash.Add(id, StringComparer.Ordinal);
+            hash.Add(assignment.ResourceId, StringComparer.Ordinal);
+            hash.Add(assignment.Units);
         }
 
+        hash.Add(CalendarId, StringComparer.Ordinal);
+        hash.Add(IgnoreResourceCalendars);
         hash.Add(Data);
         return hash.ToHashCode();
     }
 }
 
-public readonly record struct GanttConstraint(GanttConstraintType Type, DateOnly Date);
+public readonly record struct GanttConstraint(GanttConstraintType Type, DateTime Date);
 
-public readonly record struct GanttLag(int Value, GanttLagUnit Unit = GanttLagUnit.WorkingDays);
+public readonly record struct GanttAssignment(string ResourceId, int Units = 100);
+
+public readonly record struct GanttLag(double Value, GanttLagUnit Unit = GanttLagUnit.WorkingDays);
 
 public readonly record struct GanttDependencyKey(string PredecessorId, string SuccessorId);
 
@@ -103,6 +114,41 @@ public sealed record GanttResource
     public string Name { get; init; } = string.Empty;
 
     public string? Color { get; init; }
+
+    public string? CalendarId { get; init; }
+
+    public int MaxUnits { get; init; } = 100;
+
+    public string? ParentId { get; init; }
+}
+
+public readonly record struct GanttResourceLoad(TimeSpan Work, TimeSpan Capacity, bool Overallocated);
+
+public readonly record struct GanttWorkingTime(TimeSpan Start, TimeSpan End);
+
+public sealed record GanttCalendarWeekDay
+{
+    public required DayOfWeek Day { get; init; }
+
+    public ImmutableArray<GanttWorkingTime> WorkingTimes { get; init; } = [];
+
+    public bool Equals(GanttCalendarWeekDay? other) =>
+        ReferenceEquals(this, other) ||
+        ((other is not null) &&
+         (Day == other.Day) &&
+         WorkingTimes.AsSpan().SequenceEqual(other.WorkingTimes.AsSpan()));
+
+    public override int GetHashCode()
+    {
+        var hash = default(HashCode);
+        hash.Add(Day);
+        foreach (var time in WorkingTimes.AsSpan())
+        {
+            hash.Add(time);
+        }
+
+        return hash.ToHashCode();
+    }
 }
 
 public sealed record GanttCalendarDay
@@ -114,26 +160,82 @@ public sealed record GanttCalendarDay
     public string? Name { get; init; }
 
     public string? Color { get; init; }
+
+    public ImmutableArray<GanttWorkingTime> WorkingTimes { get; init; } = [];
+
+    public bool Equals(GanttCalendarDay? other) =>
+        ReferenceEquals(this, other) ||
+        ((other is not null) &&
+         (Date == other.Date) &&
+         (Kind == other.Kind) &&
+         String.Equals(Name, other.Name, StringComparison.Ordinal) &&
+         String.Equals(Color, other.Color, StringComparison.Ordinal) &&
+         WorkingTimes.AsSpan().SequenceEqual(other.WorkingTimes.AsSpan()));
+
+    public override int GetHashCode()
+    {
+        var hash = default(HashCode);
+        hash.Add(Date);
+        hash.Add(Kind);
+        hash.Add(Name, StringComparer.Ordinal);
+        hash.Add(Color, StringComparer.Ordinal);
+        foreach (var time in WorkingTimes.AsSpan())
+        {
+            hash.Add(time);
+        }
+
+        return hash.ToHashCode();
+    }
 }
 
 public sealed record GanttCalendar
 {
+    private const string StandardId = "standard";
+
     public static GanttCalendar Default { get; } = new();
 
-    public ImmutableArray<DayOfWeek> NonWorkingDays { get; init; } = [DayOfWeek.Saturday, DayOfWeek.Sunday];
+    public string Id { get; init; } = StandardId;
+
+    public string? Name { get; init; }
+
+    public string? BaseCalendarId { get; init; }
+
+    public ImmutableArray<GanttWorkingTime> WorkingTimes { get; init; } =
+    [
+        new(TimeSpan.FromHours(8), TimeSpan.FromHours(12)),
+        new(TimeSpan.FromHours(13), TimeSpan.FromHours(17))
+    ];
+
+    public ImmutableArray<GanttCalendarWeekDay> WeekDays { get; init; } =
+    [
+        new() { Day = DayOfWeek.Saturday },
+        new() { Day = DayOfWeek.Sunday }
+    ];
 
     public ImmutableArray<GanttCalendarDay> Days { get; init; } = [];
 
     public bool Equals(GanttCalendar? other) =>
         ReferenceEquals(this, other) ||
         ((other is not null) &&
-         NonWorkingDays.AsSpan().SequenceEqual(other.NonWorkingDays.AsSpan()) &&
+         String.Equals(Id, other.Id, StringComparison.Ordinal) &&
+         String.Equals(Name, other.Name, StringComparison.Ordinal) &&
+         String.Equals(BaseCalendarId, other.BaseCalendarId, StringComparison.Ordinal) &&
+         WorkingTimes.AsSpan().SequenceEqual(other.WorkingTimes.AsSpan()) &&
+         WeekDays.AsSpan().SequenceEqual(other.WeekDays.AsSpan()) &&
          Days.AsSpan().SequenceEqual(other.Days.AsSpan()));
 
     public override int GetHashCode()
     {
         var hash = default(HashCode);
-        foreach (var day in NonWorkingDays.AsSpan())
+        hash.Add(Id, StringComparer.Ordinal);
+        hash.Add(Name, StringComparer.Ordinal);
+        hash.Add(BaseCalendarId, StringComparer.Ordinal);
+        foreach (var time in WorkingTimes.AsSpan())
+        {
+            hash.Add(time);
+        }
+
+        foreach (var day in WeekDays.AsSpan())
         {
             hash.Add(day);
         }

@@ -16,17 +16,17 @@ public sealed class GanttCriticalPath
 
     internal GanttSnapshot? Snapshot { get; init; }
 
-    internal ImmutableArray<int?> Slack { get; init; } = [];
+    internal ImmutableArray<double?> Slack { get; init; } = [];
 
-    internal ImmutableArray<DateOnly?> LateFinish { get; init; } = [];
+    internal ImmutableArray<DateTime?> LateFinish { get; init; } = [];
 
-    public int? GetSlack(string taskId)
+    public double? GetSlack(string taskId)
     {
         var row = Snapshot?.RowOf(taskId) ?? -1;
         return row >= 0 ? Slack[row] : null;
     }
 
-    public DateOnly? GetLateFinish(string taskId)
+    public DateTime? GetLateFinish(string taskId)
     {
         var row = Snapshot?.RowOf(taskId) ?? -1;
         return row >= 0 ? LateFinish[row] : null;

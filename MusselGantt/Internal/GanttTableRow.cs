@@ -16,6 +16,8 @@ internal sealed class GanttTableRow : ComponentBase
 
     private bool renderedExpanded;
 
+    private int renderedTop = -1;
+
     private int renderedHeight;
 
     [Parameter]
@@ -33,10 +35,13 @@ internal sealed class GanttTableRow : ComponentBase
     public bool Expanded { get; set; }
 
     [Parameter]
-    public int RowHeight { get; set; }
+    public int Top { get; set; }
+
+    [Parameter]
+    public int Height { get; set; }
 
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Data, renderedData) || (Index != renderedIndex) || !ReferenceEquals(Columns, renderedColumns) || (Expanded != renderedExpanded) || (RowHeight != renderedHeight);
+        !ReferenceEquals(Data, renderedData) || (Index != renderedIndex) || !ReferenceEquals(Columns, renderedColumns) || (Expanded != renderedExpanded) || (Top != renderedTop) || (Height != renderedHeight);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
@@ -44,12 +49,18 @@ internal sealed class GanttTableRow : ComponentBase
         renderedIndex = Index;
         renderedColumns = Columns;
         renderedExpanded = Expanded;
-        renderedHeight = RowHeight;
+        renderedTop = Top;
+        renderedHeight = Height;
         var data = Data;
         var classes = new StringBuilder("mussel-gantt-row");
         if (data.Group)
         {
             classes.Append(" mussel-gantt-group");
+        }
+
+        if (data.Kind is RowKind.Resource or RowKind.Unassigned)
+        {
+            classes.Append(data.Overallocated ? " mussel-gantt-resource mussel-gantt-overallocated" : " mussel-gantt-resource");
         }
 
         if (data.Kind == RowKind.Total)
@@ -82,8 +93,21 @@ internal sealed class GanttTableRow : ComponentBase
 
             builder.AddAttribute(8, "data-id", task.Id);
         }
+        else if (data.Kind is RowKind.Resource or RowKind.Unassigned)
+        {
+            builder.AddAttribute(35, "aria-level", data.Level + 1);
+            if (data.Toggle)
+            {
+                builder.AddAttribute(36, "aria-expanded", Expanded ? "true" : "false");
+            }
+        }
 
-        var style = $"top:{(Index * RowHeight).ToString(CultureInfo.InvariantCulture)}px";
+        if (data.ResourceId is { } resourceId)
+        {
+            builder.AddAttribute(37, "data-resource", resourceId);
+        }
+
+        var style = Height > 0 ? $"top:{Top.ToString(CultureInfo.InvariantCulture)}px;height:{Height.ToString(CultureInfo.InvariantCulture)}px" : $"top:{Top.ToString(CultureInfo.InvariantCulture)}px";
         if (data.Color is { } color)
         {
             style += $";--mussel-gantt-c:{color}";
@@ -210,9 +234,20 @@ internal sealed class GanttTableRow : ComponentBase
                     GanttColumnKind.Deadline => data.DeadlineDay,
                     _ => data.ConstraintDay
                 });
+                builder.AddAttribute(33, "data-time", kind switch
+                {
+                    GanttColumnKind.Start => data.StartClock,
+                    GanttColumnKind.Finish => data.FinishClock,
+                    GanttColumnKind.Deadline => data.DeadlineClock,
+                    _ => data.ConstraintClock
+                });
             }
         }
-        if (data.Kind != RowKind.Empty)
+        if ((data.Kind is RowKind.Resource or RowKind.Unassigned) && (kind == GanttColumnKind.Name))
+        {
+            AddName(builder);
+        }
+        else if (data.Kind is RowKind.Task or RowKind.Total)
         {
             switch (kind)
             {
@@ -273,6 +308,12 @@ internal sealed class GanttTableRow : ComponentBase
                 case GanttColumnKind.ConstraintDate:
                     AddText(builder, data.ConstraintDate);
                     break;
+                case GanttColumnKind.Calendar:
+                    AddText(builder, data.Calendar);
+                    break;
+                case GanttColumnKind.IgnoreResourceCalendars:
+                    AddText(builder, data.IgnoreResourceCalendars);
+                    break;
                 default:
                     if ((column.Template is { } template) && (data.Task is { } task))
                     {
@@ -289,7 +330,7 @@ internal sealed class GanttTableRow : ComponentBase
     private bool Editable(GanttColumnKind kind)
     {
         var data = Data;
-        if (data.Kind == RowKind.Total)
+        if (data.Kind is RowKind.Total or RowKind.Resource or RowKind.Unassigned)
         {
             return false;
         }
@@ -303,6 +344,7 @@ internal sealed class GanttTableRow : ComponentBase
             GanttColumnKind.Predecessors => (permissions & GanttTaskPermissions.Dependencies) != 0,
             GanttColumnKind.Constraint => !data.Group && ((permissions & GanttTaskPermissions.Constraints) != 0),
             GanttColumnKind.ConstraintDate => !data.Group && (data.Constraint.Length > 0) && ((permissions & GanttTaskPermissions.Constraints) != 0),
+            GanttColumnKind.Calendar or GanttColumnKind.IgnoreResourceCalendars => !data.Group && ((permissions & GanttTaskPermissions.Dates) != 0),
             _ => false
         };
     }
@@ -316,6 +358,8 @@ internal sealed class GanttTableRow : ComponentBase
         GanttColumnKind.Deadline => Data.DeadlineEdit,
         GanttColumnKind.Constraint => Data.Constraint,
         GanttColumnKind.ConstraintDate => Data.ConstraintDateEdit,
+        GanttColumnKind.Calendar => Data.Calendar,
+        GanttColumnKind.IgnoreResourceCalendars => Data.IgnoreResourceCalendars,
         GanttColumnKind.Progress => Data.Progress.ToString(CultureInfo.InvariantCulture),
         _ => null
     };
@@ -328,6 +372,13 @@ internal sealed class GanttTableRow : ComponentBase
             builder.OpenElement(54, "span");
             builder.AddAttribute(55, "class", "mussel-gantt-toggle");
             builder.AddAttribute(56, "data-toggle", task.Id);
+            builder.CloseElement();
+        }
+        else if (data.Toggle && (data.Kind == RowKind.Resource))
+        {
+            builder.OpenElement(61, "span");
+            builder.AddAttribute(62, "class", "mussel-gantt-toggle");
+            builder.AddAttribute(63, "data-toggle-resource", data.ResourceId);
             builder.CloseElement();
         }
 

@@ -53,6 +53,11 @@ const CoarseDayWidth = 6;
 const UnixDay = 719162;
 const DayMilliseconds = 86400000;
 const SearchLimit = 3660;
+const DayMinutes = 1440;
+const MaxDay = 3652058;
+const DefaultWorkTimes = [480, 720, 780, 1020];
+const FullDayTimes = [0, 1440];
+const HourBandLimits = [2304, 576, 20, 6, 1.5];
 const Selected = 'mussel-gantt-selected';
 const InputSelector = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false" i])';
 const SvgNamespace = 'http://www.w3.org/2000/svg';
@@ -70,13 +75,17 @@ export function band(width, limits) {
     return limits.length;
 }
 
-export function hiddenRows(baseWidth, width, limits) {
-    const from = band(baseWidth, limits);
-    const to = band(width, limits);
+export function hiddenRows(baseWidth, width, limits, offset = 0) {
+    const from = band(baseWidth, limits) - offset;
+    const to = band(width, limits) - offset;
     return {
         lower: to > from,
-        upper: (from <= 1) && (to >= 2)
+        upper: (to > from) && (upperLevel(from) !== upperLevel(to))
     };
+}
+
+function upperLevel(level) {
+    return level <= -2 ? 0 : level === -1 ? 1 : level <= 1 ? 2 : 3;
 }
 
 export function shiftRange(flowWidth, viewport) {
@@ -99,11 +108,63 @@ export function revealShift(shift, cellLeft, cellWidth, viewport) {
     return shift;
 }
 
+export function rowTops(text, rows) {
+    if (!text) {
+        return null;
+    }
+
+    const units = new Map();
+    for (const part of text.split(',')) {
+        const [index, size] = part.split(':').map(Number);
+        units.set(index, size);
+    }
+
+    const tops = new Array(rows + 1).fill(0);
+    for (let i = 0; i < rows; i++) {
+        tops[i + 1] = tops[i] + (units.get(i) ?? 1);
+    }
+
+    return tops;
+}
+
+export function unitTop(tops, row) {
+    if (!tops || (row <= 0)) {
+        return row;
+    }
+
+    const rows = tops.length - 1;
+    return row <= rows ? tops[row] : tops[rows] + row - rows;
+}
+
+export function rowAtUnit(tops, unit) {
+    if (!tops || (unit < 0)) {
+        return Math.floor(unit);
+    }
+
+    const rows = tops.length - 1;
+    if (unit >= tops[rows]) {
+        return rows + Math.floor(unit - tops[rows]);
+    }
+
+    let low = 0;
+    let high = rows - 1;
+    while (low < high) {
+        const middle = (low + high + 1) >> 1;
+        if (tops[middle] <= unit) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+
+    return low;
+}
+
 export function visibleRange(view) {
-    const { top, height, left, width, rowHeight, dayWidth, rows, days } = view;
+    const { top, height, left, width, rowHeight, dayWidth, rows, days, tops } = view;
     return {
-        first: Math.max(0, Math.floor(top / rowHeight)),
-        last: Math.min(rows - 1, Math.ceil((top + height) / rowHeight) - 1),
+        first: Math.max(0, rowAtUnit(tops, top / rowHeight)),
+        last: Math.min(rows - 1, rowAtUnit(tops, Math.ceil((top + height) / rowHeight) - 1)),
         dayFirst: Math.max(0, Math.floor(left / dayWidth)),
         dayLast: Math.min(days - 1, Math.ceil((left + width) / dayWidth) - 1)
     };
@@ -317,6 +378,304 @@ export function donePosition(calendar, task, progress) {
     return Math.max(left, Math.min(right, edge));
 }
 
+export function createTimeCalendar(info) {
+    const off = new Set(info?.off ?? [0, 6]);
+    const exceptions = new Map();
+    const list = info?.dayTimes ?? [];
+    for (let i = 0; i + 1 < list.length; i += 2 + list[i + 1]) {
+        exceptions.set(list[i], list.slice(i + 2, i + 2 + list[i + 1]));
+    }
+
+    const given = Array.from({ length: 7 }, (_, i) => info?.weekTimes?.[i] ?? (off.has(i) ? [] : DefaultWorkTimes));
+    const working = given.some(x => x.length > 0) || [...exceptions.values()].some(x => x.length > 0);
+    const week = working ? given : given.map(() => FullDayTimes);
+    const boundsOf = day => (working && exceptions.get(day)) || week[weekday(day)];
+    const minutesOf = bounds => {
+        let sum = 0;
+        for (let i = 0; i + 1 < bounds.length; i += 2) {
+            sum += bounds[i + 1] - bounds[i];
+        }
+
+        return sum;
+    };
+    const blockDays = [0];
+    const blockMinutes = [0];
+    for (let i = 0; i < 7; i++) {
+        const minutes = minutesOf(week[weekday(i)]);
+        blockDays.push(blockDays[i] + (minutes > 0 ? 1 : 0));
+        blockMinutes.push(blockMinutes[i] + minutes);
+    }
+
+    const changed = working ? [...exceptions.keys()].sort((x, y) => x - y) : [];
+    const dayChanges = [0];
+    const minuteChanges = [0];
+    for (const day of changed) {
+        const rule = minutesOf(week[weekday(day)]);
+        const minutes = minutesOf(exceptions.get(day));
+        dayChanges.push(dayChanges[dayChanges.length - 1] + (minutes > 0 ? 1 : 0) - (rule > 0 ? 1 : 0));
+        minuteChanges.push(minuteChanges[minuteChanges.length - 1] + minutes - rule);
+    }
+
+    const lowerBound = day => {
+        let low = 0;
+        let high = changed.length;
+        while (low < high) {
+            const middle = (low + high) >> 1;
+            if (changed[middle] < day) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+
+        return low;
+    };
+    const daysBefore = day => (Math.floor(day / 7) * blockDays[7]) + blockDays[day % 7] + dayChanges[lowerBound(day)];
+    const minutesBefore = day => (Math.floor(day / 7) * blockMinutes[7]) + blockMinutes[day % 7] + minuteChanges[lowerBound(day)];
+    const worked = (bounds, offset) => {
+        let sum = 0;
+        for (let i = 0; i + 1 < bounds.length; i += 2) {
+            if (offset <= bounds[i]) {
+                break;
+            }
+
+            sum += Math.min(offset, bounds[i + 1]) - bounds[i];
+        }
+
+        return sum;
+    };
+    const placeIn = (bounds, value, finish) => {
+        let sum = 0;
+        for (let i = 0; i + 1 < bounds.length; i += 2) {
+            const length = bounds[i + 1] - bounds[i];
+            if (finish ? value <= sum + length : value < sum + length) {
+                return bounds[i] + (value - sum);
+            }
+
+            sum += length;
+        }
+
+        return bounds.length > 0 ? bounds[bounds.length - 1] : 0;
+    };
+    const split = minutes => {
+        const value = Math.max(0, Math.min((MaxDay + 1) * DayMinutes, minutes));
+        const day = Math.min(MaxDay, Math.floor(value / DayMinutes));
+        return { day, offset: value - (day * DayMinutes) };
+    };
+    const work = minutes => {
+        const { day, offset } = split(minutes);
+        return minutesBefore(day) + worked(boundsOf(day), offset);
+    };
+    const days = minutes => {
+        const { day, offset } = split(minutes);
+        const bounds = boundsOf(day);
+        const length = minutesOf(bounds);
+        return daysBefore(day) + (length > 0 ? worked(bounds, offset) / length : 0);
+    };
+    const limit = minutesBefore(MaxDay + 1);
+    const at = (value, side) => {
+        const target = Math.max(0, Math.min(limit, value));
+        const finish = side === 'finish' ? target > 0 : target >= limit;
+        let low = 0;
+        let high = MaxDay;
+        while (low < high) {
+            const middle = low + Math.floor((high - low) / 2);
+            const after = minutesBefore(middle + 1);
+            if (finish ? after >= target : after > target) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+
+        return (low * DayMinutes) + placeIn(boundsOf(low), target - minutesBefore(low), finish);
+    };
+    const atDays = (position, side) => {
+        const whole = Math.max(0, Math.min(daysBefore(MaxDay + 1) - 1, Math.floor(position)));
+        let low = 0;
+        let high = MaxDay;
+        while (low < high) {
+            const middle = low + Math.floor((high - low) / 2);
+            if (daysBefore(middle + 1) > whole) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+
+        return at(minutesBefore(low) + Math.round(Math.max(0, position - whole) * minutesOf(boundsOf(low))), side);
+    };
+    const endsAtMidnight = day => {
+        if (day < 0) {
+            return false;
+        }
+
+        const bounds = boundsOf(day);
+        return (bounds.length > 0) && (bounds[bounds.length - 1] === DayMinutes);
+    };
+    const onWorking = minutes => {
+        const { day, offset } = split(minutes);
+        const bounds = boundsOf(day);
+        for (let i = 0; i + 1 < bounds.length; i += 2) {
+            if ((offset >= bounds[i]) && (offset <= bounds[i + 1])) {
+                return true;
+            }
+        }
+
+        return (offset === 0) && endsAtMidnight(day - 1);
+    };
+    const resolve = (minutes, side) => {
+        if (side !== 'point') {
+            return side;
+        }
+
+        const { day, offset } = split(minutes);
+        const bounds = boundsOf(day);
+        for (let i = 0; i + 1 < bounds.length; i += 2) {
+            if (offset === bounds[i]) {
+                return 'start';
+            }
+
+            if (offset === bounds[i + 1]) {
+                return 'finish';
+            }
+        }
+
+        return (offset === 0) && endsAtMidnight(day - 1) ? 'finish' : 'start';
+    };
+    return {
+        bounds: boundsOf,
+        isWorking: day => minutesOf(boundsOf(day)) > 0,
+        work,
+        days,
+        at,
+        atDays,
+        onWorking,
+        snap: (minutes, side) => (side === 'point' ? (onWorking(minutes) ? minutes : at(work(minutes), 'start')) : at(work(minutes), side)),
+        addDays: (minutes, count, side) => atDays(days(minutes) + count, resolve(minutes, side)),
+        addWork: (minutes, count, side) => at(work(minutes) + count, resolve(minutes, side))
+    };
+}
+
+export function timeStep(dayWidth, textSize, limits) {
+    const level = band(dayWidth * BaseTextSize / (textSize || BaseTextSize), limits ?? HourBandLimits) - 2;
+    return level <= -2 ? 15 : level === -1 ? 60 : 0;
+}
+
+export function shiftDays(calendar, minutes, count, end, calendarDays) {
+    const value = minutes + (count * DayMinutes);
+    if ((count === 0) || calendarDays) {
+        return value;
+    }
+
+    let day = Math.floor(value / DayMinutes) - (end && (value % DayMinutes === 0) ? 1 : 0);
+    const offset = value - (day * DayMinutes);
+    const direction = count > 0 ? 1 : -1;
+    for (let i = 0; !calendar.isWorking(day) && (i < SearchLimit); i++) {
+        day += direction;
+    }
+
+    return (day * DayMinutes) + offset;
+}
+
+export function moveTimes(calendar, task, target, calendarDays) {
+    if (target === task.start) {
+        return { start: task.start, finish: task.finish };
+    }
+
+    if (calendarDays) {
+        return { start: target, finish: task.milestone ? target : task.finish + (target - task.start) };
+    }
+
+    const start = calendar.snap(target, task.milestone ? 'point' : 'start');
+    return task.group ? { start, finish: task.finish + (start - task.start) } : moveTimeTo(calendar, task, start);
+}
+
+export function moveTimeTo(calendar, task, start) {
+    if (task.milestone) {
+        return { start, finish: start };
+    }
+
+    const duration = calendar.days(task.finish) - calendar.days(task.start);
+    return { start, finish: duration > 0 ? calendar.addDays(start, duration, 'finish') : start + (task.finish - task.start) };
+}
+
+export function shiftTimes(calendar, task, steps, elapsed, calendarDays) {
+    if (calendarDays) {
+        return { start: task.start + elapsed, finish: task.finish + elapsed };
+    }
+
+    if (steps === 0) {
+        return { start: task.start, finish: task.finish };
+    }
+
+    const start = calendar.addWork(task.start, steps, task.milestone ? 'point' : 'start');
+    return task.group ? { start, finish: task.finish + (start - task.start) } : moveTimeTo(calendar, task, start);
+}
+
+export function startTimes(calendar, task, target, calendarDays, unit) {
+    const start = calendarDays ? target : calendar.snap(target, 'start');
+    const last = calendarDays
+        ? task.finish - (unit || DayMinutes)
+        : unit > 0 ? calendar.at(calendar.work(task.finish) - unit, 'start') : calendar.addDays(task.finish, -1, 'start');
+    return { start: Math.min(start, Math.max(last, task.start)), finish: task.finish };
+}
+
+export function finishTimes(calendar, task, target, calendarDays, unit) {
+    const finish = calendarDays ? target : calendar.snap(target, 'finish');
+    const first = calendarDays
+        ? task.start + (unit || DayMinutes)
+        : unit > 0 ? calendar.at(calendar.work(task.start) + unit, 'finish') : calendar.addDays(task.start, 1, 'finish');
+    return { start: task.start, finish: Math.max(finish, Math.min(first, task.finish)) };
+}
+
+export function newTimes(calendar, anchor, cell, unit, calendarDays) {
+    const size = unit || DayMinutes;
+    let start = Math.min(anchor, cell);
+    let finish = Math.max(anchor, cell) + size;
+    if (!calendarDays) {
+        start = calendar.snap(start, 'start');
+        finish = calendar.snap(finish, 'finish');
+        if (finish <= start) {
+            finish = unit > 0 ? calendar.at(calendar.work(start) + unit, 'finish') : calendar.addDays(start, 1, 'finish');
+        }
+    }
+
+    return { start, finish };
+}
+
+export function timeProgressAt(calendar, task, position) {
+    const duration = calendar.days(task.finish) - calendar.days(task.start);
+    if (duration <= 0) {
+        const span = task.finish - task.start;
+        if (span <= 0) {
+            return position >= task.start ? 100 : 0;
+        }
+
+        return Math.max(0, Math.min(100, Math.round((position - task.start) * 100 / span)));
+    }
+
+    const done = calendar.days(Math.max(task.start, Math.min(task.finish, position))) - calendar.days(task.start);
+    return Math.max(0, Math.min(100, Math.round(done * 100 / duration)));
+}
+
+export function timeDonePosition(calendar, task, progress) {
+    if (progress <= 0) {
+        return task.start;
+    }
+
+    if (progress >= 100) {
+        return task.finish;
+    }
+
+    const duration = calendar.days(task.finish) - calendar.days(task.start);
+    if (duration <= 0) {
+        return task.start + ((task.finish - task.start) * progress / 100);
+    }
+
+    return Math.max(task.start, Math.min(task.finish, calendar.atDays(calendar.days(task.start) + (duration * progress / 100), 'finish')));
+}
+
 export function dateParts(day) {
     const date = new Date((day - UnixDay) * DayMilliseconds);
     return { y: date.getUTCFullYear(), m: date.getUTCMonth() + 1, d: date.getUTCDate(), w: weekday(day) };
@@ -328,6 +687,24 @@ function pad(value, length) {
 
 export function formatDate(day, texts) {
     return fill(texts.dateWithDay ?? '{0}', formatPattern(day, texts.datePattern ?? 'yyyy/MM/dd', texts), texts.dayNames?.[weekday(day)] ?? '');
+}
+
+export function formatDateTime(minutes, end, texts) {
+    let day = Math.floor(minutes / DayMinutes);
+    let offset = minutes - (day * DayMinutes);
+    if (end && (offset === 0) && (day > 0)) {
+        day--;
+        offset = DayMinutes;
+    }
+
+    const clock = offset === DayMinutes ? '24:00' : `${Math.floor(offset / 60)}:${pad(offset % 60, 2)}`;
+    return fill(texts.dateTime ?? '{0} {1}', formatDate(day, texts), clock);
+}
+
+export function formatDuration(value, unit, texts) {
+    const rounded = Math.round(value * 100) / 100;
+    const suffix = unit === 1 ? texts.workingHourUnit : unit === 2 ? texts.workingMinuteUnit : texts.workingDayUnit;
+    return `${rounded === 0 ? 0 : rounded}${suffix ?? ''}`;
 }
 
 export function formatEditDate(day, texts) {
@@ -473,6 +850,20 @@ export function splitList(text, separators) {
     }
 
     return parts.map(x => x.trim()).filter(x => x.length > 0);
+}
+
+export function assignedUnits(text, separators, names) {
+    const known = new Set(names.map(x => x.toUpperCase()));
+    const units = new Map();
+    for (const item of splitList(text, separators)) {
+        const match = known.has(item.toUpperCase()) ? null : /^(.+?)\s*([[［][^[\]［］]*[\]］])$/.exec(item);
+        const key = (match ? match[1] : item).toUpperCase();
+        if (!units.has(key)) {
+            units.set(key, match ? match[2] : '');
+        }
+    }
+
+    return units;
 }
 
 export function filterItems(items, text) {
@@ -658,6 +1049,10 @@ export function fillTarget(source, row, first, limit) {
 
 export function reorderLevel(level, expanded) {
     return Math.max(0, level - 1) + (expanded ? 1 : 0);
+}
+
+export function shadowKey(task) {
+    return `${task.id}|${task.row}|${task.lane ?? 0}`;
 }
 
 export function runAt(runs, row) {
@@ -917,17 +1312,19 @@ async function rasterize(text, width, height, options) {
     return blob ? { blob } : { tooLarge: true };
 }
 
-export function attach(root, dotnet, options) {
-    const view = new GanttView(root, dotnet, options);
+export function attach(root, dotnet, options, initial) {
+    const view = new GanttView(root, dotnet, options, initial);
     return {
         dispose: () => view.dispose(),
         scrollTo: (x, top) => view.scrollTo(x, top),
         setState: state => view.setState(state),
         setCalendar: calendar => view.setCalendar(calendar),
+        setTaskCalendars: calendars => view.setTaskCalendars(calendars),
         setTexts: texts => view.setTexts(texts),
         setCommands: commands => view.setCommands(commands),
         setMovable: value => view.setMovable(value),
         setResources: names => view.setResources(names),
+        setCalendarNames: names => view.setCalendarNames(names),
         select: (tasks, links, active, column, rows, row) => view.selectFromHost(tasks, links, active, column, rows, row),
         showReason: text => view.showReason(text),
         showPreview: lines => view.showPreview(lines),
@@ -991,7 +1388,7 @@ function emptySelection() {
 }
 
 class GanttView {
-    constructor(root, dotnet, options) {
+    constructor(root, dotnet, options, initial) {
         this.root = root;
         this.dotnet = dotnet;
         this.options = options;
@@ -1006,11 +1403,12 @@ class GanttView {
         this.disposed = false;
         this.listeners = [];
         this.origin = Number(root.dataset.origin);
-        this.calendar = createCalendar(null);
-        this.texts = {};
-        this.state = { readOnly: true, wait: false, clicks: false, dependencies: true };
-        this.commandMap = new Map();
-        this.commandList = [];
+        this.calendar = createCalendar(initial.calendar);
+        this.timeCalendar = createTimeCalendar(initial.calendar);
+        this.taskCalendars = new Map();
+        this.texts = initial.texts;
+        this.state = initial.state;
+        this.setCommands(initial.commands);
         this.selection = emptySelection();
         this.marked = [];
         this.pending = [];
@@ -1042,8 +1440,9 @@ class GanttView {
         this.tabStart = null;
         this.keyQueue = [];
         this.compositionEndAt = 0;
-        this.resources = [];
-        this.calendarInfo = null;
+        this.resources = initial.resources;
+        this.calendarNames = initial.calendarNames;
+        this.calendarInfo = initial.calendar;
         this.popup = null;
         this.drop = null;
         this.exports = new Map();
@@ -1177,15 +1576,33 @@ class GanttView {
 
     data() {
         const d = this.root.dataset;
+        const rows = Number(d.rows);
         return {
             origin: Number(d.origin),
             days: Number(d.days),
             dayWidth: Number(d.dayWidth),
             rowHeight: Number(d.rowHeight),
-            rows: Number(d.rows),
+            rows,
+            tops: this.tallTops(d.tall, rows),
             version: Number(d.version),
             window: { first: Number(d.first), last: Number(d.last), dayFirst: Number(d.firstDay), dayLast: Number(d.lastDay) }
         };
+    }
+
+    tallTops(text, rows) {
+        if ((text !== this.tall?.text) || (rows !== this.tall?.rows)) {
+            this.tall = { text, rows, tops: rowTops(text, rows) };
+        }
+
+        return this.tall.tops;
+    }
+
+    rowTop(row, d = this.data()) {
+        return unitTop(d.tops, row) * d.rowHeight;
+    }
+
+    rowBottom(row, d = this.data()) {
+        return unitTop(d.tops, row + 1) * d.rowHeight;
     }
 
     setState(state) {
@@ -1196,12 +1613,25 @@ class GanttView {
         }
 
         this.drawOverlay();
-        this.placeFill();
+        this.placeSink();
     }
 
     setCalendar(info) {
         this.calendar = createCalendar(info);
+        this.timeCalendar = createTimeCalendar(info);
         this.calendarInfo = info;
+    }
+
+    setTaskCalendars(calendars) {
+        this.taskCalendars = new Map(Object.entries(calendars).map(([key, info]) => [key, { day: createCalendar(info), time: createTimeCalendar(info) }]));
+    }
+
+    dayCalendarOf(task) {
+        return this.taskCalendars.get(task.calendar)?.day ?? this.calendar;
+    }
+
+    timeCalendarOf(task) {
+        return this.taskCalendars.get(task.calendar)?.time ?? this.timeCalendar;
     }
 
     setTexts(texts) {
@@ -1264,7 +1694,8 @@ class GanttView {
             rowHeight: d.rowHeight,
             dayWidth: d.dayWidth,
             rows: d.rows,
-            days: d.days
+            days: d.days,
+            tops: d.tops
         });
     }
 
@@ -1312,18 +1743,19 @@ class GanttView {
         this.request();
     }
 
-    reveal(day, row, end) {
+    reveal(x, row, end) {
         const d = this.data();
         const width = Math.max(0, this.scroller.clientWidth - this.tableWidth());
-        const x = (day - d.origin) * d.dayWidth;
-        this.scroller.scrollLeft = end ? x + d.dayWidth - width + (2 * d.dayWidth) : x - (2 * d.dayWidth);
+        const margin = this.state.hourly ? d.dayWidth / 12 : 2 * d.dayWidth;
+        this.scroller.scrollLeft = end ? x - width + margin : x - margin;
         if (row >= 0) {
             const height = Math.max(0, this.scroller.clientHeight - (d.rowHeight * 2));
-            const top = row * d.rowHeight;
+            const top = this.rowTop(row, d);
+            const bottom = this.rowBottom(row, d);
             if (top < this.scroller.scrollTop) {
                 this.scroller.scrollTop = top;
-            } else if (top + d.rowHeight > this.scroller.scrollTop + height) {
-                this.scroller.scrollTop = top + d.rowHeight - height;
+            } else if (bottom > this.scroller.scrollTop + height) {
+                this.scroller.scrollTop = Math.min(top, bottom - height);
             }
         }
 
@@ -1359,7 +1791,7 @@ class GanttView {
     }
 
     indicatorHit(element) {
-        return { kind: 'indicator', row: Number(element.dataset.row), start: Number(element.dataset.start) };
+        return { kind: 'indicator', row: Number(element.dataset.row), left: Number(element.dataset.left) };
     }
 
     rendered() {
@@ -1521,7 +1953,7 @@ class GanttView {
 
     scaleZoom(width) {
         const zoom = this.zoom;
-        const limited = Math.min(this.options.maxDayWidth, Math.max(this.options.minDayWidth, width));
+        const limited = Math.min(this.maxDayWidth(), Math.max(this.options.minDayWidth, width));
         zoom.scale = limited / zoom.base;
         this.applyZoom();
     }
@@ -1534,11 +1966,14 @@ class GanttView {
         const d = this.data();
         const width = Math.max(1, this.scroller.clientWidth - this.tableWidth());
         if (name === 'ZoomToFit') {
-            const start = Number(this.root.dataset.projectStart);
-            const finish = Number(this.root.dataset.projectFinish);
-            const target = Math.min(this.options.maxDayWidth, Math.max(this.options.minDayWidth, width / (finish - start + 3)));
+            const hourly = Boolean(this.state.hourly);
+            const start = Number(this.root.dataset.projectStart) / (hourly ? DayMinutes : 1);
+            const finish = Number(this.root.dataset.projectFinish) / (hourly ? DayMinutes : 1);
+            const pad = hourly ? Math.max(1 / 24, (finish - start) / 20) : 1;
+            const span = hourly ? finish - start + (2 * pad) : finish - start + 3;
+            const target = Math.min(this.maxDayWidth(), Math.max(this.options.minDayWidth, width / span));
             const zoom = this.beginZoom(0);
-            zoom.anchor = start - 1 - d.origin;
+            zoom.anchor = start - pad - d.origin;
             zoom.offset = 0;
             this.scaleZoom(target);
             this.settleZoom(true);
@@ -1561,9 +1996,14 @@ class GanttView {
 
         this.scroller.style.setProperty('--mussel-gantt-inverse', String(1 / zoom.scale));
         const scale = this.textSize / BaseTextSize;
-        const hidden = hiddenRows(zoom.base / scale, (zoom.base * zoom.scale) / scale, this.options.bandLimits);
+        const hourly = Boolean(this.state.hourly);
+        const hidden = hiddenRows(zoom.base / scale, (zoom.base * zoom.scale) / scale, hourly ? this.options.hourBandLimits ?? HourBandLimits : this.options.bandLimits, hourly ? 2 : 0);
         this.scroller.classList.toggle('mussel-gantt-hide-lower', hidden.lower);
         this.scroller.classList.toggle('mussel-gantt-hide-upper', hidden.upper);
+    }
+
+    maxDayWidth() {
+        return this.state.maxDayWidth || this.options.maxDayWidth;
     }
 
     settleZoom(force) {
@@ -1663,9 +2103,11 @@ class GanttView {
             id: d.id,
             element: bar,
             row: Number(d.row),
+            lane: Number(d.lane ?? 0),
             start: Number(d.start),
             finish: Number(d.finish),
             progress: Number(d.progress ?? 0),
+            calendar: d.calendar,
             permissions: d.perm === undefined ? Permission.all : Number(d.perm),
             group: bar.classList.contains('mussel-gantt-group'),
             milestone: bar.classList.contains('mussel-gantt-milestone'),
@@ -1676,18 +2118,18 @@ class GanttView {
 
     geometry(task) {
         const d = this.data();
-        const top = task.row * d.rowHeight;
+        const top = this.rowTop(task.row, d) + ((task.lane ?? 0) * d.rowHeight);
         const middle = top + (d.rowHeight / 2);
         if (task.milestone || task.dot) {
-            const center = ((task.start - d.origin) * d.dayWidth) + (d.dayWidth / 2);
+            const center = this.startX(task.start, d) + (this.state.hourly ? 0 : d.dayWidth / 2);
             const half = d.rowHeight * this.barHeight / 2;
             return { left: center - half, right: center + half, top: middle - half, bottom: middle + half, middle, rowTop: top };
         }
 
         const height = d.rowHeight * (task.height ?? this.barHeight);
         return {
-            left: (task.start - d.origin) * d.dayWidth,
-            right: (task.finish + 1 - d.origin) * d.dayWidth,
+            left: this.startX(task.start, d),
+            right: this.finishX(task.finish, d),
             top: middle - (height / 2),
             bottom: middle + (height / 2),
             middle,
@@ -1695,13 +2137,33 @@ class GanttView {
         };
     }
 
-    rowAt(y) {
-        const d = this.data();
-        return Math.floor(y / d.rowHeight);
+    startX(value, d = this.data()) {
+        return ((this.state.hourly ? value / DayMinutes : value) - d.origin) * d.dayWidth;
     }
 
-    barAtRow(row) {
-        return this.root.querySelector(`.mussel-gantt-chart .mussel-gantt-task[data-row="${row}"][data-id]`);
+    finishX(value, d = this.data()) {
+        return ((this.state.hourly ? value / DayMinutes : value + 1) - d.origin) * d.dayWidth;
+    }
+
+    valueAt(x, d = this.data()) {
+        const position = d.origin + (x / d.dayWidth);
+        return this.state.hourly ? position * DayMinutes : position;
+    }
+
+    timeUnit(d = this.data()) {
+        return timeStep(d.dayWidth, this.textSize, this.options.hourBandLimits);
+    }
+
+    rowAt(y) {
+        const d = this.data();
+        return rowAtUnit(d.tops, y / d.rowHeight);
+    }
+
+    barsAt(row, y) {
+        const d = this.data();
+        const lane = Math.floor((y - this.rowTop(row, d)) / d.rowHeight);
+        const selector = lane > 0 ? `[data-lane="${lane}"]` : ':not([data-lane])';
+        return this.root.querySelectorAll(`.mussel-gantt-chart .mussel-gantt-task[data-row="${row}"][data-id]${selector}`);
     }
 
     editable() {
@@ -1720,8 +2182,8 @@ class GanttView {
             return handle;
         }
 
-        const bar = this.barAtRow(row);
-        if (bar) {
+        const bars = this.barsAt(row, p.y);
+        for (const bar of bars) {
             const task = this.taskOf(bar);
             const zone = this.zoneOf(task, p, touch);
             if (zone) {
@@ -1734,7 +2196,7 @@ class GanttView {
             return { kind: 'link', ...link };
         }
 
-        if ((row === d.rows - 1) && this.state.adds && !bar) {
+        if ((row === d.rows - 1) && this.state.adds && (bars.length === 0)) {
             return { kind: 'empty', row };
         }
 
@@ -1787,7 +2249,11 @@ class GanttView {
             return g.left + ((g.right - g.left) * task.progress / 100);
         }
 
-        return (donePosition(this.calendar, task, task.progress) - this.data().origin) * this.data().dayWidth;
+        return this.progressX(task, task.progress);
+    }
+
+    progressX(task, progress) {
+        return this.startX(this.state.hourly ? timeDonePosition(this.timeCalendarOf(task), task, progress) : donePosition(this.dayCalendarOf(task), task, progress));
     }
 
     links() {
@@ -1930,7 +2396,8 @@ class GanttView {
         }
 
         if (active.id) {
-            return this.rowElement(active.id);
+            const row = active.row >= 0 ? this.root.querySelector(`.mussel-gantt-table .mussel-gantt-row[aria-rowindex="${active.row + 2}"]`) : null;
+            return row?.dataset.id === active.id ? row : this.rowElement(active.id);
         }
 
         return this.root.querySelector(`.mussel-gantt-table .mussel-gantt-row[aria-rowindex="${active.row + 2}"]`);
@@ -2336,7 +2803,7 @@ class GanttView {
         }
 
         this.hideReason();
-        if (e.target.closest('[data-toggle]')) {
+        if (e.target.closest('[data-toggle], [data-toggle-resource]')) {
             return;
         }
 
@@ -2587,7 +3054,7 @@ class GanttView {
                 this.runCommand(this.command('Delete'));
                 return;
             case 'indicator':
-                this.reveal(hit.start, hit.row, false);
+                this.reveal(hit.left, hit.row, false);
                 return;
             default:
                 this.clearLinks();
@@ -2600,8 +3067,7 @@ class GanttView {
             return;
         }
 
-        const d = this.data();
-        const day = p ? Math.floor(d.origin + (p.x / d.dayWidth)) : null;
+        const day = p ? Math.floor(this.valueAt(p.x)) : null;
         this.call('PointerAsync', doubleClick, kind, taskId, predecessor, successor, day, e.shiftKey, e.ctrlKey, e.altKey, e.metaKey);
     }
 
@@ -2682,12 +3148,23 @@ class GanttView {
         return formatDate(day, this.texts);
     }
 
-    rangeText(start, finish, milestone) {
+    rangeText(start, finish, milestone, task) {
+        if (this.state.hourly) {
+            if (milestone || (start === finish)) {
+                return formatDateTime(start, false, this.texts);
+            }
+
+            const calendar = task ? this.timeCalendarOf(task) : this.timeCalendar;
+            const unit = this.state.durationUnit ?? 1;
+            const value = unit === 0 ? calendar.days(finish) - calendar.days(start) : (calendar.work(finish) - calendar.work(start)) / (unit === 1 ? 60 : 1);
+            return `${formatDateTime(start, false, this.texts)} – ${formatDateTime(finish, true, this.texts)}  ${formatDuration(value, unit, this.texts)}`;
+        }
+
         if (milestone || (start === finish)) {
             return this.dateText(start);
         }
 
-        const duration = this.calendar.count(start, finish);
+        const duration = (task ? this.dayCalendarOf(task) : this.calendar).count(start, finish);
         return `${this.dateText(start)} – ${this.dateText(finish)}  ${duration}${this.texts.workingDayUnit ?? ''}`;
     }
 
@@ -2708,16 +3185,16 @@ class GanttView {
 
     shapeGhost(ghost, task, start, finish, progress) {
         const d = this.data();
-        const rowY = task.row * d.rowHeight;
+        const rowY = this.rowTop(task.row, d) + ((task.lane ?? 0) * d.rowHeight);
         if (task.milestone || task.dot || task.group) {
-            ghost.setAttribute('transform', `translate(${(start - task.start) * d.dayWidth},${rowY})`);
+            ghost.setAttribute('transform', `translate(${this.startX(start, d) - this.startX(task.start, d)},${rowY})`);
             return;
         }
 
-        const left = (start - d.origin) * d.dayWidth;
-        const right = (finish + 1 - d.origin) * d.dayWidth;
-        const shaped = { ...task, start, finish };
-        const done = (donePosition(this.calendar, shaped, progress) - d.origin) * d.dayWidth;
+        ghost.setAttribute('transform', `translate(0,${rowY})`);
+        const left = this.startX(start, d);
+        const right = this.finishX(finish, d);
+        const done = this.progressX({ ...task, start, finish }, progress);
         for (const rect of ghost.querySelectorAll('.mussel-gantt-rest, .mussel-gantt-frame')) {
             rect.setAttribute('x', left);
             rect.setAttribute('width', Math.max(0, right - left));
@@ -2738,14 +3215,52 @@ class GanttView {
     beginBarDrag(task, zone, press, e) {
         this.setHovered(null);
         const ghost = this.ghostOf(task);
-        this.drag = { kind: 'bar', zone, task, ghost, press, start: task.start, finish: task.finish, progress: task.progress, moved: false, others: [], count: 1, steps: 0, refused: null };
+        task.key = shadowKey(task);
+        this.drag = { kind: 'bar', zone, task, ghost, press, start: task.start, finish: task.finish, progress: task.progress, moved: false, others: [], copies: [], count: 1, steps: 0, refused: null, row: task.row, lane: task.lane ?? 0 };
+        if (this.state.byResource && (zone === 'move')) {
+            this.drag.drops = this.loadDrops(task);
+        }
+
         if ((zone === 'move') && (task.group || this.isSelected(task.id, task.row))) {
             this.drag.targets = this.loadMove(task.id);
         }
 
+        this.shadowMoved(this.drag);
         this.root.classList.add('mussel-gantt-dragging-root');
         this.drawOverlay();
         this.moveDrag(e);
+    }
+
+    loadDrops(task) {
+        const holder = { value: null };
+        this.dotnet.invokeMethodAsync('DropRows', task.id, task.row)
+            .then(value => {
+                holder.value = value || null;
+                if ((this.drag?.drops === holder) && this.pointer) {
+                    this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
+                }
+            })
+            .catch(() => { });
+        return holder;
+    }
+
+    dropTarget(drag, p) {
+        const task = drag.task;
+        const marks = drag.drops?.value;
+        const kept = { row: task.row, lane: task.lane ?? 0 };
+        if (!marks || (drag.count > 1)) {
+            return kept;
+        }
+
+        const d = this.data();
+        const row = this.rowAt(p.y);
+        if ((row < 0) || (row >= marks.length) || (marks[row] !== '1')) {
+            return kept;
+        }
+
+        const units = unitTop(d.tops, row + 1) - unitTop(d.tops, row);
+        const lane = Math.max(0, Math.min(units - 1, Math.floor((p.y - this.rowTop(row, d)) / d.rowHeight)));
+        return { row, lane };
     }
 
     loadMove(id) {
@@ -2776,43 +3291,57 @@ class GanttView {
     }
 
     shadowMoved(drag) {
-        const rows = drag.targets?.value?.rows;
-        if (!rows || drag.refused) {
+        const value = drag.targets?.value;
+        if (drag.refused || (!value && !this.state.byResource)) {
             return;
         }
 
-        const shadows = new Map(drag.others.map(x => [x.id, x]));
+        const ids = value?.ids ? new Set(value.ids) : null;
+        const known = new Map([drag.task, ...drag.others, ...drag.copies].map(x => [x.key, x]));
         for (const bar of this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-task[data-id]')) {
             const id = bar.dataset.id;
-            const known = id === drag.task.id ? drag.task : shadows.get(id);
-            if (known) {
-                if (known.element !== bar) {
-                    known.element = bar;
+            const shadow = known.get(shadowKey({ id, row: Number(bar.dataset.row), lane: Number(bar.dataset.lane ?? 0) }));
+            if (shadow) {
+                if (shadow.element !== bar) {
+                    shadow.element = bar;
                     bar.classList.add('mussel-gantt-dragging');
                 }
-            } else if (runAt(rows, Number(bar.dataset.row))) {
-                const other = this.taskOf(bar);
-                other.ghost = this.ghostOf(other);
+            } else if (this.state.byResource && (id === drag.task.id)) {
+                const copy = this.shadowOf(bar);
+                drag.copies.push(copy);
+                this.shapeGhost(copy.ghost, copy, drag.start, drag.finish, drag.progress);
+            } else if (value && (ids ? ids.has(id) : runAt(value.rows, Number(bar.dataset.row)))) {
+                const other = this.shadowOf(bar);
                 drag.others.push(other);
                 this.shapeShadow(drag, other);
             }
         }
     }
 
+    shadowOf(bar) {
+        const shadow = this.taskOf(bar);
+        shadow.key = shadowKey(shadow);
+        shadow.ghost = this.ghostOf(shadow);
+        return shadow;
+    }
+
     shapeShadow(drag, other) {
-        const moved = shiftDates(this.calendar, other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt));
+        const moved = this.state.hourly
+            ? shiftTimes(this.timeCalendarOf(other), other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt))
+            : shiftDates(this.dayCalendarOf(other), other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt));
         this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress);
     }
 
     dropShadows(drag) {
         drag.ghost?.remove();
         drag.task?.element?.classList.remove('mussel-gantt-dragging');
-        for (const other of drag.others ?? []) {
+        for (const other of [...(drag.others ?? []), ...(drag.copies ?? [])]) {
             other.ghost.remove();
             other.element.classList.remove('mussel-gantt-dragging');
         }
 
         drag.others = [];
+        drag.copies = [];
     }
 
     moveDrag(e) {
@@ -2828,7 +3357,7 @@ class GanttView {
         switch (drag.kind) {
             case 'bar':
                 this.moveBar(drag, p, e.altKey);
-                this.edge(e, false);
+                this.edge(e, Boolean(drag.drops?.value) && (drag.count <= 1));
                 break;
             case 'new':
                 this.moveNewTask(drag, p, e.altKey);
@@ -2867,34 +3396,71 @@ class GanttView {
             const g = this.geometry(task);
             const progress = task.dot
                 ? Math.max(0, Math.min(100, Math.round((p.x - g.left) * 100 / Math.max(1, g.right - g.left))))
-                : progressAt(this.calendar, task, d.origin + (p.x / d.dayWidth));
+                : this.state.hourly ? timeProgressAt(this.timeCalendarOf(task), task, this.valueAt(p.x, d)) : progressAt(this.dayCalendarOf(task), task, d.origin + (p.x / d.dayWidth));
             drag.progress = progress;
             this.shapeGhost(drag.ghost, task, task.start, task.finish, progress);
+            for (const copy of drag.copies) {
+                this.shapeGhost(copy.ghost, copy, task.start, task.finish, progress);
+            }
+
             const g2 = this.geometry(task);
             this.tag(`${progress}%`, this.doneX({ ...task, progress }, g2), g2.top, false);
             return;
         }
 
-        if (drag.zone === 'move') {
+        if (this.state.hourly) {
+            result = this.timeResult(drag, dx, alt, d);
+        } else if (drag.zone === 'move') {
             const delta = d.dayWidth < CoarseDayWidth ? Math.round(days / 7) * 7 : Math.round(days);
-            result = moveDates(this.calendar, task, delta, alt);
+            result = moveDates(this.dayCalendarOf(task), task, delta, alt);
         } else {
             const delta = d.dayWidth < CoarseDayWidth ? Math.round(days / 7) * 7 : Math.round(days);
-            result = drag.zone === 'start' ? startDates(this.calendar, task, task.start + delta, alt) : finishDates(this.calendar, task, task.finish + delta, alt);
+            const calendar = this.dayCalendarOf(task);
+            result = drag.zone === 'start' ? startDates(calendar, task, task.start + delta, alt) : finishDates(calendar, task, task.finish + delta, alt);
         }
 
         drag.start = result.start;
         drag.finish = result.finish;
-        this.shapeGhost(drag.ghost, task, result.start, result.finish, task.progress);
+        const target = drag.zone === 'move' ? this.dropTarget(drag, p) : { row: task.row, lane: task.lane ?? 0 };
+        drag.row = target.row;
+        drag.lane = target.lane;
+        const placed = { ...task, row: target.row, lane: target.lane };
+        this.shapeGhost(drag.ghost, placed, result.start, result.finish, task.progress);
+        for (const copy of drag.copies) {
+            this.shapeGhost(copy.ghost, copy, result.start, result.finish, task.progress);
+        }
+
         if (drag.zone === 'move') {
-            drag.steps = workingSteps(this.calendar, task.start, result.start);
+            drag.steps = this.state.hourly ? this.timeCalendar.work(result.start) - this.timeCalendar.work(task.start) : workingSteps(this.calendar, task.start, result.start);
             for (const other of drag.others) {
                 this.shapeShadow(drag, other);
             }
         }
 
-        const g = this.geometry({ ...task, start: result.start, finish: result.finish });
-        this.tag(this.rangeText(result.start, result.finish, task.milestone), g.left, g.top, false, drag.count);
+        const g = this.geometry({ ...placed, start: result.start, finish: result.finish });
+        this.tag(this.rangeText(result.start, result.finish, task.milestone, task), g.left, g.top, false, drag.count);
+    }
+
+    timeResult(drag, dx, alt, d) {
+        const task = drag.task;
+        const calendar = this.timeCalendarOf(task);
+        const unit = this.timeUnit(d);
+        const end = drag.zone === 'finish';
+        const value = end ? task.finish : task.start;
+        const minutes = dx * DayMinutes / d.dayWidth;
+        let target;
+        if (unit > 0) {
+            target = Math.round((value + minutes) / unit) * unit;
+        } else {
+            const days = minutes / DayMinutes;
+            target = shiftDays(calendar, value, d.dayWidth < CoarseDayWidth ? Math.round(days / 7) * 7 : Math.round(days), end, alt);
+        }
+
+        if (drag.zone === 'move') {
+            return moveTimes(calendar, task, target, alt);
+        }
+
+        return end ? finishTimes(calendar, task, target, alt, unit) : startTimes(calendar, task, target, alt, unit);
     }
 
     endDrag(e) {
@@ -2963,22 +3529,30 @@ class GanttView {
             return;
         }
 
-        const changed = drag.zone === 'progress' ? drag.progress !== task.progress : (drag.start !== task.start) || (drag.finish !== task.finish);
+        const reassigned = drag.row !== task.row;
+        const changed = drag.zone === 'progress' ? drag.progress !== task.progress : (drag.start !== task.start) || (drag.finish !== task.finish) || reassigned;
         if (!changed) {
             this.dropShadows(drag);
             return;
         }
 
         const value = drag.zone === 'progress' ? drag.progress : drag.zone === 'finish' ? drag.finish : drag.start;
-        const entry = this.entry([drag.ghost, ...drag.others.map(x => x.ghost)], [task.element, ...drag.others.map(x => x.element)], point);
+        const shadows = [...drag.others, ...drag.copies];
+        const entry = this.entry([drag.ghost, ...shadows.map(x => x.ghost)], [task.element, ...shadows.map(x => x.element)], point);
+        if (reassigned) {
+            this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitReassignAsync', task.id, value, Boolean(drag.alt), drag.press.version, task.row, drag.row, this.rejections, this.selectionPayload()));
+            return;
+        }
+
         this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitTaskAsync', drag.zone, task.id, value, Boolean(drag.alt), drag.press.version, this.rejections, this.selectionPayload()));
     }
 
     beginNewTask(row, press, e) {
         const d = this.data();
-        const day = Math.floor(d.origin + (press.start.x / d.dayWidth));
+        const size = this.timeUnit(d) || DayMinutes;
+        const day = this.state.hourly ? Math.floor(this.valueAt(press.start.x, d) / size) * size : Math.floor(d.origin + (press.start.x / d.dayWidth));
         const ghost = svg('g', 'mussel-gantt-task mussel-gantt-ghost');
-        ghost.setAttribute('transform', `translate(0,${row * d.rowHeight})`);
+        ghost.setAttribute('transform', `translate(0,${this.rowTop(row, d)})`);
         ghost.append(svg('rect', 'mussel-gantt-rest'));
         this.layers.ghosts.append(ghost);
         this.drag = { kind: 'new', row, day, start: day, finish: day, ghost, press };
@@ -2988,6 +3562,19 @@ class GanttView {
 
     moveNewTask(drag, p, alt) {
         const d = this.data();
+        if (this.state.hourly) {
+            const unit = this.timeUnit(d);
+            const size = unit || DayMinutes;
+            const times = newTimes(this.timeCalendar, drag.day, Math.floor(this.valueAt(p.x, d) / size) * size, unit, alt);
+            drag.start = times.start;
+            drag.finish = times.finish;
+            const left = this.startX(times.start, d);
+            drag.ghost.firstChild.setAttribute('x', left);
+            drag.ghost.firstChild.setAttribute('width', Math.max(0, this.startX(times.finish, d) - left));
+            this.tag(this.rangeText(times.start, times.finish, false), left, this.rowTop(drag.row, d) + (d.rowHeight * (1 - this.barHeight) / 2), false);
+            return;
+        }
+
         const day = Math.floor(d.origin + (p.x / d.dayWidth));
         let start = Math.min(drag.day, day);
         let finish = Math.max(drag.day, day);
@@ -3005,7 +3592,7 @@ class GanttView {
         const left = (start - d.origin) * d.dayWidth;
         rect.setAttribute('x', left);
         rect.setAttribute('width', (finish + 1 - start) * d.dayWidth);
-        this.tag(this.rangeText(start, finish, false), left, (drag.row * d.rowHeight) + (d.rowHeight * (1 - this.barHeight) / 2), false);
+        this.tag(this.rangeText(start, finish, false), left, this.rowTop(drag.row, d) + (d.rowHeight * (1 - this.barHeight) / 2), false);
     }
 
     endNewTask(drag, e) {
@@ -3080,7 +3667,7 @@ class GanttView {
     }
 
     connectTarget(drag, p) {
-        const bar = this.barAtRow(this.rowAt(p.y));
+        const bar = this.barsAt(this.rowAt(p.y), p.y)[0];
         if (!bar) {
             return null;
         }
@@ -3358,7 +3945,7 @@ class GanttView {
         }
 
         const d = this.data();
-        const row = Math.floor((e.clientY - table.getBoundingClientRect().top) / d.rowHeight);
+        const row = rowAtUnit(d.tops, (e.clientY - table.getBoundingClientRect().top) / d.rowHeight);
         const last = this.lastTaskRow();
         drag.target = fillTarget(drag.source, row, this.state.total ? 1 : 0, this.state.adds ? last + MaxFillRows : last);
         this.placeFillFrame(drag);
@@ -3395,8 +3982,8 @@ class GanttView {
         const view = this.scroller.getBoundingClientRect();
         const left = first?.left ?? area.left;
         const right = end?.right ?? area.right;
-        const top = area.top + (target.top * d.rowHeight);
-        const height = (target.bottom + 1 - target.top) * d.rowHeight;
+        const top = area.top + this.rowTop(target.top, d);
+        const height = this.rowBottom(target.bottom, d) - this.rowTop(target.top, d);
         const clipTop = Math.max(0, (this.part('corner')?.getBoundingClientRect().bottom ?? view.top) - top);
         const clipBottom = Math.max(0, top + height - (view.top + this.scroller.clientHeight));
         const clipLeft = Math.max(0, area.left - left);
@@ -3410,7 +3997,7 @@ class GanttView {
         const rows = drag.frame.firstChild;
         const from = Math.max(target.top, d.rows);
         rows.hidden = target.bottom < from;
-        rows.style.top = `${(from - target.top) * d.rowHeight}px`;
+        rows.style.top = `${this.rowTop(from, d) - this.rowTop(target.top, d)}px`;
         rows.style.height = `${Math.max(0, target.bottom + 1 - from) * d.rowHeight}px`;
         rows.style.backgroundSize = `100% ${d.rowHeight}px`;
     }
@@ -3852,6 +4439,13 @@ class GanttView {
             return;
         }
 
+        const resource = e.target.closest('[data-toggle-resource]');
+        if (resource) {
+            e.preventDefault();
+            this.call('ToggleResourceAsync', resource.dataset.toggleResource);
+            return;
+        }
+
         const row = e.target.closest('.mussel-gantt-table .mussel-gantt-row');
         if (row && this.state.clicks && (e.detail <= 1)) {
             this.call('PointerAsync', false, ElementKind.row, row.dataset.id ?? null, null, null, null, e.shiftKey, e.ctrlKey, e.altKey, e.metaKey);
@@ -4068,7 +4662,7 @@ class GanttView {
             return;
         }
 
-        if ((this.copiedText !== null) && sameText(text, this.copiedText)) {
+        if (!this.state.byResource && (this.copiedText !== null) && sameText(text, this.copiedText)) {
             this.runCommand(this.command('Paste'), null, true);
             return;
         }
@@ -4466,6 +5060,7 @@ class GanttView {
         sink.setAttribute('autocomplete', 'off');
         sink.setAttribute('autocorrect', 'off');
         sink.setAttribute('autocapitalize', 'off');
+        sink.setAttribute('aria-label', this.texts.cellInputLabel ?? '');
         this.float().append(sink);
         this.listen(sink, 'input', e => this.sinkInput(e));
         this.listen(sink, 'compositionstart', () => this.compositionStart());
@@ -4479,6 +5074,10 @@ class GanttView {
 
     setResources(names) {
         this.resources = names ?? [];
+    }
+
+    setCalendarNames(names) {
+        this.calendarNames = names ?? [];
     }
 
     cellAt(row, col) {
@@ -4615,14 +5214,27 @@ class GanttView {
 
         const popup = this.popup;
         if ((kind === 'check') && (popup?.kind === 'check')) {
-            const chosen = new Set(splitList(this.sink.value, this.texts.listSeparators).map(x => x.toUpperCase()));
-            popup.checked = new Set(popup.items.filter(x => chosen.has(x.toUpperCase())));
+            popup.units = assignedUnits(this.sink.value, this.texts.listSeparators, this.resources);
+            popup.checked = new Set(popup.items.filter(x => popup.units.has(x.toUpperCase())));
             this.renderPopup();
         }
     }
 
+    listChoices() {
+        switch (this.columnKind(this.selection.active?.col)) {
+            case 'Constraint':
+                return this.texts.constraintTypes;
+            case 'Calendar':
+                return this.calendarNames;
+            case 'IgnoreResourceCalendars':
+                return [this.texts.yesText, this.texts.noText].filter(x => x);
+            default:
+                return this.texts.modes;
+        }
+    }
+
     showList(all) {
-        const choices = (this.columnKind(this.selection.active?.col) === 'Constraint' ? this.texts.constraintTypes : this.texts.modes) ?? [];
+        const choices = this.listChoices() ?? [];
         const text = this.sink.value;
         const items = all ? choices.slice() : filterItems(choices, text);
         this.closePopup();
@@ -5026,12 +5638,13 @@ class GanttView {
 
     scrollToCell(row, col) {
         const d = this.data();
-        const top = row * d.rowHeight;
+        const top = this.rowTop(row, d);
+        const bottom = this.rowBottom(row, d);
         const height = Math.max(d.rowHeight, this.scroller.clientHeight - (d.rowHeight * 2));
         if (top < this.scroller.scrollTop) {
             this.scroller.scrollTop = top;
-        } else if (top + d.rowHeight > this.scroller.scrollTop + height) {
-            this.scroller.scrollTop = top + d.rowHeight - height;
+        } else if (bottom > this.scroller.scrollTop + height) {
+            this.scroller.scrollTop = Math.min(top, bottom - height);
         }
 
         const flow = this.root.querySelector('.mussel-gantt-corner .mussel-gantt-flow');
@@ -5328,6 +5941,8 @@ class GanttView {
                 return 'calendar';
             case 'Mode':
             case 'Constraint':
+            case 'Calendar':
+            case 'IgnoreResourceCalendars':
                 return 'list';
             case 'Resources':
                 return 'check';
@@ -5394,8 +6009,8 @@ class GanttView {
             this.showList(true);
             return;
         } else {
-            const chosen = new Set(splitList(this.sink.value, this.texts.listSeparators).map(x => x.toUpperCase()));
-            this.popup = { kind, items: this.resources, index: 0, checked: new Set(this.resources.filter(x => chosen.has(x.toUpperCase()))) };
+            const units = assignedUnits(this.sink.value, this.texts.listSeparators, this.resources);
+            this.popup = { kind, items: this.resources, index: 0, units, checked: new Set(this.resources.filter(x => units.has(x.toUpperCase()))) };
         }
 
         this.renderPopup();
@@ -5527,7 +6142,8 @@ class GanttView {
     }
 
     pickDay(day, then) {
-        this.sink.value = formatEditDate(day, this.texts);
+        const time = this.activeCell()?.dataset.time;
+        this.sink.value = time ? `${formatEditDate(day, this.texts)} ${time}` : formatEditDate(day, this.texts);
         this.commitEdit(then);
     }
 
@@ -5546,7 +6162,7 @@ class GanttView {
             }
 
             popup.index = index;
-            this.sink.value = popup.items.filter(x => popup.checked.has(x)).join(this.texts.listSeparator ?? ',');
+            this.sink.value = popup.items.filter(x => popup.checked.has(x)).map(x => x + (popup.units.get(x.toUpperCase()) ?? '')).join(this.texts.listSeparator ?? ',');
             this.renderPopup();
             return;
         }

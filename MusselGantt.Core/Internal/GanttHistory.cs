@@ -114,7 +114,7 @@ internal sealed class GanttHistory
         {
             if (added.Contains(task.Id) && (editor.Find(task.Id) is null) && ((task.ParentId is null) || (editor.Find(task.ParentId) is not null)))
             {
-                Try(() => editor.AddTask(task with { ResourceIds = [.. task.ResourceIds.Where(editor.HasResource)] }, NextSibling(after, task, editor)));
+                Try(() => editor.AddTask(task with { Assignments = [.. task.Assignments.Where(x => editor.HasResource(x.ResourceId))] }, NextSibling(after, task, editor)));
             }
         }
 
@@ -145,7 +145,9 @@ internal sealed class GanttHistory
                 Constraint = Pick(from.Constraint, to.Constraint, current.Constraint),
                 Notes = Pick(from.Notes, to.Notes, current.Notes),
                 Color = Pick(from.Color, to.Color, current.Color),
-                ResourceIds = SnapshotContent.SameIds(from.ResourceIds, to.ResourceIds) ? current.ResourceIds : [.. to.ResourceIds.Where(editor.HasResource)],
+                Assignments = SnapshotContent.SameAssignments(from.Assignments, to.Assignments) ? current.Assignments : [.. to.Assignments.Where(x => editor.HasResource(x.ResourceId))],
+                CalendarId = group ? current.CalendarId : Pick(from.CalendarId, to.CalendarId, current.CalendarId),
+                IgnoreResourceCalendars = group ? current.IgnoreResourceCalendars : Pick(from.IgnoreResourceCalendars, to.IgnoreResourceCalendars, current.IgnoreResourceCalendars),
                 Data = SnapshotContent.SameData(from.Data, to.Data) ? current.Data : to.Data
             };
             if (!SnapshotContent.Same(patched, current))
@@ -157,7 +159,7 @@ internal sealed class GanttHistory
         ApplyDependencies(editor, before, after, changes);
         if (changes.CalendarChanged)
         {
-            Try(() => editor.SetCalendar(after.Calendar));
+            Try(() => editor.SetCalendars(after.Calendars, after.Calendar.Id));
         }
 
         if (changes.StatusDateChanged)
@@ -181,6 +183,7 @@ internal sealed class GanttHistory
     {
         Try(() => editor.DeleteResources([.. changes.Resources.Deleted.Where(editor.HasResource)]));
         var added = changes.Resources.Added.ToHashSet(StringComparer.Ordinal);
+        var adopting = new List<GanttResource>();
         for (var i = 0; i < after.Resources.Length; i++)
         {
             var resource = after.Resources[i];
@@ -190,7 +193,19 @@ internal sealed class GanttHistory
             }
 
             var beforeId = after.Resources.Skip(i + 1).Select(static x => x.Id).FirstOrDefault(editor.HasResource);
-            Try(() => editor.AddResource(resource, beforeId));
+            Try(() => editor.AddResource(resource with { ParentId = null }, beforeId));
+            if (resource.ParentId is not null)
+            {
+                adopting.Add(resource);
+            }
+        }
+
+        foreach (var resource in adopting)
+        {
+            if (editor.FindResource(resource.Id) is { } current)
+            {
+                Try(() => editor.ReplaceResource(current with { ParentId = resource.ParentId }));
+            }
         }
 
         foreach (var id in changes.Resources.Updated.Keys)
@@ -200,7 +215,10 @@ internal sealed class GanttHistory
                 var patched = current with
                 {
                     Name = Pick(from.Name, to.Name, current.Name),
-                    Color = Pick(from.Color, to.Color, current.Color)
+                    Color = Pick(from.Color, to.Color, current.Color),
+                    CalendarId = Pick(from.CalendarId, to.CalendarId, current.CalendarId),
+                    MaxUnits = Pick(from.MaxUnits, to.MaxUnits, current.MaxUnits),
+                    ParentId = Pick(from.ParentId, to.ParentId, current.ParentId)
                 };
                 Try(() => editor.ReplaceResource(patched));
             }

@@ -205,7 +205,7 @@ public sealed class ReorderTests : BunitContext
 
         var first = await Reorder(view, "a", ["x"], version);
         var second = await Reorder(view, "g", ["y"], version);
-        await view.InvokeAsync(() => gantt.SetDates("c", Nov(16), Nov(17)));
+        await view.InvokeAsync(() => gantt.SetDates("c", S(Nov(16)), F(Nov(17))));
         var dates = await Reorder(view, "h", ["k"], version);
         var reordered = Children(gantt, "h");
         await view.InvokeAsync(() => gantt.Move("c", "h", "k"));

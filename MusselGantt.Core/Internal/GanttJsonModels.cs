@@ -15,6 +15,10 @@ internal sealed record GanttJsonDocument
 
     public IReadOnlyList<GanttJsonResource?>? Resources { get; init; }
 
+    public IReadOnlyList<GanttJsonCalendar?>? Calendars { get; init; }
+
+    public string? ProjectCalendar { get; init; }
+
     public GanttJsonCalendar? Calendar { get; init; }
 
     public string? StatusDate { get; init; }
@@ -46,9 +50,22 @@ internal sealed record GanttJsonTask
 
     public string? Color { get; init; }
 
+    public IReadOnlyList<GanttJsonAssignment?>? Assignments { get; init; }
+
     public IReadOnlyList<string?>? Resources { get; init; }
 
+    public string? Calendar { get; init; }
+
+    public bool? IgnoreResourceCalendars { get; init; }
+
     public JsonElement? Data { get; init; }
+}
+
+internal sealed record GanttJsonAssignment
+{
+    public string? Resource { get; init; }
+
+    public double? Units { get; init; }
 }
 
 internal sealed record GanttJsonConstraint
@@ -78,13 +95,43 @@ internal sealed record GanttJsonResource
     public string? Name { get; init; }
 
     public string? Color { get; init; }
+
+    public string? Calendar { get; init; }
+
+    public double? MaxUnits { get; init; }
+
+    public string? Parent { get; init; }
 }
 
 internal sealed record GanttJsonCalendar
 {
+    public string? Id { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? Base { get; init; }
+
+    public IReadOnlyList<GanttJsonWorkingTime?>? WorkingTimes { get; init; }
+
+    public IReadOnlyList<GanttJsonWeekDay?>? WeekDays { get; init; }
+
     public IReadOnlyList<string?>? NonWorkingDays { get; init; }
 
     public IReadOnlyList<GanttJsonDay?>? Days { get; init; }
+}
+
+internal sealed record GanttJsonWorkingTime
+{
+    public string? Start { get; init; }
+
+    public string? End { get; init; }
+}
+
+internal sealed record GanttJsonWeekDay
+{
+    public string? Day { get; init; }
+
+    public IReadOnlyList<GanttJsonWorkingTime?>? WorkingTimes { get; init; }
 }
 
 internal sealed record GanttJsonDay
@@ -96,6 +143,8 @@ internal sealed record GanttJsonDay
     public string? Name { get; init; }
 
     public string? Color { get; init; }
+
+    public IReadOnlyList<GanttJsonWorkingTime?>? WorkingTimes { get; init; }
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault)]

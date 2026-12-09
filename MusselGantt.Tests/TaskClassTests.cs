@@ -47,7 +47,7 @@ public sealed class TaskClassTests : BunitContext
     public void LateAndAheadFollowTheProgressDateEvenWithoutStripes()
     {
         var gantt = Sample();
-        gantt.SetStatusDate(Nov(6));
+        gantt.SetStatusDate(F(Nov(6)));
         gantt.SetProgress("c", 50);
         gantt.ClearHistory();
         var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ShowLateTasks, false));
@@ -173,7 +173,7 @@ public sealed class TaskClassTests : BunitContext
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {
-            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0));
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0));
             configure?.Invoke(parameters);
         });
 }

@@ -27,7 +27,7 @@ public sealed class CorrectorTests : BunitContext
             .Add(static p => p.TaskCorrector, context =>
             {
                 contexts.Add(context);
-                return context.After with { Start = Nov(9), Finish = Nov(13) };
+                return context.After with { Start = S(Nov(9)), Finish = F(Nov(13)) };
             })
             .Add(static p => p.TaskChanging, e => changing = e.Changes));
 
@@ -35,14 +35,14 @@ public sealed class CorrectorTests : BunitContext
 
         var context = Assert.Single(contexts);
         Assert.True(result.Accepted);
-        Assert.Equal((GanttOperation.Move, Nov(2), Nov(4)), (context.Operation, context.Before!.Start, context.After.Start));
+        Assert.Equal((GanttOperation.Move, S(Nov(2)), S(Nov(4))), (context.Operation, context.Before!.Start, context.After.Start));
         Assert.Same(start, context.Snapshot);
-        Assert.Equal((Nov(9), Nov(13)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
-        Assert.Equal(Nov(16), gantt.Find("b")!.Start);
-        Assert.Equal(Nov(9), changing!.After.Find("a")!.Start);
+        Assert.Equal((Nov(9), Nov(13)), DatesOf(gantt, "a"));
+        Assert.Equal(Nov(16), DatesOf(gantt, "b").Start);
+        Assert.Equal(S(Nov(9)), changing!.After.Find("a")!.Start);
         Assert.Equal(1, changed);
         gantt.Undo();
-        Assert.Equal((Nov(2), Nov(6)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
+        Assert.Equal((Nov(2), Nov(6)), DatesOf(gantt, "a"));
         Assert.False(gantt.CanUndo);
     }
 
@@ -74,7 +74,7 @@ public sealed class CorrectorTests : BunitContext
                 (GanttOperation.Progress, "c")
             ],
             calls[3..]);
-        Assert.Equal((Nov(10), Nov(18), 30), (gantt.Find("c")!.Start, gantt.Find("c")!.Finish, gantt.Find("c")!.Progress));
+        Assert.Equal((Nov(10), Nov(18), 30), (DatesOf(gantt, "c").Start, DatesOf(gantt, "c").Finish, gantt.Find("c")!.Progress));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class CorrectorTests : BunitContext
         var gantt = Sample();
         var group = gantt.Find("g")!;
         var view = RenderView(gantt, static parameters => parameters.Add(static p => p.TaskCorrector, static context =>
-            context.After with { Name = context.After.Name + "!", Start = Nov(20), Finish = Nov(25), Progress = 90 }));
+            context.After with { Name = context.After.Name + "!", Start = S(Nov(20)), Finish = F(Nov(25)), Progress = 90 }));
 
         var result = await Commit(view, "g", "Name", "Phase");
 
@@ -105,7 +105,7 @@ public sealed class CorrectorTests : BunitContext
         var view = RenderView(gantt, parameters => parameters
             .Add(static p => p.TaskCorrector, context => correction switch
             {
-                "finish" => context.After with { Finish = Nov(1) },
+                "finish" => context.After with { Finish = F(Nov(1)) },
                 "parent" => context.After with { ParentId = null },
                 "id" => context.After with { Id = "c" },
                 _ => context.After with { Progress = 150 }
@@ -125,7 +125,7 @@ public sealed class CorrectorTests : BunitContext
     public async Task ACellCorrectionAgainstTheRulesIsRefusedWithItsReason()
     {
         var gantt = Sample();
-        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.TaskCorrector, static context => context.After with { Finish = Nov(1) }));
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.TaskCorrector, static context => context.After with { Finish = F(Nov(1)) }));
 
         var result = await Commit(view, "c", "Name", "x");
 
@@ -229,11 +229,11 @@ public sealed class CorrectorTests : BunitContext
         await Execute(view, GanttCommands.Undo);
         await Select(view, "c");
         await Execute(view, GanttCommands.Delete);
-        gantt.SetStart("a", Nov(3));
+        gantt.SetStart("a", S(Nov(3)));
 
         Assert.Equal(0, calls);
         Assert.Null(gantt.Find("c"));
-        Assert.Equal(Nov(3), gantt.Find("a")!.Start);
+        Assert.Equal(Nov(3), DatesOf(gantt, "a").Start);
     }
 
     private static Task<ScriptCommitResult> Run(IRenderedComponent<MusselGanttView> view, Func<MusselGanttView, Task<ScriptCommitResult>> action) =>

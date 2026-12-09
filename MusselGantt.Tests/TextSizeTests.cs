@@ -28,7 +28,7 @@ public sealed class TextSizeTests : BunitContext
     [InlineData(7.99, 16, 2)]
     public void BandsGrowWithTheTextSize(double width, double textSize, int band)
     {
-        Assert.Equal(band, TimeScale.Band(width, textSize));
+        Assert.Equal(band, TimeScale.Band(width, textSize, false));
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class TextSizeTests : BunitContext
     public void TheScaleFollowsTheMeasuredTextSize()
     {
         var gantt = Sample();
-        gantt.SetStatusDate(Nov(4));
+        gantt.SetStatusDate(F(Nov(4)));
         gantt.ClearHistory();
         var view = RenderView(gantt);
 
@@ -106,7 +106,7 @@ public sealed class TextSizeTests : BunitContext
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {
-            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0));
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0));
             configure?.Invoke(parameters);
         });
 }

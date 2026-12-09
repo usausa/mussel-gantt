@@ -37,11 +37,13 @@ public sealed record GanttTexts
             [GanttIssueKind.Cycle] = "The dependency from '{0}' to '{1}' made a cycle, so it was left out.",
             [GanttIssueKind.LagOutOfRange] = "The lag of the dependency from '{0}' to '{1}' was out of range.",
             [GanttIssueKind.InvalidAssignment] = "The resource '{1}' of the task '{0}' does not exist or is assigned twice.",
-            [GanttIssueKind.InvalidCalendar] = "The calendar had no working day of the week or repeated a date.",
+            [GanttIssueKind.InvalidCalendar] = "The calendar '{0}' is missing or not valid, so it was fixed or the project calendar was used.",
             [GanttIssueKind.InvalidColor] = "The color '{0}' cannot be used, so it was left out.",
             [GanttIssueKind.UnreadableData] = "The data of the task '{0}' cannot be read as the data type.",
             [GanttIssueKind.InvalidDeadline] = "The deadline of the task '{0}' cannot be read, so it was left out.",
-            [GanttIssueKind.InvalidConstraint] = "The constraint of the task '{0}' cannot be read, so it was left out."
+            [GanttIssueKind.InvalidConstraint] = "The constraint of the task '{0}' cannot be read, so it was left out.",
+            [GanttIssueKind.InvalidResourceParent] = "The parent '{1}' of the resource '{0}' does not exist or makes a cycle, so it was left out.",
+            [GanttIssueKind.InvalidUnits] = "The units or max units of the resource '{0}' were not a whole number of 0 or more, so 100% was used."
         },
         Columns = new Dictionary<GanttColumnKind, string>
         {
@@ -62,7 +64,9 @@ public sealed record GanttTexts
             [GanttColumnKind.FinishVariance] = "Finish Variance",
             [GanttColumnKind.Deadline] = "Deadline",
             [GanttColumnKind.Constraint] = "Constraint Type",
-            [GanttColumnKind.ConstraintDate] = "Constraint Date"
+            [GanttColumnKind.ConstraintDate] = "Constraint Date",
+            [GanttColumnKind.Calendar] = "Task Calendar",
+            [GanttColumnKind.IgnoreResourceCalendars] = "Ignore Resource Calendar"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
@@ -130,7 +134,8 @@ public sealed record GanttTexts
             ["SaveBaseline"] = "Save Baseline",
             ["ChangePreview"] = "Preview Changes",
             ["ReapplyFilter"] = "Reapply Filter",
-            ["ClearFilter"] = "Clear Filter"
+            ["ClearFilter"] = "Clear Filter",
+            ["ResourceView"] = "Resource View"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {
@@ -173,9 +178,14 @@ public sealed record GanttTexts
         OkText = "OK",
         CancelText = "Cancel",
         ConfirmText = "Confirm",
+        YesText = "Yes",
+        NoText = "No",
         TotalRowName = "Project",
+        UnassignedRowName = "Unassigned",
         WorkingDayUnit = "d",
         CalendarDayUnit = "ed",
+        WorkingHourUnit = "h",
+        WorkingMinuteUnit = "m",
         ListSeparator = ",",
         ListSeparators = [",", ";"],
         DateWithDayFormat = "{1} {0}",
@@ -183,7 +193,10 @@ public sealed record GanttTexts
         YearMonthFormat = "{2} {0}",
         MonthFormat = "{2}",
         QuarterFormat = "Q{3}",
-        WeekFormat = "W{4} {5}"
+        WeekFormat = "W{4} {5}",
+        HourFormat = "{0}",
+        MinuteFormat = "{1}",
+        DateTimeFormat = "{0} {1}"
     };
 
     public IReadOnlyDictionary<GanttReasonKind, string> Reasons { get; init; } = ImmutableDictionary<GanttReasonKind, string>.Empty;
@@ -244,7 +257,13 @@ public sealed record GanttTexts
 
     public string? ConfirmText { get; init; }
 
+    public string? YesText { get; init; }
+
+    public string? NoText { get; init; }
+
     public string? TotalRowName { get; init; }
+
+    public string? UnassignedRowName { get; init; }
 
     public string? DateWithDayFormat { get; init; }
 
@@ -258,9 +277,19 @@ public sealed record GanttTexts
 
     public string? WeekFormat { get; init; }
 
+    public string? HourFormat { get; init; }
+
+    public string? MinuteFormat { get; init; }
+
+    public string? DateTimeFormat { get; init; }
+
     public string? WorkingDayUnit { get; init; }
 
     public string? CalendarDayUnit { get; init; }
+
+    public string? WorkingHourUnit { get; init; }
+
+    public string? WorkingMinuteUnit { get; init; }
 
     public string? ListSeparator { get; init; }
 

@@ -1,5 +1,7 @@
 namespace MusselGantt;
 
+using MusselGantt.Internal;
+
 using static MusselGantt.TestData;
 
 public sealed class CalendarTests
@@ -69,7 +71,7 @@ public sealed class CalendarTests
     public void DaysOffOfTheWeekCanChange()
     {
         var gantt = new Gantt();
-        gantt.SetCalendar(new GanttCalendar { NonWorkingDays = [DayOfWeek.Friday, DayOfWeek.Saturday] });
+        gantt.SetCalendar(new GanttCalendar { WeekDays = Off(DayOfWeek.Friday, DayOfWeek.Saturday) });
 
         Assert.Equal(Nov(8), gantt.Snapshot.AddWorkingDays(Nov(5), 1));
         Assert.Equal(Nov(5), gantt.Snapshot.GetPreviousWorkingDay(Nov(8)));
@@ -79,7 +81,7 @@ public sealed class CalendarTests
     public void EveryDayCanBeAWorkingDay()
     {
         var gantt = new Gantt();
-        gantt.SetCalendar(new GanttCalendar { NonWorkingDays = [] });
+        gantt.SetCalendar(new GanttCalendar { WeekDays = [] });
 
         Assert.Equal(Nov(7), gantt.Snapshot.GetNextWorkingDay(Nov(6)));
     }
@@ -88,8 +90,8 @@ public sealed class CalendarTests
     public void LongRunsOfDaysOffAreCrossed()
     {
         var gantt = new Gantt();
-        gantt.SetCalendar(new GanttCalendar { Days = [.. Enumerable.Range(0, 3000).Select(static x => new GanttCalendarDay { Date = Nov(9).AddDays(x), Kind = GanttDayKind.NonWorking })] });
-        var after = Nov(9).AddDays(3000);
+        gantt.SetCalendar(new GanttCalendar { Days = [.. Enumerable.Range(0, 3700).Select(static x => new GanttCalendarDay { Date = Nov(9).AddDays(x), Kind = GanttDayKind.NonWorking })] });
+        var after = Nov(9).AddDays(3700);
         var expected = gantt.Snapshot.IsWorkingDay(after) ? after : gantt.Snapshot.GetNextWorkingDay(after);
 
         Assert.Equal(expected, gantt.Snapshot.AddWorkingDays(Nov(6), 1));
@@ -97,12 +99,12 @@ public sealed class CalendarTests
     }
 
     [Fact]
-    public void RunsOfDaysOffOverTheLimitThrow()
+    public void AFinishInTheBreakGoesToTheEndOfTheMorning()
     {
-        var gantt = new Gantt();
-        gantt.SetCalendar(new GanttCalendar { Days = [.. Enumerable.Range(0, 3700).Select(static x => new GanttCalendarDay { Date = Nov(9).AddDays(x), Kind = GanttDayKind.NonWorking })] });
+        var work = Weekdays.Work;
 
-        Assert.Throws<GanttException>(() => gantt.Snapshot.AddWorkingDays(Nov(6), 1));
+        Assert.Equal(At(Nov(2), 12), work.Snap(At(Nov(2), 12, 30), TimeSide.Finish));
+        Assert.Equal(At(Nov(2), 13), work.Snap(At(Nov(2), 12, 30), TimeSide.Start));
     }
 
     [Fact]

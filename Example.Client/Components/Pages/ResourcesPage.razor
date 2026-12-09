@@ -1,0 +1,15 @@
+@page "/resources"
+
+<PageTitle>リソース - MusselGantt</PageTitle>
+
+<div class="gantt-page with-tools">
+    <div class="page-tools">
+        <MudToggleGroup T="GanttViewMode" @bind-Value="mode" Size="Size.Small" Outlined="true" data-action="view-mode">
+            <MudToggleItem Value="GanttViewMode.Resources" Text="リソース" />
+            <MudToggleItem Value="GanttViewMode.Tasks" Text="タスク" />
+        </MudToggleGroup>
+    </div>
+    <div class="gantt-host">
+        <MusselGanttView Gantt="gantt" @bind-ViewMode="mode" ShowTotalRow="true" />
+    </div>
+</div>

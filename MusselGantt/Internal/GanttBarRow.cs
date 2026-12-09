@@ -18,6 +18,12 @@ internal sealed class GanttBarRow : ComponentBase
 
     private bool renderedDimmed;
 
+    private int renderedTop;
+
+    private int renderedLane;
+
+    private int renderedSlot;
+
     [Parameter]
     [EditorRequired]
     public BarRowData Data { get; set; } = default!;
@@ -29,13 +35,24 @@ internal sealed class GanttBarRow : ComponentBase
     public int RowHeight { get; set; }
 
     [Parameter]
+    public int Top { get; set; }
+
+    [Parameter]
+    public int Lane { get; set; }
+
+    [Parameter]
+    public int Slot { get; set; }
+
+    [Parameter]
     public string Hatch { get; set; } = string.Empty;
 
     [Parameter]
     public bool Dimmed { get; set; }
 
+    private string PatternKey => Slot > 0 ? $"{Index.ToString(CultureInfo.InvariantCulture)}-{Slot.ToString(CultureInfo.InvariantCulture)}" : Index.ToString(CultureInfo.InvariantCulture);
+
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Data, renderedData) || (Index != renderedIndex) || (RowHeight != renderedHeight) || !ReferenceEquals(Hatch, renderedHatch) || (Dimmed != renderedDimmed);
+        !ReferenceEquals(Data, renderedData) || (Index != renderedIndex) || (RowHeight != renderedHeight) || !ReferenceEquals(Hatch, renderedHatch) || (Dimmed != renderedDimmed) || (Top != renderedTop) || (Lane != renderedLane) || (Slot != renderedSlot);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
@@ -44,6 +61,9 @@ internal sealed class GanttBarRow : ComponentBase
         renderedHeight = RowHeight;
         renderedHatch = Hatch;
         renderedDimmed = Dimmed;
+        renderedTop = Top;
+        renderedLane = Lane;
+        renderedSlot = Slot;
         var data = Data;
         var classes = new StringBuilder("mussel-gantt-task");
         if (data.Group)
@@ -91,16 +111,25 @@ internal sealed class GanttBarRow : ComponentBase
         {
             builder.AddAttribute(2, "data-id", data.Id);
             builder.AddAttribute(3, "data-row", Index);
+            if (Lane > 0)
+            {
+                builder.AddAttribute(12, "data-lane", Lane);
+            }
             builder.AddAttribute(4, "data-start", data.StartDay);
             builder.AddAttribute(5, "data-finish", data.FinishDay);
             builder.AddAttribute(6, "data-progress", data.Progress);
+            if (data.Calendar is { } calendar)
+            {
+                builder.AddAttribute(153, "data-calendar", calendar);
+            }
+
             if (data.Permissions != GanttTaskPermissions.All)
             {
                 builder.AddAttribute(7, "data-perm", (int)data.Permissions);
             }
         }
 
-        builder.AddAttribute(8, "transform", $"translate(0,{(Index * RowHeight).ToString(CultureInfo.InvariantCulture)})");
+        builder.AddAttribute(8, "transform", $"translate(0,{Top.ToString(CultureInfo.InvariantCulture)})");
         if (data.Color is { } color)
         {
             builder.AddAttribute(9, "style", $"--mussel-gantt-c:{color}");
@@ -200,7 +229,7 @@ internal sealed class GanttBarRow : ComponentBase
 
     private void AddSlack(RenderTreeBuilder builder, double end)
     {
-        var id = Hatch + "slack-" + Index.ToString(CultureInfo.InvariantCulture);
+        var id = Hatch + "slack-" + PatternKey;
         builder.OpenElement(120, "pattern");
         builder.AddAttribute(121, "id", id);
         builder.AddAttribute(122, "class", "mussel-gantt-slack-dashes");
@@ -323,7 +352,7 @@ internal sealed class GanttBarRow : ComponentBase
 
     private string AddHatch(RenderTreeBuilder builder, bool turned)
     {
-        var id = Hatch + Index.ToString(CultureInfo.InvariantCulture);
+        var id = Hatch + PatternKey;
         builder.OpenElement(90, "pattern");
         builder.AddAttribute(91, "id", id);
         builder.AddAttribute(92, "class", "mussel-gantt-hatch");

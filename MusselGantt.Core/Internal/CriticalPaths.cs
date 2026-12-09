@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 
 internal static class CriticalPaths
 {
+    private const double Tolerance = 1e-9;
+
     public static GanttCriticalPath Find(GanttSnapshot snapshot, int slackLimit, bool multiple)
     {
         if (snapshot.Finish is not { } finish)
@@ -11,13 +13,13 @@ internal static class CriticalPaths
             return GanttCriticalPath.Empty;
         }
 
-        var work = snapshot.Work;
-        var slack = new int?[snapshot.Tasks.Length];
-        var latest = new Dictionary<GanttDependencyKey, DateOnly?>();
+        var slack = new double?[snapshot.Tasks.Length];
+        var latest = new Dictionary<GanttDependencyKey, DateTime?>();
         foreach (var row in Leaves(snapshot))
         {
             var task = snapshot.Tasks[row];
-            int? value = multiple ? null : work.Between(task.Finish, finish);
+            var work = snapshot.WorkAt(row);
+            double? value = multiple ? null : work.Days(task.Finish, finish);
             for (var node = row; node >= 0; node = snapshot.ParentAt(node))
             {
                 var owner = snapshot.Tasks[node];
@@ -29,9 +31,9 @@ internal static class CriticalPaths
                         continue;
                     }
 
-                    if (Latest(snapshot, work, dependency, slack, latest) is { } anchor)
+                    if (Latest(snapshot, dependency, slack, latest) is { } anchor)
                     {
-                        var limit = work.Between(starts ? task.Start : task.Finish, anchor);
+                        var limit = work.Days(starts ? task.Start : task.Finish, anchor);
                         value = value is { } current ? Math.Min(current, limit) : limit;
                     }
                 }
@@ -40,16 +42,16 @@ internal static class CriticalPaths
             var days = value ?? 0;
             if (LatestFinish(snapshot, work, row) is { } latestFinish)
             {
-                days = Math.Min(days, work.Between(task.Finish, latestFinish));
+                days = Math.Min(days, work.Days(task.Finish, latestFinish));
             }
 
-            slack[row] = days;
+            slack[row] = Math.Round(days, 9);
         }
 
-        return Result(snapshot, work, slack, slackLimit);
+        return Result(snapshot, slack, slackLimit);
     }
 
-    private static DateOnly? LatestFinish(GanttSnapshot snapshot, WorkCalendar work, int row)
+    private static DateTime? LatestFinish(GanttSnapshot snapshot, WorkCalendar work, int row)
     {
         var latest = ConstraintRules.LatestFinish(work, snapshot.Tasks[row]);
         for (var node = row; node >= 0; node = snapshot.ParentAt(node))
@@ -63,21 +65,26 @@ internal static class CriticalPaths
         return latest;
     }
 
-    private static GanttCriticalPath Result(GanttSnapshot snapshot, WorkCalendar work, int?[] slack, int slackLimit)
+    private static GanttCriticalPath Result(GanttSnapshot snapshot, double?[] slack, int slackLimit)
     {
         var count = snapshot.Tasks.Length;
-        var shown = new int?[count];
-        var late = new DateOnly?[count];
+        var shown = new double?[count];
+        var late = new DateTime?[count];
         var critical = new bool[count];
+        var project = snapshot.Work;
         for (var row = count - 1; row >= 0; row--)
         {
             var task = snapshot.Tasks[row];
+            var outer = shown[row];
             if ((snapshot.SizeAt(row) == 1) && (task.Progress < 100))
             {
                 var days = slack[row] ?? 0;
+                var work = snapshot.WorkAt(row);
+                var finish = Shift(work, task, days);
                 shown[row] = days;
-                late[row] = Shift(work, task.Finish, days);
-                critical[row] = days <= slackLimit;
+                late[row] = finish;
+                critical[row] = days <= slackLimit + Tolerance;
+                outer = ReferenceEquals(work, project) ? days : Math.Round(project.Days(task.Finish, finish), 9);
             }
 
             var parent = snapshot.ParentAt(row);
@@ -86,7 +93,7 @@ internal static class CriticalPaths
                 continue;
             }
 
-            if (shown[row] is { } value)
+            if (outer is { } value)
             {
                 shown[parent] = shown[parent] is { } current ? Math.Min(current, value) : value;
             }
@@ -108,7 +115,7 @@ internal static class CriticalPaths
         {
             var predecessor = snapshot.RowOf(dependency.PredecessorId);
             var successor = snapshot.RowOf(dependency.SuccessorId);
-            if ((predecessor >= 0) && (successor >= 0) && critical[predecessor] && critical[successor] && Tight(snapshot, work, dependency, predecessor, successor, critical))
+            if ((predecessor >= 0) && (successor >= 0) && critical[predecessor] && critical[successor] && Tight(snapshot, dependency, predecessor, successor, critical))
             {
                 dependencies.Add(dependency);
             }
@@ -197,23 +204,23 @@ internal static class CriticalPaths
         degree[to]++;
     }
 
-    private static DateOnly? Latest(GanttSnapshot snapshot, WorkCalendar work, GanttDependency dependency, int?[] slack, Dictionary<GanttDependencyKey, DateOnly?> cache)
+    private static DateTime? Latest(GanttSnapshot snapshot, GanttDependency dependency, double?[] slack, Dictionary<GanttDependencyKey, DateTime?> cache)
     {
         if (cache.TryGetValue(dependency.Key, out var cached))
         {
             return cached;
         }
 
-        DateOnly? result = null;
+        DateTime? result = null;
         var predecessor = snapshot.RowOf(dependency.PredecessorId);
         var successor = snapshot.RowOf(dependency.SuccessorId);
         if ((predecessor >= 0) && (successor >= 0))
         {
-            var milestone = (snapshot.Tasks[predecessor].Kind == GanttTaskKind.Milestone) && (snapshot.SizeAt(predecessor) == 1);
             var end = successor + snapshot.SizeAt(successor);
             for (var leaf = successor; leaf < end; leaf++)
             {
-                if ((snapshot.SizeAt(leaf) == 1) && (slack[leaf] is { } days) && (LatestAnchor(work, dependency, milestone, snapshot.Tasks[leaf], days) is { } anchor))
+                var task = snapshot.Tasks[leaf];
+                if ((snapshot.SizeAt(leaf) == 1) && (slack[leaf] is { } days) && (LatestAnchor(snapshot.LagWorkOf(task), snapshot.WorkAt(leaf), dependency, task, days) is { } anchor))
                 {
                     result = (result is { } current) && (current <= anchor) ? current : anchor;
                 }
@@ -224,25 +231,21 @@ internal static class CriticalPaths
         return result;
     }
 
-    private static DateOnly? LatestAnchor(WorkCalendar work, GanttDependency dependency, bool predecessorMilestone, GanttTask successor, int days)
+    private static DateTime? LatestAnchor(WorkCalendar lagWork, WorkCalendar work, GanttDependency dependency, GanttTask successor, double days)
     {
         try
         {
-            var (offset, end) = ScheduleRules.Target(dependency, predecessorMilestone, successor.Kind == GanttTaskKind.Milestone);
-            var late = Shift(work, end == GanttTaskEnd.Start ? successor.Start : successor.Finish, days);
+            var milestone = successor.Kind == GanttTaskKind.Milestone;
+            var end = ScheduleRules.Target(dependency.Type, milestone);
+            var point = end == GanttTaskEnd.Start ? successor.Start : successor.Finish;
+            var late = days == 0 ? point : work.AddDays(point, days, ScheduleRules.SideOf(end, milestone));
             var lag = dependency.Lag;
-            var anchor = lag.Unit == GanttLagUnit.CalendarDays ? Dates.AddDays(late, -lag.Value) : Shift(work, late, -lag.Value);
-            while (ScheduleRules.BoundFrom(work, lag, anchor, offset) > late)
+            return lag.Unit switch
             {
-                anchor = Dates.AddDays(anchor, -1);
-            }
-
-            while (ScheduleRules.BoundFrom(work, lag, Dates.AddDays(anchor, 1), offset) <= late)
-            {
-                anchor = Dates.AddDays(anchor, 1);
-            }
-
-            return anchor;
+                GanttLagUnit.CalendarDays => lagWork.AddElapsed(lagWork.At(lagWork.Ticks(late), TimeSide.Start), -lag.Value, TimeSide.Point),
+                GanttLagUnit.WorkingHours or GanttLagUnit.WorkingMinutes => lagWork.At(lagWork.Ticks(late) - Dates.TicksOf(lag), TimeSide.Start),
+                _ => lagWork.AtDays(lagWork.Days(late) - lag.Value, TimeSide.Start)
+            };
         }
         catch (GanttException)
         {
@@ -250,12 +253,12 @@ internal static class CriticalPaths
         }
     }
 
-    private static bool Tight(GanttSnapshot snapshot, WorkCalendar work, GanttDependency dependency, int predecessor, int successor, bool[] critical)
+    private static bool Tight(GanttSnapshot snapshot, GanttDependency dependency, int predecessor, int successor, bool[] critical)
     {
         var end = successor + snapshot.SizeAt(successor);
         for (var leaf = successor; leaf < end; leaf++)
         {
-            if ((snapshot.SizeAt(leaf) == 1) && critical[leaf] && Reaches(snapshot, work, dependency, predecessor, snapshot.Tasks[leaf]))
+            if ((snapshot.SizeAt(leaf) == 1) && critical[leaf] && Reaches(snapshot, dependency, snapshot.Tasks[predecessor], leaf))
             {
                 return true;
             }
@@ -264,12 +267,14 @@ internal static class CriticalPaths
         return false;
     }
 
-    private static bool Reaches(GanttSnapshot snapshot, WorkCalendar work, GanttDependency dependency, int predecessor, GanttTask successor)
+    private static bool Reaches(GanttSnapshot snapshot, GanttDependency dependency, GanttTask predecessor, int leaf)
     {
+        var successor = snapshot.Tasks[leaf];
+        var work = snapshot.WorkAt(leaf);
         try
         {
-            var (end, bound) = ScheduleRules.Bound(work, dependency, snapshot.Tasks[predecessor], snapshot.SizeAt(predecessor) > 1, successor);
-            return (end == GanttTaskEnd.Start ? successor.Start : successor.Finish) <= bound;
+            var (end, bound) = ScheduleRules.Bound(snapshot.LagWorkOf(successor), work, dependency, predecessor, successor);
+            return work.Compare(end == GanttTaskEnd.Start ? successor.Start : successor.Finish, bound) <= 0;
         }
         catch (GanttException)
         {
@@ -277,5 +282,6 @@ internal static class CriticalPaths
         }
     }
 
-    private static DateOnly Shift(WorkCalendar work, DateOnly date, int days) => days == 0 ? date : work.Add(date, days);
+    private static DateTime Shift(WorkCalendar work, GanttTask task, double days) =>
+        days == 0 ? task.Finish : work.AddDays(task.Finish, days, ScheduleRules.SideOf(GanttTaskEnd.Finish, task.Kind == GanttTaskKind.Milestone));
 }

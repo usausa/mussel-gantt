@@ -144,7 +144,7 @@ public sealed partial class MusselGanttView
             return Reason(GanttReasonKind.Changed);
         }
 
-        return ReadOnly || (layout.FilteredCount > 0) || !roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) ? Reason(GanttReasonKind.NotAllowed) : null;
+        return ReadOnly || ByResource || (layout.FilteredCount > 0) || !roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) ? Reason(GanttReasonKind.NotAllowed) : null;
     }
 
     private GanttReason? DropRefusal(MoveCheck check, GanttSnapshot current, string parentId) =>

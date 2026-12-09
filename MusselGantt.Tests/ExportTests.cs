@@ -130,6 +130,27 @@ public sealed class ExportTests : BunitContext
     }
 
     [Fact]
+    public async Task AtTheHourPrecisionTheExportShowsTheHourBandTheOffHoursAndTheTimes()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var gantt = Create([new GanttTask { Id = "a", Name = "a", Start = At(Nov(2), 10), Finish = At(Nov(3), 15) }]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Hour).Add(static p => p.DayWidth, 600));
+
+        await view.InvokeAsync(() =>
+        {
+            _ = view.Instance.ExportSvgAsync();
+        });
+
+        var svg = view.Find(".mussel-gantt-export svg");
+        Assert.Contains(svg.QuerySelectorAll(".mussel-gantt-lower text"), static x => x.TextContent == "13");
+        Assert.NotEmpty(svg.QuerySelectorAll(".mussel-gantt-off-days"));
+        Assert.Contains(svg.QuerySelectorAll(".mussel-gantt-export-text"), static x => x.TextContent == "Mon 11/2/2026 10:00");
+        Assert.Contains(svg.QuerySelectorAll(".mussel-gantt-export-text"), static x => x.TextContent == "12h");
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+    }
+
+    [Fact]
     public async Task AGanttWithoutTasksExportsNothing()
     {
         var controller = module.SetupModule("attach", static _ => true);

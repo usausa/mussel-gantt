@@ -182,7 +182,7 @@ public sealed class FilterTests : BunitContext
         var view = RenderView(Tree(), static parameters => parameters
             .Add(static p => p.TaskFilter, static x => x.Id is "a" or "b" or "k")
             .Add(static p => p.CollapsedIds, ["h"])
-            .Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0)));
+            .Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
 
         Assert.Equal(["g", "a", "b", "h"], ShownIds(view));
         Assert.Equal(["a", "b"], view.FindAll("path.mussel-gantt-link").Select(static x => x.GetAttribute("data-from")).Order(StringComparer.Ordinal));

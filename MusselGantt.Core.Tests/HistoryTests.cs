@@ -32,7 +32,7 @@ public sealed class HistoryTests
         gantt.Connect(Link("b", "c"));
         gantt.ClearHistory();
 
-        gantt.SetFinish("a", Nov(9));
+        gantt.SetFinish("a", F(Nov(9)));
         Assert.Equal((Nov(11), Nov(11)), DatesOf(gantt, "c"));
         var targets = gantt.UndoStep();
 
@@ -103,7 +103,7 @@ public sealed class HistoryTests
         gantt.Connect(Link("a", "c"));
         gantt.Disconnect("a", "c");
 
-        gantt.SetFinish("a", Nov(9), new GanttWriteOptions { History = GanttHistoryMode.Skip });
+        gantt.SetFinish("a", F(Nov(9)), new GanttWriteOptions { History = GanttHistoryMode.Skip });
         gantt.Undo();
 
         Assert.Equal((Nov(2), Nov(9)), DatesOf(gantt, "a"));

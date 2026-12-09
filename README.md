@@ -8,6 +8,7 @@
 
 A Gantt chart for Blazor, made to be built into applications.  
 Tasks are typed into a table as in a spreadsheet and moved by dragging their bars on the timeline.  
+The resource view lists the tasks under the people and teams who do them, with their loads.  
 The schedule itself is in `MusselGantt.Core`, without UI, so a server can build, check and save schedules too.  
 
 | ✏️ Table input | 🎨 Colors | 🌙 Dark theme |
@@ -37,10 +38,9 @@ Create a `Gantt` and show it in an interactive component. The view fills the hei
 
     private static Gantt CreateGantt()
     {
-        var start = new DateOnly(2026, 11, 2);
         var gantt = new Gantt();
-        gantt.Add(new GanttTask { Id = "design", Name = "Design", Start = start, Finish = start.AddDays(4) });
-        gantt.Add(new GanttTask { Id = "build", Name = "Build", Start = start, Finish = start.AddDays(2) });
+        gantt.Add(new GanttTask { Id = "design", Name = "Design", Start = new DateTime(2026, 11, 2, 8, 0, 0), Finish = new DateTime(2026, 11, 6, 17, 0, 0) });
+        gantt.Add(new GanttTask { Id = "build", Name = "Build", Start = new DateTime(2026, 11, 2, 8, 0, 0), Finish = new DateTime(2026, 11, 4, 17, 0, 0) });
         gantt.Connect(new GanttDependency { PredecessorId = "design", SuccessorId = "build" });
         gantt.ClearHistory();
         return gantt;
@@ -50,9 +50,10 @@ Create a `Gantt` and show it in an interactive component. The view fills the hei
 }
 ```
 
+Times are wall-clock `DateTime` values, and a task of whole days runs from the start to the end of the working time of the calendar (8:00 to 17:00 by default).  
 Connecting the tasks pushes `Build` after `Design`, and dragging a bar or typing a date pushes it again.  
 The gantt works without a view as well: `gantt.Snapshot.Violations` lists the dependencies that are not kept, and `gantt.ToJson()` and `gantt.LoadJson(json)` save and load it.  
-The `Example` project shows the main features on Server and WebAssembly: a basic schedule with editing and export, a large schedule with a search box, and the colors with sample styles by condition.  
+The `Example` project shows the main features on Server and WebAssembly: a basic schedule with editing and export, a large schedule with a search box, the colors with sample styles by condition, binding to objects of the app, the resource view of two teams, and a day of work at the hour precision.  
 
 ## 🎨 Look
 
@@ -61,21 +62,23 @@ The `Example` project shows the main features on Server and WebAssembly: a basic
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-gantt-*` for the gantt, and the dark `mussel-dark` |
 | Colors | By group, by task or by resource, with automatic colors from a palette, a legend made by the app, and styles chosen by classes from a function and task states |
 | Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks, stripes on late tasks, labels beside them, a baseline over each bar, deadlines and constraint marks |
-| Timeline | Two levels of scale from years to days, non-working days, today, the status date, the progress line, date markers and periods, the task path, and the critical path with slack |
+| Timeline | Two levels of scale from years to days, and to hours and 15 minutes at the hour precision, non-working days and hours, the days off of other calendars in their rows, today, the status date, the progress line, date markers and periods, the task path, and the critical path with slack |
+| Resource view | Resources and teams as rows with their tasks under them, the unassigned tasks, bars stacked in collapsed rows, the load by the unit of the scale, and overallocation in red |
 | Table | Columns that can be resized, hidden and frozen, row or WBS numbers, indentation, a total row, and columns of slack, baseline dates, variances, deadlines and constraints |
 
 ## ✅ Supported features
 
 | Category | Detail |
 |---|---|
-| **Model** | Tasks with deadlines and constraints, groups, milestones, the four dependency types with lags in working or calendar days, resources, calendars with non-working days, typed data, undo and redo, JSON with versions, comparison with a kept snapshot as a baseline, and binding to lists of objects of the app, written back at once and following their notifications |
-| **Scheduling** | Pushing successors, group totals, automatic and manual tasks, tasks that start as soon as possible, date constraints that push, stop pushes or fix a date, violations, cycle checks, delays against the status date or today, the critical path with slack, variances from a baseline, and missed deadlines |
-| **Table input** | Typing as in MusselSheet, with dates, durations, predecessors, resources and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, the fill handle continuing numbers, dates and predecessors down the rows, and IME |
+| **Model** | Tasks with times, deadlines and constraints, groups, milestones, the four dependency types with lags in working days, calendar days, hours or minutes, resources in teams with maximum units, assignments with units, named calendars with working times by the day of the week and by date, a base calendar, calendars of tasks and resources, typed data, undo and redo, JSON with versions, comparison with a kept snapshot as a baseline, and binding to lists of objects of the app, written back at once and following their notifications |
+| **Scheduling** | Durations and lags in working time counted by the calendars of each task and its resources, pushing successors, group totals, automatic and manual tasks, tasks that start as soon as possible, date constraints that push, stop pushes or fix a date, violations, cycle checks, delays against the status date or today, the critical path with slack, variances from a baseline, missed deadlines, and the loads of resources and teams with overallocation |
+| **Table input** | Typing as in MusselSheet, with dates and times, durations in days, hours and minutes, predecessors, resources with units, calendars and progress read in each language, the empty row for new tasks, paste, Ctrl+D and Ctrl+Enter, the fill handle continuing numbers, dates and predecessors down the rows, and IME |
 | **Rows** | Collapsing groups, filtering by a function of the app with the ancestors kept, and dragging the numbers of selected rows to reorder them |
-| **Timeline** | Dragging bars to move them, also several selected ones together, to change the start, the finish and the progress, drawing new tasks, drawing and reconnecting dependencies, and indicators at the edges for bars out of view |
+| **Timeline** | Dragging bars to move them, also several selected ones together, to change the start, the finish and the progress, snapping to working days or to working hours at the hour precision, drawing new tasks, drawing and reconnecting dependencies, and indicators at the edges for bars out of view |
+| **Resource view** | Switching from the task view, a tree of teams and people, tasks with several resources under each of them, editing cells and dragging bars as in the task view, and dragging bars up and down to change the resource |
 | **Commands** | A registry of commands with keys for toolbars and menus of the app, and a context menu |
 | **Commit** | Optimistic or waiting commits, rules, a function of the app that corrects tasks before they push others, a preview of the tasks a change will move that waits for the user, events before and after each change that the app can cancel, and reasons for refusals |
-| **Export** | SVG, PNG and JPEG, with the table and every shown row |
+| **Export** | SVG, PNG and JPEG, with the table and every shown row, also of the resource view |
 | **Accessibility** | Keyboard operation through the table, a tree grid for screen readers, announced results and forced colors (high contrast) |
 | **Touch** | Pan, pinch zoom and long press to drag |
 | **Languages** | English and Japanese built in, others as data of the same shape |

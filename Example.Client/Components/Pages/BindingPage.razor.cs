@@ -55,7 +55,8 @@ public sealed partial class BindingPage : IDisposable
         var later = (context.Before is null) || (context.Before.Start < task.Start);
         var start = task.Start.AddDays(later ? ahead : ahead - 7);
         var snapshot = context.Snapshot;
-        var finish = task.Kind == GanttTaskKind.Milestone ? start : snapshot.AddWorkingDays(start, snapshot.CountWorkingDays(task.Start, task.Finish) - 1);
+        var days = snapshot.CountWorkingDays(DateOnly.FromDateTime(task.Start), DateOnly.FromDateTime(task.Finish));
+        var finish = task.Kind == GanttTaskKind.Milestone ? start : snapshot.AddWorkingDays(DateOnly.FromDateTime(start), days - 1).ToDateTime(TimeOnly.FromDateTime(task.Finish));
         return task with { Start = start, Finish = finish };
     }
 

@@ -40,6 +40,8 @@ public sealed class MusselGanttOptions
             Find(culture, static x => x.ListSeparators is { Count: > 0 } separators ? separators : null) ?? [","])
         {
             Culture = gregorian,
+            WorkingHourUnit = Find(culture, static x => x.WorkingHourUnit) ?? "h",
+            WorkingMinuteUnit = Find(culture, static x => x.WorkingMinuteUnit) ?? "m",
             MonthDayPattern = DateTexts.MonthDayPattern(gregorian),
             DateWithDayFormat = Find(culture, static x => x.DateWithDayFormat) ?? "{0}",
             YearFormat = Find(culture, static x => x.YearFormat) ?? "{0}",
@@ -47,6 +49,9 @@ public sealed class MusselGanttOptions
             MonthFormat = Find(culture, static x => x.MonthFormat) ?? "{1}",
             QuarterFormat = Find(culture, static x => x.QuarterFormat) ?? "{3}",
             WeekFormat = Find(culture, static x => x.WeekFormat) ?? "{4}",
+            HourFormat = Find(culture, static x => x.HourFormat) ?? "{0}",
+            MinuteFormat = Find(culture, static x => x.MinuteFormat) ?? "{1}",
+            DateTimeFormat = Find(culture, static x => x.DateTimeFormat) ?? "{0} {1}",
             Dates = new DateRules(
                 Find(culture, static x => x.Eras is { Count: > 0 } eras ? eras : null) ?? [],
                 Find(culture, static x => x.EraFirstYear),
@@ -73,6 +78,8 @@ public sealed class MusselGanttOptions
     }
 
     internal string TotalRowName(CultureInfo culture) => Find(culture, static x => x.TotalRowName) ?? string.Empty;
+
+    internal string UnassignedRowName(CultureInfo culture) => Find(culture, static x => x.UnassignedRowName) ?? string.Empty;
 
     internal string CommandName(string name, CultureInfo culture) => Find(culture, static x => x.Commands, name) ?? name;
 

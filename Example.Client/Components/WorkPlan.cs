@@ -16,7 +16,7 @@ public sealed class WorkPlan
 
     public static WorkPlan Create(DateOnly today)
     {
-        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7) - 7).ToDateTime(TimeOnly.MinValue);
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7) - 7);
         var plan = new WorkPlan();
         plan.Workers.Add(new Worker { Id = 1, Name = "青木" });
         plan.Workers.Add(new Worker { Id = 2, Name = "佐藤" });
@@ -36,9 +36,9 @@ public sealed class WorkPlan
         return plan;
     }
 
-    private void Add(int id, string title, int? parentId, int order, DateTime begin, DateTime end, int progress, int? workerId = null)
+    private void Add(int id, string title, int? parentId, int order, DateOnly begin, DateOnly end, int progress, int? workerId = null)
     {
-        Items.Add(new WorkItem { Id = id, Title = title, ParentId = parentId, Order = order, Begin = begin, End = end, Progress = progress });
+        Items.Add(new WorkItem { Id = id, Title = title, ParentId = parentId, Order = order, Begin = begin.ToDateTime(new TimeOnly(8, 0)), End = end.ToDateTime(new TimeOnly(17, 0)), Progress = progress });
         if (workerId is { } worker)
         {
             Assignments.Add(new WorkAssignment { ItemId = id, WorkerId = worker });

@@ -131,7 +131,7 @@ public sealed class BaselineViewTests : BunitContext
         Assert.Empty(view.FindAll(".mussel-gantt-bars .mussel-gantt-task[data-id='c'] .mussel-gantt-deadline"));
         Assert.EndsWith("\nDeadline: Fri 11/6/2026", Tooltip(view, "a"), StringComparison.Ordinal);
         Assert.EndsWith("\nDeadline: Wed 11/4/2026 (missed by 2d)", Tooltip(view, "b"), StringComparison.Ordinal);
-        Assert.EndsWith("\nDeadline: Fri 11/6/2026 (missed by 1ed)", Tooltip(view, "w"), StringComparison.Ordinal);
+        Assert.EndsWith("\nDeadline: Fri 11/6/2026", Tooltip(view, "w"), StringComparison.Ordinal);
         Assert.EndsWith("\nDeadline: Tue 11/3/2026 (missed by 1d)", Tooltip(view, "g"), StringComparison.Ordinal);
     }
 
@@ -163,20 +163,20 @@ public sealed class BaselineViewTests : BunitContext
         var cleared = await Commit(view, "a", "Deadline", " ", unread.Rejections);
 
         Assert.Equal((true, true, false, false, true), (written.Accepted, group.Accepted, refused.Accepted, unread.Accepted, cleared.Accepted));
-        Assert.Equal((Nov(20), Nov(5), Nov(6), null), (gantt.Find("c")!.Deadline, gantt.Find("g")!.Deadline, gantt.Find("w")!.Deadline, gantt.Find("a")!.Deadline));
+        Assert.Equal((F(Nov(20)), F(Nov(5)), F(Nov(6)), null), (gantt.Find("c")!.Deadline, gantt.Find("g")!.Deadline, gantt.Find("w")!.Deadline, gantt.Find("a")!.Deadline));
         Assert.Equal(GanttChangeParts.Deadline, events.Single().GetTaskChanges("a"));
         Assert.Equal("\r\n11/4/2026\r\n", view.Instance.CopyCells(0, 1, "Deadline", "Deadline"));
 
         await view.InvokeAsync(() => view.Instance.ClearCellsAsync(0, 4, "Deadline", "Deadline", cleared.Rejections, null));
 
-        Assert.Equal([null, null, Nov(6), null, null, Nov(20)], gantt.Snapshot.Tasks.Select(static x => x.Deadline));
+        Assert.Equal([null, null, F(Nov(6)), null, null, F(Nov(20))], gantt.Snapshot.Tasks.Select(static x => x.Deadline));
     }
 
     [Fact]
     public async Task TheExportDrawsTheBaselineTheDeadlinesAndTheirCells()
     {
         var (gantt, baseline) = Slipped();
-        gantt.Replace(gantt.Find("b")! with { Deadline = Nov(6) });
+        gantt.Replace(gantt.Find("b")! with { Deadline = F(Nov(6)) });
         var controller = module.SetupModule("attach", static _ => true);
         var export = controller.Setup<string>("exportGantt", static _ => true);
         var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baseline, baseline).Add(static p => p.Columns, Shown(BaselineKinds)));
@@ -208,23 +208,23 @@ public sealed class BaselineViewTests : BunitContext
                 Task("g", Nov(2), Nov(2)),
                 Task("a", Nov(2), Nov(4), "g"),
                 Task("b", Nov(5), Nov(6), "g"),
-                new GanttTask { Id = "m", Name = "m", Kind = GanttTaskKind.Milestone, Start = Nov(9), Finish = Nov(9) },
+                new GanttTask { Id = "m", Name = "m", Kind = GanttTaskKind.Milestone, Start = F(Nov(9)), Finish = F(Nov(9)) },
                 Task("c", Nov(9), Nov(13))
             ],
             [Link("a", "b"), Link("b", "m")]);
         var baseline = gantt.Snapshot;
-        gantt.SetFinish("a", Nov(6));
-        gantt.SetDates("c", Nov(4), Nov(6));
+        gantt.SetFinish("a", F(Nov(6)));
+        gantt.SetDates("c", S(Nov(4)), F(Nov(6)));
         gantt.Add(Task("n", Nov(10), Nov(11)));
         return (gantt, baseline);
     }
 
     private static Gantt Deadlines() => Create(
         [
-            Task("a", Nov(2), Nov(4)) with { Deadline = Nov(6) },
-            Task("b", Nov(2), Nov(6)) with { Deadline = Nov(4) },
-            Task("w", Nov(2), Nov(7)) with { Mode = GanttTaskMode.Manual, Deadline = Nov(6) },
-            Task("g", Nov(2), Nov(2)) with { Deadline = Nov(3) },
+            Task("a", Nov(2), Nov(4)) with { Deadline = F(Nov(6)) },
+            Task("b", Nov(2), Nov(6)) with { Deadline = F(Nov(4)) },
+            Task("w", Nov(2), Nov(7)) with { Mode = GanttTaskMode.Manual, Deadline = F(Nov(6)) },
+            Task("g", Nov(2), Nov(2)) with { Deadline = F(Nov(3)) },
             Task("g1", Nov(2), Nov(4), "g"),
             Task("c", Nov(9), Nov(13))
         ]);
@@ -249,7 +249,7 @@ public sealed class BaselineViewTests : BunitContext
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {
-            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0));
+            parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0));
             configure?.Invoke(parameters);
         });
 }

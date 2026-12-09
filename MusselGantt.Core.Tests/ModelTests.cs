@@ -11,7 +11,7 @@ public sealed class ModelTests
     {
         var gantt = new Gantt();
 
-        gantt.Add(new GanttTask { Start = Nov(2), Finish = Nov(2) });
+        gantt.Add(new GanttTask { Start = S(Nov(2)), Finish = F(Nov(2)) });
 
         Assert.Matches("^[0-9a-f]{16}$", gantt.Snapshot.Tasks[0].Id);
     }
@@ -28,11 +28,11 @@ public sealed class ModelTests
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2), "missing")));
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2), "m")));
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(3), Nov(2))));
-        Assert.Throws<GanttException>(() => gantt.Add(Milestone("b", Nov(2)) with { Finish = Nov(3) }));
+        Assert.Throws<GanttException>(() => gantt.Add(Milestone("b", Nov(2)) with { Finish = F(Nov(3)) }));
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { Progress = 101 }));
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { Color = "url(x)" }));
-        Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { ResourceIds = ["missing"] }));
-        Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { ResourceIds = ["r", "r"] }));
+        Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { Assignments = [new("missing")] }));
+        Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { Assignments = [new("r"), new("r")] }));
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { Data = new TestPayload("x", 1) }));
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)), "missing"));
         Assert.Same(before, gantt.Snapshot);
@@ -118,8 +118,16 @@ public sealed class ModelTests
         Assert.Equal(GanttTaskStatus.InProgress, snapshot.GetStatus("a"));
         Assert.Equal(GanttTaskStatus.Completed, snapshot.GetStatus("m"));
         Assert.Equal(GanttTaskStatus.NotStarted, snapshot.GetStatus("b"));
-        Assert.Equal(Nov(4), snapshot.Start);
-        Assert.Equal(Nov(9), snapshot.Finish);
+        Assert.Equal(F(Nov(4)), snapshot.Start);
+        Assert.Equal(F(Nov(9)), snapshot.Finish);
+    }
+
+    [Fact]
+    public void DurationsKeepThePartOfADay()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(3)) with { Finish = At(Nov(3), 12) });
+
+        Assert.Equal(1.5, gantt.Snapshot.GetDuration("a"));
     }
 
     [Fact]
@@ -213,10 +221,10 @@ public sealed class ModelTests
     {
         var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(3), Nov(4), "g"));
 
-        Assert.Throws<GanttException>(() => gantt.SetDates("g", Nov(2), Nov(9)));
+        Assert.Throws<GanttException>(() => gantt.SetDates("g", S(Nov(2)), F(Nov(9))));
         Assert.Throws<GanttException>(() => gantt.SetProgress("g", 10));
-        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("g")! with { Finish = Nov(9) }));
-        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("g")! with { Kind = GanttTaskKind.Milestone, Finish = Nov(3) }));
+        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("g")! with { Finish = F(Nov(9)) }));
+        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("g")! with { Kind = GanttTaskKind.Milestone, Finish = F(Nov(3)) }));
         gantt.Replace(gantt.Find("g")! with { Name = "Phase" });
         Assert.Equal("Phase", gantt.Find("g")!.Name);
     }
@@ -224,12 +232,12 @@ public sealed class ModelTests
     [Fact]
     public void GroupsKeepConstraintsButCannotTakeNewOnes()
     {
-        var constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, Nov(9));
+        var constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, F(Nov(9)));
         var gantt = Create(Task("g", Nov(2), Nov(4)) with { Constraint = constraint }, Task("h", Nov(2), Nov(2)));
         gantt.Add(Task("a", Nov(3), Nov(4), "g"));
         gantt.Add(Task("b", Nov(3), Nov(4), "h"));
 
-        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("g")! with { Constraint = constraint with { Date = Nov(10) } }));
+        Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("g")! with { Constraint = constraint with { Date = F(Nov(10)) } }));
         Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("h")! with { Constraint = constraint }));
         gantt.Replace(gantt.Find("g")! with { Name = "Phase" });
         Assert.Equal(constraint, gantt.Find("g")!.Constraint);
@@ -241,7 +249,7 @@ public sealed class ModelTests
     public void UndefinedConstraintTypesAreRefused()
     {
         var gantt = Create(Task("a", Nov(2), Nov(4)));
-        var undefined = new GanttConstraint((GanttConstraintType)99, Nov(2));
+        var undefined = new GanttConstraint((GanttConstraintType)99, S(Nov(2)));
 
         Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("a")! with { Constraint = undefined }));
         Assert.Throws<GanttException>(() => gantt.Add(Task("b", Nov(2), Nov(2)) with { Constraint = undefined }));
@@ -254,7 +262,7 @@ public sealed class ModelTests
         var events = new List<GanttChangedEventArgs>();
         gantt.Changed += (_, e) => events.Add(e);
 
-        gantt.Replace(gantt.Find("a")! with { Constraint = new GanttConstraint(GanttConstraintType.StartNoLaterThan, Nov(5)) });
+        gantt.Replace(gantt.Find("a")! with { Constraint = new GanttConstraint(GanttConstraintType.StartNoLaterThan, S(Nov(5))) });
         gantt.Undo();
 
         Assert.Equal(GanttChangeParts.Constraint, events[0].GetTaskChanges("a"));
@@ -266,11 +274,11 @@ public sealed class ModelTests
     {
         var gantt = Create(Task("a", Nov(2), Nov(4)), Milestone("m", Nov(4)));
 
-        gantt.SetStart("a", Nov(5));
+        gantt.SetStart("a", S(Nov(5)));
         Assert.Equal((Nov(5), Nov(9)), DatesOf(gantt, "a"));
-        gantt.SetFinish("a", Nov(10));
+        gantt.SetFinish("a", F(Nov(10)));
         Assert.Equal((Nov(5), Nov(10)), DatesOf(gantt, "a"));
-        Assert.Throws<GanttException>(() => gantt.SetFinish("a", Nov(4)));
+        Assert.Throws<GanttException>(() => gantt.SetFinish("a", F(Nov(4))));
         gantt.SetDuration("a", 2);
         Assert.Equal((Nov(5), Nov(6)), DatesOf(gantt, "a"));
         gantt.SetDuration("a", 0);
@@ -278,8 +286,8 @@ public sealed class ModelTests
         Assert.Equal((Nov(5), Nov(5)), DatesOf(gantt, "a"));
         gantt.SetDuration("m", 3);
         Assert.Equal(GanttTaskKind.Task, gantt.Find("m")!.Kind);
-        Assert.Equal((Nov(4), Nov(6)), DatesOf(gantt, "m"));
-        gantt.SetFinish("a", Nov(12));
+        Assert.Equal((Nov(5), Nov(9)), DatesOf(gantt, "m"));
+        gantt.SetFinish("a", F(Nov(12)));
         Assert.Equal((Nov(12), Nov(12)), DatesOf(gantt, "a"));
         Assert.Throws<GanttException>(() => gantt.SetDuration("m", 10000));
     }
@@ -289,7 +297,7 @@ public sealed class ModelTests
     {
         var gantt = Create(Task("a", Nov(7), Nov(8)));
 
-        gantt.SetStart("a", Nov(14));
+        gantt.SetStart("a", S(Nov(14)));
 
         Assert.Equal((Nov(14), Nov(15)), DatesOf(gantt, "a"));
     }
@@ -300,13 +308,13 @@ public sealed class ModelTests
         var gantt = new Gantt();
         gantt.Add(new GanttResource { Id = "r1", Name = "Ann" });
         gantt.Add(new GanttResource { Id = "r2", Name = "Ben", Color = "#00aa00" });
-        gantt.Add(Task("a", Nov(2), Nov(2)) with { ResourceIds = ["r1", "r2"] });
+        gantt.Add(Task("a", Nov(2), Nov(2)) with { Assignments = [new("r1"), new("r2")] });
         GanttChangedEventArgs? args = null;
         gantt.Changed += (_, e) => args = e;
 
         gantt.DeleteResources(["r1"]);
 
-        Assert.Equal(["r2"], gantt.Find("a")!.ResourceIds);
+        Assert.Equal(["r2"], gantt.Find("a")!.Assignments.Select(static x => x.ResourceId));
         Assert.Equal(GanttChangeParts.Assignments, args!.GetTaskChanges("a"));
         Assert.Equal(["a"], gantt.Snapshot.GetAssignedTasks("r2").Select(static x => x.Id));
         Assert.Equal(["Ben"], gantt.Snapshot.GetAssignedResources("a").Select(static x => x.Name));
@@ -333,9 +341,9 @@ public sealed class ModelTests
     {
         var gantt = new Gantt();
 
-        Assert.Throws<GanttException>(() => gantt.SetCalendar(new GanttCalendar { NonWorkingDays = [.. Enum.GetValues<DayOfWeek>()] }));
+        Assert.Throws<GanttException>(() => gantt.SetCalendar(new GanttCalendar { WeekDays = Off(Enum.GetValues<DayOfWeek>()) }));
         Assert.Throws<GanttException>(() => gantt.SetCalendar(new GanttCalendar { Days = [new GanttCalendarDay { Date = Nov(3) }, new GanttCalendarDay { Date = Nov(3) }] }));
-        gantt.SetCalendar(new GanttCalendar { NonWorkingDays = [DayOfWeek.Sunday, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday] });
+        gantt.SetCalendar(new GanttCalendar { WeekDays = Off(DayOfWeek.Sunday, DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday) });
         Assert.True(gantt.Snapshot.IsWorkingDay(Nov(7)));
     }
 
@@ -348,7 +356,7 @@ public sealed class ModelTests
         var tag = new object();
 
         gantt.Replace(gantt.Find("a")! with { Name = "Design", Notes = "Line 1\nLine 2" }, new GanttWriteOptions { Tag = tag });
-        gantt.SetStatusDate(Nov(4));
+        gantt.SetStatusDate(F(Nov(4)));
         gantt.Replace(gantt.Find("a")!);
 
         Assert.Equal(2, events.Count);
@@ -357,7 +365,7 @@ public sealed class ModelTests
         Assert.Equal(GanttChangeOrigin.Api, events[0].Origin);
         Assert.Equal(events[0].Before.Version + 1, events[0].After.Version);
         Assert.True(events[1].StatusDateChanged);
-        Assert.Equal(Nov(4), gantt.Snapshot.StatusDate);
+        Assert.Equal(F(Nov(4)), gantt.Snapshot.StatusDate);
     }
 
     [Fact]

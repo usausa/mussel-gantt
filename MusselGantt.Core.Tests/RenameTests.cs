@@ -129,17 +129,17 @@ public sealed class RenameTests
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)));
         gantt.Add(new GanttResource { Id = "r", Name = "R" });
-        gantt.Replace(gantt.Find("a")! with { ResourceIds = ["r"] });
+        gantt.Replace(gantt.Find("a")! with { Assignments = [new("r")] });
         var changes = new List<GanttChangedEventArgs>();
         gantt.Changed += (_, e) => changes.Add(e);
 
         gantt.RenameResource("r", "5");
 
-        Assert.Equal(["5"], gantt.Find("a")!.ResourceIds);
+        Assert.Equal(["5"], gantt.Find("a")!.Assignments.Select(static x => x.ResourceId));
         Assert.Equal("R", gantt.Snapshot.FindResource("5")!.Name);
         Assert.Equal([new GanttIdChange("r", "5")], Assert.Single(changes).RenamedResources);
         gantt.Undo();
-        Assert.Empty(gantt.Find("a")!.ResourceIds);
+        Assert.Empty(gantt.Find("a")!.Assignments);
         Assert.NotNull(gantt.Snapshot.FindResource("5"));
         gantt.Undo();
         Assert.Empty(gantt.Snapshot.Resources);

@@ -31,6 +31,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private const int DefaultPaletteSize = 8;
 
+    private static readonly TimeSpan InitialLead = TimeSpan.FromHours(2);
+
     private readonly string viewId = GanttIds.Create()[..8];
 
     private IJSObjectReference? module;
@@ -48,6 +50,14 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private IReadOnlyCollection<string>? collapsedParameter;
 
     private ImmutableHashSet<string> collapsed = ImmutableHashSet.Create<string>(StringComparer.Ordinal);
+
+    private IReadOnlyCollection<string>? collapsedResourcesParameter;
+
+    private ImmutableHashSet<string> collapsedResources = ImmutableHashSet.Create<string>(StringComparer.Ordinal);
+
+    private GanttViewMode? viewModeParameter;
+
+    private GanttViewMode viewMode;
 
     private double? tableWidthParameter;
 
@@ -67,7 +77,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private RowLayout layout = new(GanttSnapshot.Empty, [], false, false);
 
-    private (GanttSnapshot Snapshot, ImmutableHashSet<string> Collapsed, HashSet<string>? Filtered, bool Total, bool Empty)? layoutKey;
+    private (GanttSnapshot Snapshot, ImmutableHashSet<string> Collapsed, HashSet<string>? Filtered, bool Total, bool Empty, bool ByResource)? layoutKey;
+
+    private (RowLayout Layout, string? Text)? tallRows;
 
     private ViewColumns viewColumns = new(GanttColumn.Defaults, 1);
 
@@ -97,13 +109,19 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private string deadlineLabel = string.Empty;
 
+    private string calendarLabel = string.Empty;
+
+    private string yesText = string.Empty;
+
+    private string noText = string.Empty;
+
     private string baselineFormat = string.Empty;
 
     private string missedFormat = string.Empty;
 
     private Dictionary<int, string> dateTexts = [];
 
-    private Dictionary<int, string> durationTexts = [];
+    private Dictionary<(GanttDurationUnit Unit, double Value), string> durationTexts = [];
 
     private ImmutableDictionary<string, GanttTaskColor> colors = [];
 
@@ -145,7 +163,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private DateOnly today;
 
-    private DateOnly? progressAsOf;
+    private DateTime now;
+
+    private DateTime? progressAsOf;
 
     private bool? taskPathParameter;
 
@@ -167,9 +187,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private GanttBaselineComparison? comparison;
 
-    private ITimer? midnight;
+    private ITimer? clock;
 
     private TimeProvider? timerProvider;
+
+    private bool timerHourly;
 
     [Parameter]
     [EditorRequired]
@@ -212,6 +234,24 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public EventCallback<IReadOnlyCollection<string>> CollapsedIdsChanged { get; set; }
 
     [Parameter]
+    public GanttViewMode ViewMode { get; set; }
+
+    [Parameter]
+    public EventCallback<GanttViewMode> ViewModeChanged { get; set; }
+
+    [Parameter]
+    public IReadOnlyCollection<string>? CollapsedResourceIds { get; set; }
+
+    [Parameter]
+    public EventCallback<IReadOnlyCollection<string>> CollapsedResourceIdsChanged { get; set; }
+
+    [Parameter]
+    public GanttPrecision Precision { get; set; }
+
+    [Parameter]
+    public GanttDurationUnit? DurationUnit { get; set; }
+
+    [Parameter]
     public double DayWidth { get; set; } = StandardDayWidth;
 
     [Parameter]
@@ -221,7 +261,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public double MinDayWidth { get; set; } = 0.5;
 
     [Parameter]
-    public double MaxDayWidth { get; set; } = 64;
+    public double? MaxDayWidth { get; set; }
 
     [Parameter]
     public DayOfWeek FirstDayOfWeek { get; set; } = DayOfWeek.Monday;
@@ -334,6 +374,14 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     internal bool IsDisposed { get; private set; }
 
+    internal bool Hourly => Precision == GanttPrecision.Hour;
+
+    internal bool ByResource => viewMode == GanttViewMode.Resources;
+
+    internal TimePlace Place => new(Axis, Hourly);
+
+    internal GanttDurationUnit ShownDurationUnit => DurationUnit ?? (Hourly ? GanttDurationUnit.WorkingHours : GanttDurationUnit.WorkingDays);
+
     internal int FirstRow => Math.Clamp(firstRow, 0, Math.Max(0, layout.Count - 1));
 
     internal int LastRow { get => Math.Clamp(field, FirstRow, Math.Max(0, layout.Count - 1)); private set; } = AssumedRows;
@@ -364,7 +412,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private double HeadHeight => RowHeight * 2;
 
-    private double BodyHeight => (layout.Count * RowHeight) + (ShowsTable ? BarSpace : 0);
+    private double BodyHeight => (layout.TotalUnits * RowHeight) + (ShowsTable ? BarSpace : 0);
 
     private string RootClass
     {
@@ -449,11 +497,27 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
     }
 
+    private string? TallRows
+    {
+        get
+        {
+            if ((tallRows is not { } cached) || !ReferenceEquals(cached.Layout, layout))
+            {
+                cached = (layout, layout.Uniform ? null : String.Join(',', layout.TallRows().Select(static x => $"{x.Index.ToString(CultureInfo.InvariantCulture)}:{x.Units.ToString(CultureInfo.InvariantCulture)}")));
+                tallRows = cached;
+            }
+
+            return cached.Text;
+        }
+    }
+
     private string LayoutStamp => (field is { } stamp) && ReferenceEquals(layoutStampColumns, viewColumns) && layoutStampWidth.Equals(tableWidth) && (layoutStampLayout == Layout)
         ? stamp
         : field = NewLayoutStamp();
 
     private int PaletteSize => Palette is { Count: > 0 } palette ? palette.Count : DefaultPaletteSize;
+
+    private double ShownMaxDayWidth => MaxDayWidth ?? (Hourly ? TimeScale.HourMaxDayWidth : 64);
 
     public IReadOnlyList<GanttLegendItem> GetLegend()
     {
@@ -461,10 +525,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         var items = new List<GanttLegendItem>();
         if (ColorMode == GanttColorMode.Resource)
         {
-            var resourceColors = snapshot.GetResourceColors(PaletteSize);
+            var byResource = snapshot.GetResourceColors(PaletteSize);
             foreach (var resource in snapshot.Resources)
             {
-                if (resourceColors.TryGetValue(resource.Id, out var color) && (LegendColor(color) is { } value))
+                if (byResource.TryGetValue(resource.Id, out var color) && (LegendColor(color) is { } value))
                 {
                     items.Add(new GanttLegendItem(resource.Id, resource.Name, value));
                 }
@@ -490,8 +554,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     {
         IsDisposed = true;
         Subscribe(null);
-        midnight?.Dispose();
-        midnight = null;
+        clock?.Dispose();
+        clock = null;
         await ReleaseAsync().ConfigureAwait(true);
         self?.Dispose();
         self = null;
@@ -530,6 +594,28 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         {
             collapsedParameter = CollapsedIds;
             collapsed = CollapsedIds is null ? ImmutableHashSet.Create<string>(StringComparer.Ordinal) : ImmutableHashSet.CreateRange(StringComparer.Ordinal, CollapsedIds);
+        }
+
+        if (!ReferenceEquals(CollapsedResourceIds, collapsedResourcesParameter))
+        {
+            collapsedResourcesParameter = CollapsedResourceIds;
+            collapsedResources = CollapsedResourceIds is null ? ImmutableHashSet.Create<string>(StringComparer.Ordinal) : ImmutableHashSet.CreateRange(StringComparer.Ordinal, CollapsedResourceIds);
+        }
+
+        if (ViewMode != viewModeParameter)
+        {
+            var refresh = viewModeParameter is not null;
+            viewModeParameter = ViewMode;
+            if (viewMode != ViewMode)
+            {
+                HoldAnchor();
+                viewMode = ViewMode;
+            }
+
+            if (refresh)
+            {
+                Commands.Refresh();
+            }
         }
 
         if (!Nullable.Equals(TableWidth, tableWidthParameter))
@@ -610,8 +696,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private double ClampDayWidth(double value)
     {
-        var low = Math.Max(0.1, Math.Min(MinDayWidth, MaxDayWidth));
-        var high = Math.Max(low, MaxDayWidth);
+        var low = Math.Max(0.1, Math.Min(MinDayWidth, ShownMaxDayWidth));
+        var high = Math.Max(low, ShownMaxDayWidth);
         return Double.IsFinite(value) ? Math.Clamp(value, low, high) : 24;
     }
 
@@ -638,20 +724,24 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             resourcesLabel = options.ColumnName(GanttColumnKind.Resources, uiCulture);
             slackLabel = options.ColumnName(GanttColumnKind.Slack, uiCulture);
             deadlineLabel = options.ColumnName(GanttColumnKind.Deadline, uiCulture);
+            calendarLabel = options.ColumnName(GanttColumnKind.Calendar, uiCulture);
+            yesText = options.Text(uiCulture, static x => x.YesText);
+            noText = options.Text(uiCulture, static x => x.NoText);
             baselineFormat = options.Text(uiCulture, static x => x.BaselineFormat);
             missedFormat = options.Text(uiCulture, static x => x.MissedDeadlineFormat);
         }
 
-        var empty = !ReadOnly && Gantt.CanChangeTasks;
-        if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, collapsed) || !ReferenceEquals(built.Filtered, filtered) || (built.Total != ShowTotalRow) || (built.Empty != empty))
+        var empty = !ReadOnly && Gantt.CanChangeTasks && !ByResource;
+        var folded = ByResource ? collapsedResources : collapsed;
+        if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, folded) || !ReferenceEquals(built.Filtered, filtered) || (built.Total != ShowTotalRow) || (built.Empty != empty) || (built.ByResource != ByResource))
         {
-            layoutKey = (current, collapsed, filtered, ShowTotalRow, empty);
-            layout = new RowLayout(current, collapsed, ShowTotalRow, empty, filtered);
+            layoutKey = (current, folded, filtered, ShowTotalRow, empty, ByResource);
+            layout = ByResource ? RowLayout.ForResources(current, collapsedResources, ShowTotalRow, filtered) : new RowLayout(current, collapsed, ShowTotalRow, empty, filtered);
         }
 
         PlaceAnchor();
         snapshot = current;
-        progressAsOf = ProgressDate == GanttProgressDate.Today ? PreviousDay(today) : current.StatusDate;
+        progressAsOf = ProgressDate == GanttProgressDate.Today ? current.Work.DayEnd(PreviousDay(today)) : current.StatusDate;
         if ((columnsKey is not { } shown) || !ReferenceEquals(shown.Columns, columns) || (shown.Frozen != FrozenColumns))
         {
             columnsKey = (columns, FrozenColumns);
@@ -666,15 +756,15 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         Axis = CreateAxis(current);
-        band = TimeScale.Band(Axis.DayWidth, textSize);
+        band = TimeScale.Band(Axis.DayWidth, textSize, Hourly);
         if ((firstDate is null) || (lastDate is null))
         {
             var position = pendingScroll ?? new GanttScrollPosition(InitialDate(current), 0);
             var screenDays = (int)Math.Ceiling(AssumedWidth / Axis.DayWidth);
-            var startDay = Axis.DayOf(position.Date);
+            var startDay = Axis.DayOf(Dates.Day(position.Date));
             firstDate = Axis.DateAt(startDay - screenDays);
             lastDate = Axis.DateAt(startDay + (2 * screenDays));
-            var top = (int)Math.Floor(position.Top / RowHeight);
+            var top = layout.IndexAtUnit((int)Math.Floor(position.Top / RowHeight));
             firstRow = Math.Max(0, top - (AssumedRows / 2));
             LastRow = top + AssumedRows;
             pendingScroll ??= position;
@@ -687,7 +777,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             taskClasses.Clear();
         }
 
-        var rowsKey = (current, Numbering, language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered, shownPreview);
+        var rowsKey = (current, (Numbering, Hourly, ShownDurationUnit), language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered, shownPreview);
         if (!Equals(rowsKey, tableRowsKey))
         {
             tableRowsKey = rowsKey;
@@ -696,7 +786,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             totalRow = null;
         }
 
-        var barsKey = (current, Axis, colors, BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), language, uiCulture.Name, Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, shownPreview);
+        var barsKey = (current, (Axis, Hourly, ShownDurationUnit), colors, BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), language, uiCulture.Name, Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, shownPreview);
         if (!Equals(barsKey, barRowsKey))
         {
             barRowsKey = barsKey;
@@ -709,7 +799,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     }
 
     private RowLayout ShownLayout(GanttSnapshot current) =>
-        (layoutKey is { } built) && ReferenceEquals(built.Snapshot, current) && ReferenceEquals(built.Collapsed, collapsed) && ReferenceEquals(built.Filtered, filtered) ? layout : new RowLayout(current, collapsed, false, false, filtered);
+        (layoutKey is { } built) && ReferenceEquals(built.Snapshot, current) && ReferenceEquals(built.Collapsed, ByResource ? collapsedResources : collapsed) && ReferenceEquals(built.Filtered, filtered) && (built.ByResource == ByResource)
+            ? layout
+            : ByResource ? RowLayout.ForResources(current, collapsedResources, false, filtered) : new RowLayout(current, collapsed, false, false, filtered);
 
     private GanttTask? LastShownTask(GanttSnapshot current)
     {
@@ -780,28 +872,57 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private GanttBaselineComparison? ShownBaseline() => showBaseline ? ComparisonOf() : null;
 
+    private static string CalendarText(GanttSnapshot current, GanttTask task) =>
+        (task.CalendarId is { } id) && !current.HasChildren(task.Id) && (current.FindCalendar(id) is { } calendar) ? CalendarName(calendar) : string.Empty;
+
+    private static string CalendarName(GanttCalendar calendar) => String.IsNullOrEmpty(calendar.Name) ? calendar.Id : calendar.Name;
+
+    private string IgnoreText(GanttSnapshot current, GanttTask task) =>
+        current.HasChildren(task.Id) ? string.Empty : task.IgnoreResourceCalendars ? yesText : noText;
+
     private string? MissedText(GanttTask task)
     {
-        if ((task.Deadline is not { } deadline) || (task.Finish <= deadline))
+        var work = snapshot.WorkOf(task);
+        if ((task.Deadline is not { } deadline) || (work.Compare(task.Finish, deadline) <= 0))
         {
             return null;
         }
 
-        var days = snapshot.CountWorkingDays(deadline.AddDays(1), task.Finish);
-        var over = days > 0 ? DurationText(days) : (task.Finish.DayNumber - deadline.DayNumber).ToString(CultureInfo.InvariantCulture) + language.CalendarDayUnit;
-        return TextFormats.Fill(missedFormat, DateText(deadline), over);
+        return TextFormats.Fill(missedFormat, DateTimeText(deadline, true), DurationText(work.Days(deadline, task.Finish), work.WorkingTime(deadline, task.Finish)));
     }
 
-    private string DurationText(int days)
+    private string DurationText(double days)
     {
-        if (!durationTexts.TryGetValue(days, out var text))
+        if (!durationTexts.TryGetValue((GanttDurationUnit.WorkingDays, days), out var text))
         {
             text = TextFormats.Duration(days, language);
-            durationTexts[days] = text;
+            durationTexts[(GanttDurationUnit.WorkingDays, days)] = text;
         }
 
         return text;
     }
+
+    private string DurationText(double days, TimeSpan time)
+    {
+        var unit = ShownDurationUnit;
+        var value = unit switch
+        {
+            GanttDurationUnit.WorkingHours => Math.Round(time.TotalHours, 2),
+            GanttDurationUnit.WorkingMinutes => Math.Round(time.TotalMinutes, 2),
+            _ => days
+        };
+        if (!durationTexts.TryGetValue((unit, value), out var text))
+        {
+            text = TextFormats.Duration(value, unit, language);
+            durationTexts[(unit, value)] = text;
+        }
+
+        return text;
+    }
+
+    private string DateTimeText(DateTime time, bool end) => Hourly ? TextFormats.DateTimeWithDay(time, end, language) : DateText(end ? Dates.EndDay(time) : Dates.Day(time));
+
+    private string EditDateTime(DateTime time, bool end) => Hourly ? TextFormats.EditDateTime(time, end, language) : EditDate(end ? Dates.EndDay(time) : Dates.Day(time));
 
     private string NewLayoutStamp()
     {
@@ -811,10 +932,15 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         return (++layoutStampCount).ToString(CultureInfo.InvariantCulture);
     }
 
-    private DateOnly InitialDate(GanttSnapshot current)
+    private DateTime InitialDate(GanttSnapshot current)
     {
-        var start = current.Start ?? today;
-        return start.DayNumber >= 2 ? start.AddDays(-2) : start;
+        if (Hourly && (current.Start is { } begin))
+        {
+            return begin.Ticks >= InitialLead.Ticks ? begin - InitialLead : begin;
+        }
+
+        var start = StartDayOf(current);
+        return (start.DayNumber >= 2 ? start.AddDays(-2) : start).ToDateTime(TimeOnly.MinValue);
     }
 
     private TimeAxis CreateAxis(GanttSnapshot current)
@@ -823,17 +949,36 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         DateOnly end;
         if ((TimeRange is { } range) && (range.End >= range.Start))
         {
-            start = range.Start;
-            end = range.End;
+            start = Dates.Day(range.Start);
+            end = Dates.FinishDay(range.Start, range.End);
         }
         else
         {
-            start = AddYears(current.Start ?? today, -1);
-            end = AddYears(current.Finish ?? today, 1);
+            start = AddYears(StartDayOf(current), -1);
+            end = AddYears(FinishDayOf(current), 1);
         }
 
         return new TimeAxis(start, end.DayNumber - start.DayNumber + 1, dayWidth);
     }
+
+    private DateOnly StartDayOf(GanttSnapshot current) => current.Start is { } start ? Dates.Day(start) : today;
+
+    private long ProjectValue(bool finish)
+    {
+        if (!Hourly)
+        {
+            return (finish ? FinishDayOf(snapshot) : StartDayOf(snapshot)).DayNumber;
+        }
+
+        if ((snapshot.Start is { } start) && (snapshot.Finish is { } end))
+        {
+            return TimePlace.Minutes(finish ? end : start);
+        }
+
+        return ((long)today.DayNumber + (finish ? 1 : 0)) * TimeSpan.MinutesPerDay;
+    }
+
+    private DateOnly FinishDayOf(GanttSnapshot current) => (current.Start is { } start) && (current.Finish is { } finish) ? Dates.FinishDay(start, finish) : today;
 
     private static DateOnly PreviousDay(DateOnly date) => date > DateOnly.MinValue ? date.AddDays(-1) : date;
 
@@ -914,26 +1059,34 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private void StartClock()
     {
         var provider = TimeProvider ?? TimeProvider.System;
-        today = DateOnly.FromDateTime(provider.GetLocalNow().DateTime);
-        if (ReferenceEquals(provider, timerProvider) && (midnight is not null))
+        ReadClock(provider);
+        if (ReferenceEquals(provider, timerProvider) && (clock is not null) && (timerHourly == Hourly))
         {
             return;
         }
 
-        midnight?.Dispose();
+        clock?.Dispose();
         timerProvider = provider;
-        midnight = provider.CreateTimer(static state => ((MusselGanttView)state!).OnMidnight(), this, UntilMidnight(provider), Timeout.InfiniteTimeSpan);
+        timerHourly = Hourly;
+        clock = provider.CreateTimer(static state => ((MusselGanttView)state!).OnClock(), this, UntilTick(provider, Hourly), Timeout.InfiniteTimeSpan);
     }
 
-    private static TimeSpan UntilMidnight(TimeProvider provider)
+    private static TimeSpan UntilTick(TimeProvider provider, bool hourly)
     {
-        var now = provider.GetLocalNow();
-        var next = now.Date.AddDays(1);
-        var wait = next - now.DateTime;
+        var current = provider.GetLocalNow().DateTime;
+        var next = hourly ? new DateTime(current.Ticks - (current.Ticks % TimeSpan.TicksPerMinute)).AddMinutes(1) : current.Date.AddDays(1);
+        var wait = next - current;
         return wait > TimeSpan.Zero ? wait + TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(1);
     }
 
-    private void OnMidnight() =>
+    private void ReadClock(TimeProvider provider)
+    {
+        var current = provider.GetLocalNow().DateTime;
+        today = DateOnly.FromDateTime(current);
+        now = new DateTime(current.Ticks - (current.Ticks % TimeSpan.TicksPerMinute));
+    }
+
+    private void OnClock() =>
         _ = InvokeAsync(() =>
         {
             if (IsDisposed || (timerProvider is not { } provider))
@@ -941,8 +1094,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
                 return;
             }
 
-            today = DateOnly.FromDateTime(provider.GetLocalNow().DateTime);
-            midnight?.Change(UntilMidnight(provider), Timeout.InfiniteTimeSpan);
+            ReadClock(provider);
+            clock?.Change(UntilTick(provider, timerHourly), Timeout.InfiniteTimeSpan);
             StateHasChanged();
         });
 }

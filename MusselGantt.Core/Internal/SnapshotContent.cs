@@ -10,8 +10,12 @@ internal static class SnapshotContent
         (SameItems(x.Tasks, y.Tasks, Same) &&
          SameItems(x.Dependencies, y.Dependencies, Same) &&
          SameItems(x.Resources, y.Resources, Same) &&
-         Same(x.Calendar, y.Calendar) &&
+         SameCalendars(x, y) &&
          (x.StatusDate == y.StatusDate));
+
+    public static bool SameCalendars(GanttSnapshot x, GanttSnapshot y) =>
+        ReferenceEquals(x.CalendarIndex, y.CalendarIndex) ||
+        (SameItems(x.Calendars, y.Calendars, Same) && String.Equals(x.Calendar.Id, y.Calendar.Id, StringComparison.Ordinal));
 
     public static bool Same(GanttTask x, GanttTask y) =>
         ReferenceEquals(x, y) || ((PartsOf(x, y) == GanttChangeParts.None) && String.Equals(x.Id, y.Id, StringComparison.Ordinal));
@@ -29,7 +33,13 @@ internal static class SnapshotContent
             return true;
         }
 
-        if (!x.NonWorkingDays.ToHashSet().SetEquals(y.NonWorkingDays) || (x.Days.Length != y.Days.Length))
+        if (!String.Equals(x.Id, y.Id, StringComparison.Ordinal) ||
+            !String.Equals(x.Name, y.Name, StringComparison.Ordinal) ||
+            !String.Equals(x.BaseCalendarId, y.BaseCalendarId, StringComparison.Ordinal) ||
+            !x.WorkingTimes.OrderBy(static time => time.Start).SequenceEqual(y.WorkingTimes.OrderBy(static time => time.Start)) ||
+            (x.WeekDays.Length != y.WeekDays.Length) ||
+            !x.WeekDays.OrderBy(static day => day.Day).SequenceEqual(y.WeekDays.OrderBy(static day => day.Day)) ||
+            (x.Days.Length != y.Days.Length))
         {
             return false;
         }
@@ -99,9 +109,14 @@ internal static class SnapshotContent
             parts |= GanttChangeParts.Color;
         }
 
-        if (!SameIds(x.ResourceIds, y.ResourceIds))
+        if (!SameAssignments(x.Assignments, y.Assignments))
         {
             parts |= GanttChangeParts.Assignments;
+        }
+
+        if (!String.Equals(x.CalendarId, y.CalendarId, StringComparison.Ordinal) || (x.IgnoreResourceCalendars != y.IgnoreResourceCalendars))
+        {
+            parts |= GanttChangeParts.Calendar;
         }
 
         if (!SameData(x.Data, y.Data))
@@ -141,14 +156,29 @@ internal static class SnapshotContent
             parts |= GanttChangeParts.Color;
         }
 
+        if (!String.Equals(x.CalendarId, y.CalendarId, StringComparison.Ordinal))
+        {
+            parts |= GanttChangeParts.Calendar;
+        }
+
+        if (x.MaxUnits != y.MaxUnits)
+        {
+            parts |= GanttChangeParts.Units;
+        }
+
+        if (!String.Equals(x.ParentId, y.ParentId, StringComparison.Ordinal))
+        {
+            parts |= GanttChangeParts.Parent;
+        }
+
         return parts;
     }
 
     public static bool SameData(object? x, object? y) =>
         ReferenceEquals(x, y) || ((x is JsonElement a) && (y is JsonElement b) ? JsonElement.DeepEquals(a, b) : Equals(x, y));
 
-    public static bool SameIds(ImmutableArray<string> x, ImmutableArray<string> y) =>
-        (x == y) || (x.IsDefaultOrEmpty && y.IsDefaultOrEmpty) || (!x.IsDefault && !y.IsDefault && x.SequenceEqual(y, StringComparer.Ordinal));
+    public static bool SameAssignments(ImmutableArray<GanttAssignment> x, ImmutableArray<GanttAssignment> y) =>
+        (x == y) || (x.IsDefaultOrEmpty && y.IsDefaultOrEmpty) || (!x.IsDefault && !y.IsDefault && x.AsSpan().SequenceEqual(y.AsSpan()));
 
     private static bool SameItems<T>(ImmutableArray<T> x, ImmutableArray<T> y, Func<T, T, bool> same)
     {

@@ -93,6 +93,8 @@ public static class GanttCommands
     public const string ReapplyFilter = nameof(ReapplyFilter);
 
     public const string ClearFilter = nameof(ClearFilter);
+
+    public const string ResourceView = nameof(ResourceView);
 }
 
 public sealed class GanttCommandContext

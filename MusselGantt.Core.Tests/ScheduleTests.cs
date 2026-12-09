@@ -15,7 +15,7 @@ public sealed class ScheduleTests
         var violation = Assert.Single(gantt.Snapshot.Violations);
         Assert.Equal("s", violation.TaskId);
         Assert.Equal(GanttTaskEnd.Start, violation.End);
-        Assert.Equal(Nov(5), violation.Required);
+        Assert.Equal(S(Nov(5)), violation.Required);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class ScheduleTests
         var events = new List<GanttChangedEventArgs>();
         gantt.Changed += (_, e) => events.Add(e);
 
-        gantt.SetFinish("a", Nov(5));
+        gantt.SetFinish("a", F(Nov(5)));
 
         var e = Assert.Single(events);
         Assert.Equal(["a", "b", "c"], e.UpdatedTasks.Order(StringComparer.Ordinal));
@@ -62,7 +62,7 @@ public sealed class ScheduleTests
         var gantt = Create(Task("p", Nov(2), Nov(4)), Task("s", Nov(5), Nov(6)));
         gantt.Connect(Link("p", "s"));
 
-        gantt.SetStart("s", Nov(2));
+        gantt.SetStart("s", S(Nov(2)));
 
         Assert.Equal((Nov(5), Nov(6)), DatesOf(gantt, "s"));
     }
@@ -73,7 +73,7 @@ public sealed class ScheduleTests
         var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(3), "g"), Task("s", Nov(4), Nov(4)));
         gantt.Connect(Link("g", "s"));
 
-        gantt.SetFinish("a", Nov(5));
+        gantt.SetFinish("a", F(Nov(5)));
 
         Assert.Equal((Nov(2), Nov(5)), DatesOf(gantt, "g"));
         Assert.Equal((Nov(6), Nov(6)), DatesOf(gantt, "s"));
@@ -155,7 +155,7 @@ public sealed class ScheduleTests
     {
         var gantt = Create(Task("g", Nov(2), Nov(2)), Task("h", Nov(2), Nov(2), "g"), Task("a", Nov(3), Nov(4), "h"), Task("b", Nov(10), Nov(11), "g"));
 
-        gantt.SetFinish("a", Nov(12));
+        gantt.SetFinish("a", F(Nov(12)));
 
         Assert.Equal((Nov(3), Nov(12)), DatesOf(gantt, "h"));
         Assert.Equal((Nov(3), Nov(12)), DatesOf(gantt, "g"));
@@ -169,7 +169,7 @@ public sealed class ScheduleTests
         gantt.Delete(["a"]);
 
         var group = gantt.Find("g")!;
-        Assert.Equal((Nov(3), Nov(5), 40), (group.Start, group.Finish, group.Progress));
+        Assert.Equal((S(Nov(3)), F(Nov(5)), 40), (group.Start, group.Finish, group.Progress));
         gantt.SetProgress("g", 50);
         Assert.Equal(50, gantt.Find("g")!.Progress);
     }
@@ -321,6 +321,136 @@ public sealed class ScheduleTests
 
         var violation = Assert.Single(gantt.Snapshot.Violations);
         Assert.Equal(GanttTaskEnd.Finish, violation.End);
-        Assert.Equal(Nov(6), violation.Required);
+        Assert.Equal(F(Nov(6)), violation.Required);
+    }
+
+    [Fact]
+    public void PushesGoOnlyFromTasksThatChanged()
+    {
+        var gantt = Unscheduled([Task("a", Nov(2), Nov(3)), Task("b", Nov(10), Nov(11)), Task("c", Nov(9), Nov(9))], [Link("a", "b"), Link("b", "c")]);
+
+        gantt.SetFinish("a", F(Nov(4)));
+
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(9), Nov(9)), DatesOf(gantt, "c"));
+        Assert.Single(gantt.Snapshot.GetTaskViolations("c"));
+
+        gantt.SetFinish("a", F(Nov(10)));
+
+        Assert.Equal((Nov(11), Nov(12)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(13), Nov(13)), DatesOf(gantt, "c"));
+    }
+
+    [Fact]
+    public void GroupProgressFollowsDurationsInsideUnchangedSubgroups()
+    {
+        var gantt = Create(
+            Task("g", Nov(2), Nov(2)),
+            Task("h", Nov(2), Nov(2), "g"),
+            Task("a", Nov(2), Nov(3), "h"),
+            Task("a2", Nov(2), Nov(13), "h"),
+            Task("b", Nov(2), Nov(3), "g") with { Progress = 50 });
+        Assert.Equal(7, gantt.Find("g")!.Progress);
+
+        gantt.SetDuration("a", 6);
+
+        Assert.Equal((Nov(2), Nov(13)), DatesOf(gantt, "h"));
+        Assert.Equal(0, gantt.Find("h")!.Progress);
+        Assert.Equal(5, gantt.Find("g")!.Progress);
+    }
+
+    [Fact]
+    public void WritesLeaveTheScheduleSettled()
+    {
+        DateOnly[] days = [Nov(2), Nov(3), Nov(4), Nov(5), Nov(6), Nov(9), Nov(10), Nov(11), Nov(12), Nov(13), Nov(16), Nov(17), Nov(18), Nov(19), Nov(20)];
+        GanttDependencyType[] types = [GanttDependencyType.FinishToStart, GanttDependencyType.StartToStart, GanttDependencyType.FinishToFinish, GanttDependencyType.StartToFinish];
+        for (var seed = 1; seed <= 30; seed++)
+        {
+            var state = (ulong)seed;
+            var tasks = new List<GanttTask>();
+            for (var i = 0; i < 30; i++)
+            {
+                var id = $"t{i}";
+                var parentId = (i % 6) != 0 ? $"t{i - (i % 6)}" : (i > 0) && (Next(2) == 0) ? $"t{i - 6}" : null;
+                var first = Next(days.Length);
+                var last = Math.Min(days.Length - 1, first + Next(3));
+                var task = ((i % 6) != 0) && (Next(10) == 0) ? Milestone(id, days[first], parentId) : Task(id, days[first], days[last], parentId);
+                tasks.Add(task with
+                {
+                    Mode = Next(6) switch { 0 => GanttTaskMode.Manual, 1 => GanttTaskMode.AsSoonAsPossible, _ => GanttTaskMode.Auto },
+                    Progress = Next(5) == 0 ? 50 : 0
+                });
+            }
+
+            var gantt = Create([.. tasks]);
+            for (var i = 0; i < 40; i++)
+            {
+                var from = Next(29);
+                var link = Link($"t{from}", $"t{from + 1 + Next(29 - from)}", types[Next(types.Length)], Next(4) == 0 ? Next(3) - 1 : 0, Next(2) == 0 ? GanttLagUnit.WorkingDays : GanttLagUnit.CalendarDays);
+                Try(() => gantt.Connect(link));
+            }
+
+            gantt.Reschedule();
+            for (var step = 0; step < 40; step++)
+            {
+                var id = $"t{Next(30)}";
+                var day = days[Next(days.Length)];
+                var operation = Next(6);
+                var amount = Next(1000);
+                Try(() =>
+                {
+                    switch (operation)
+                    {
+                        case 0:
+                            gantt.SetStart(id, S(day));
+                            break;
+                        case 1:
+                            gantt.SetFinish(id, F(day));
+                            break;
+                        case 2:
+                            gantt.SetDuration(id, 1 + (amount % 4));
+                            break;
+                        case 3:
+                            gantt.SetProgress(id, (amount % 3) * 50);
+                            break;
+                        case 4:
+                            gantt.Shift(id, (amount % 5) - 2);
+                            break;
+                        default:
+                            if (!gantt.Snapshot.Dependencies.IsEmpty)
+                            {
+                                var key = gantt.Snapshot.Dependencies[amount % gantt.Snapshot.Dependencies.Length].Key;
+                                gantt.Disconnect(key.PredecessorId, key.SuccessorId);
+                            }
+
+                            break;
+                    }
+                });
+
+                var updated = new List<string>();
+                void Collect(object? sender, GanttChangedEventArgs e) => updated.AddRange(e.UpdatedTasks);
+                gantt.Changed += Collect;
+                gantt.Reschedule();
+                gantt.Changed -= Collect;
+                Assert.True(updated.Count == 0, $"seed {seed}, step {step}, operation {operation} on {id}: {String.Join(", ", updated)}");
+            }
+
+            int Next(int bound)
+            {
+                state = (state * 6364136223846793005UL) + 1442695040888963407UL;
+                return (int)((state >> 33) % (ulong)bound);
+            }
+        }
+
+        static void Try(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (GanttException)
+            {
+            }
+        }
     }
 }

@@ -61,7 +61,16 @@ public enum GanttDependencyType
 public enum GanttLagUnit
 {
     WorkingDays,
-    CalendarDays
+    CalendarDays,
+    WorkingHours,
+    WorkingMinutes
+}
+
+public enum GanttDurationUnit
+{
+    WorkingDays,
+    WorkingHours,
+    WorkingMinutes
 }
 
 public enum GanttDayKind
@@ -98,7 +107,9 @@ public enum GanttChangeParts
     Type = 2048,
     Lag = 4096,
     Deadline = 8192,
-    Constraint = 16384
+    Constraint = 16384,
+    Calendar = 32768,
+    Units = 65536
 }
 
 public enum GanttHistoryMode
@@ -149,5 +160,7 @@ public enum GanttColumnKind
     FinishVariance,
     Deadline,
     Constraint,
-    ConstraintDate
+    ConstraintDate,
+    Calendar,
+    IgnoreResourceCalendars
 }

@@ -29,7 +29,7 @@ public sealed class MarkerTests : BunitContext
     [Fact]
     public void AMarkerDrawsALineAtTheMiddleOfTheDayAndAFlagInTheScale()
     {
-        var view = RenderView(Sample(), [new GanttMarker { Start = Nov(4), Text = "Review" }]);
+        var view = RenderView(Sample(), [new GanttMarker { Start = S(Nov(4)), Text = "Review" }]);
         var x = Svg.Number(view.Instance.Axis.X(Nov(4)) + 12);
 
         var line = view.Find(".mussel-gantt-chart .mussel-gantt-markers line.mussel-gantt-marker-line");
@@ -49,7 +49,7 @@ public sealed class MarkerTests : BunitContext
     [Fact]
     public void APeriodDrawsABandBehindTheLinksAndALabelAcrossTheBand()
     {
-        var view = RenderView(Sample(), [new GanttMarker { Start = Nov(9), Finish = Nov(13), Text = "Sprint" }]);
+        var view = RenderView(Sample(), [new GanttMarker { Start = S(Nov(9)), Finish = F(Nov(13)), Text = "Sprint" }]);
         var axis = view.Instance.Axis;
         var left = Svg.Number(axis.X(Nov(9)));
         var right = Svg.Number(axis.XEnd(Nov(13)));
@@ -73,9 +73,9 @@ public sealed class MarkerTests : BunitContext
     public void LaterMarkersAreDrawnOnTopAndTheStatusFlagStaysOnTop()
     {
         var gantt = Sample();
-        gantt.SetStatusDate(Nov(6));
+        gantt.SetStatusDate(F(Nov(6)));
         gantt.ClearHistory();
-        var view = RenderView(gantt, [new GanttMarker { Start = Nov(9), Finish = Nov(13), Text = "Sprint" }, new GanttMarker { Start = Nov(10), Text = "Demo" }]);
+        var view = RenderView(gantt, [new GanttMarker { Start = S(Nov(9)), Finish = F(Nov(13)), Text = "Sprint" }, new GanttMarker { Start = S(Nov(10)), Text = "Demo" }]);
 
         var layers = view.Find(".mussel-gantt-scale").Children.Select(static x => x.ClassName).ToList();
         Assert.True(layers.IndexOf("mussel-gantt-period-flag") < layers.IndexOf("mussel-gantt-marker-flag"));
@@ -88,9 +88,9 @@ public sealed class MarkerTests : BunitContext
         var view = RenderView(
             Sample(),
             [
-                new GanttMarker { Start = Nov(4), Text = "a", Color = "#cf222e" },
-                new GanttMarker { Start = Nov(9), Finish = Nov(10), Text = "b", Color = "var(--app-sprint)" },
-                new GanttMarker { Start = Nov(5), Text = "c", Color = "red;fill:blue" }
+                new GanttMarker { Start = S(Nov(4)), Text = "a", Color = "#cf222e" },
+                new GanttMarker { Start = S(Nov(9)), Finish = F(Nov(10)), Text = "b", Color = "var(--app-sprint)" },
+                new GanttMarker { Start = S(Nov(5)), Text = "c", Color = "red;fill:blue" }
             ]);
 
         var lines = view.FindAll(".mussel-gantt-marker-line");
@@ -109,10 +109,10 @@ public sealed class MarkerTests : BunitContext
         var view = RenderView(
             Sample(),
             [
-                new GanttMarker { Start = Nov(4) },
-                new GanttMarker { Start = Nov(9), Finish = Nov(10) },
-                new GanttMarker { Start = Nov(12), Finish = Nov(10), Text = "reversed" },
-                new GanttMarker { Start = Nov(4).AddYears(3), Text = "distant" }
+                new GanttMarker { Start = S(Nov(4)) },
+                new GanttMarker { Start = S(Nov(9)), Finish = F(Nov(10)) },
+                new GanttMarker { Start = S(Nov(12)), Finish = F(Nov(10)), Text = "reversed" },
+                new GanttMarker { Start = S(Nov(4)).AddYears(3), Text = "distant" }
             ]);
 
         Assert.Single(view.FindAll(".mussel-gantt-marker-line"));
@@ -124,7 +124,7 @@ public sealed class MarkerTests : BunitContext
     public void ALongFlagIsCutAndTheTooltipKeepsTheWholeText()
     {
         var text = new string('x', 100);
-        var view = RenderView(Sample(), [new GanttMarker { Start = Nov(4), Text = text }]);
+        var view = RenderView(Sample(), [new GanttMarker { Start = S(Nov(4)), Text = text }]);
 
         var flag = view.Find(".mussel-gantt-marker-flag");
         Assert.Equal(("160", "160"), (flag.QuerySelector("rect")!.GetAttribute("width"), flag.QuerySelector("svg")!.GetAttribute("width")));
@@ -139,9 +139,9 @@ public sealed class MarkerTests : BunitContext
     [Fact]
     public void NewMarkersRedrawTheChartAndTheScale()
     {
-        var view = RenderView(Sample(), [new GanttMarker { Start = Nov(4), Text = "Review" }]);
+        var view = RenderView(Sample(), [new GanttMarker { Start = S(Nov(4)), Text = "Review" }]);
 
-        view.Render(static parameters => parameters.Add(static p => p.Markers, [new GanttMarker { Start = Nov(5), Finish = Nov(6), Text = "Freeze" }]));
+        view.Render(static parameters => parameters.Add(static p => p.Markers, [new GanttMarker { Start = S(Nov(5)), Finish = F(Nov(6)), Text = "Freeze" }]));
 
         Assert.Empty(view.FindAll(".mussel-gantt-marker-line, .mussel-gantt-marker-flag"));
         Assert.Equal("Freeze", view.Find(".mussel-gantt-period-flag title").TextContent);
@@ -153,7 +153,7 @@ public sealed class MarkerTests : BunitContext
     {
         var controller = module.SetupModule("attach", static _ => true);
         var export = controller.Setup<string>("exportGantt", static _ => true);
-        var view = RenderView(Sample(), [new GanttMarker { Start = new DateOnly(2026, 10, 29), Finish = Nov(3), Text = "Sprint" }, new GanttMarker { Start = Nov(10), Text = "Demo" }]);
+        var view = RenderView(Sample(), [new GanttMarker { Start = S(new DateOnly(2026, 10, 29)), Finish = F(Nov(3)), Text = "Sprint" }, new GanttMarker { Start = S(Nov(10)), Text = "Demo" }]);
 
         await view.InvokeAsync(() =>
         {
@@ -174,6 +174,6 @@ public sealed class MarkerTests : BunitContext
         Render<MusselGanttView>(parameters => parameters
             .Add(static p => p.Gantt, gantt)
             .Add(static p => p.Culture, English)
-            .Add(static p => p.ScrollPosition, new GanttScrollPosition(Nov(2), 0))
+            .Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0))
             .Add(static p => p.Markers, markers));
 }

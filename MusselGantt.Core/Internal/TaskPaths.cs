@@ -253,8 +253,9 @@ internal static class TaskPaths
         var task = snapshot.Tasks[leaf];
         try
         {
-            var (end, bound) = ScheduleRules.Bound(snapshot.Work, dependency, snapshot.Tasks[predecessor], snapshot.SizeAt(predecessor) > 1, task);
-            return (end == GanttTaskEnd.Start ? task.Start : task.Finish) == bound;
+            var work = snapshot.WorkAt(leaf);
+            var (end, bound) = ScheduleRules.Bound(snapshot.LagWorkOf(task), work, dependency, snapshot.Tasks[predecessor], task);
+            return work.Compare(end == GanttTaskEnd.Start ? task.Start : task.Finish, bound) == 0;
         }
         catch (GanttException)
         {

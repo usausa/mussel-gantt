@@ -22,7 +22,7 @@ internal static class SnapshotRename
         var dependencies = snapshot.Dependencies
             .Select(x => (Is(x.PredecessorId, id) || Is(x.SuccessorId, id)) ? x with { PredecessorId = Map(x.PredecessorId, id, newId), SuccessorId = Map(x.SuccessorId, id, newId) } : x)
             .ToImmutableArray();
-        return new GanttSnapshot(snapshot.Version, tasks, dependencies, snapshot.Resources, snapshot.Calendar, snapshot.StatusDate);
+        return new GanttSnapshot(snapshot.Version, tasks, dependencies, snapshot.Resources, snapshot.CalendarIndex, snapshot.StatusDate);
     }
 
     public static GanttSnapshot? Resource(GanttSnapshot snapshot, string id, string newId)
@@ -37,11 +37,13 @@ internal static class SnapshotRename
             return null;
         }
 
-        var resources = snapshot.Resources.Select(x => Is(x.Id, id) ? x with { Id = newId } : x).ToImmutableArray();
-        var tasks = snapshot.Tasks
-            .Select(x => x.ResourceIds.Contains(id, StringComparer.Ordinal) ? x with { ResourceIds = [.. x.ResourceIds.Select(r => Map(r, id, newId))] } : x)
+        var resources = snapshot.Resources
+            .Select(x => Is(x.Id, id) || Is(x.ParentId, id) ? x with { Id = Map(x.Id, id, newId), ParentId = x.ParentId is { } parentId ? Map(parentId, id, newId) : null } : x)
             .ToImmutableArray();
-        return new GanttSnapshot(snapshot.Version, tasks, snapshot.Dependencies, resources, snapshot.Calendar, snapshot.StatusDate);
+        var tasks = snapshot.Tasks
+            .Select(x => x.Assignments.Any(a => Is(a.ResourceId, id)) ? x with { Assignments = [.. x.Assignments.Select(a => a with { ResourceId = Map(a.ResourceId, id, newId) })] } : x)
+            .ToImmutableArray();
+        return new GanttSnapshot(snapshot.Version, tasks, snapshot.Dependencies, resources, snapshot.CalendarIndex, snapshot.StatusDate);
     }
 
     public static string Map(string value, string id, string newId) => Is(value, id) ? newId : value;

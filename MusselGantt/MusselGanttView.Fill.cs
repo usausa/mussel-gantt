@@ -22,7 +22,7 @@ public sealed partial class MusselGanttView
         var bottom = Math.Max(fromRow, toRow);
         var down = targetRow > bottom;
         var targets = down ? TaskRows(bottom + 1, targetRow) : targetRow < top ? TaskRows(targetRow, top - 1) : [];
-        var added = down && !ReadOnly && Gantt.CanChangeTasks ? Math.Clamp(targetRow - LastTaskRow(), 0, MaxAddedRows) : 0;
+        var added = down && !ReadOnly && !ByResource && Gantt.CanChangeTasks ? Math.Clamp(targetRow - LastTaskRow(), 0, MaxAddedRows) : 0;
         var fill = new FillRange(TaskRows(top, bottom).ConvertAll(static x => x.Id), targets.ConvertAll(static x => x.Id), added, ColumnRange(fromColumn, toColumn), down, toggled);
         if (!FillHandleEnabled || ReadOnly || (fill.Sources.Count == 0) || (fill.Columns.Count == 0) || (fill.Targets.Count + fill.Added == 0))
         {
@@ -98,9 +98,19 @@ public sealed partial class MusselGanttView
             case GanttColumnKind.Notes:
                 return FillSeries.Texts([.. tasks.Select(static x => x.Notes ?? string.Empty)], fill.Toggled) ?? Copy;
             case GanttColumnKind.Duration:
-                return Whole(FillSeries.Numbers([.. tasks.Select(x => (decimal)current.GetDuration(x.Id))], fill.Toggled), Dates.MaxDuration, DurationText) ?? Copy;
+            {
+                var unit = ShownDurationUnit;
+                var values = tasks.Select(x => unit switch
+                {
+                    GanttDurationUnit.WorkingHours => (decimal)current.GetWorkingTime(x.Id).TotalHours,
+                    GanttDurationUnit.WorkingMinutes => (decimal)current.GetWorkingTime(x.Id).TotalMinutes,
+                    _ => (decimal)current.GetDuration(x.Id)
+                });
+                return Rounded(FillSeries.Numbers([.. values], fill.Toggled), 2, (int)TextFormats.DurationLimit(unit), x => TextFormats.Duration((double)x, unit, language)) ?? Copy;
+            }
+
             case GanttColumnKind.Progress:
-                return Whole(FillSeries.Numbers([.. tasks.Select(static x => (decimal)x.Progress)], fill.Toggled), 100, static x => x.ToString(CultureInfo.InvariantCulture)) ?? Copy;
+                return Rounded(FillSeries.Numbers([.. tasks.Select(static x => (decimal)x.Progress)], fill.Toggled), 0, 100, static x => ((int)x).ToString(CultureInfo.InvariantCulture)) ?? Copy;
             case GanttColumnKind.Start:
             case GanttColumnKind.Finish:
             case GanttColumnKind.Deadline:
@@ -110,12 +120,12 @@ public sealed partial class MusselGanttView
                 for (var i = 0; i < tasks.Count; i++)
                 {
                     var task = tasks[i];
-                    var source = column.Kind switch
+                    DateOnly? source = column.Kind switch
                     {
-                        GanttColumnKind.Start => task.Start,
-                        GanttColumnKind.Finish => task.Finish,
-                        GanttColumnKind.Deadline => task.Deadline,
-                        _ => current.HasChildren(task.Id) ? null : task.Constraint?.Date
+                        GanttColumnKind.Start => Dates.StartDay(task),
+                        GanttColumnKind.Finish => Dates.FinishDay(task),
+                        GanttColumnKind.Deadline => task.Deadline is { } deadline ? Dates.EndDay(deadline) : null,
+                        _ => !current.HasChildren(task.Id) && (task.Constraint is { } constraint) ? Dates.ConstraintDay(constraint) : null
                     };
                     if (source is not { } date)
                     {
@@ -127,7 +137,24 @@ public sealed partial class MusselGanttView
 
                 var work = current.Work;
                 var days = FillSeries.Days(dates, fill.Toggled, work.Between, work.Add);
-                return days is null ? Copy : position => days(position) is { } day ? EditDate(day) : null;
+                if (days is null)
+                {
+                    return Copy;
+                }
+
+                if (!Hourly)
+                {
+                    return position => days(position) is { } day ? EditDate(day) : null;
+                }
+
+                var clocks = tasks.ConvertAll(task => column.Kind switch
+                {
+                    GanttColumnKind.Start => TextFormats.ClockText(task.Start, false),
+                    GanttColumnKind.Finish => TextFormats.ClockText(task.Finish, true),
+                    GanttColumnKind.Deadline => TextFormats.ClockText(task.Deadline!.Value, true),
+                    _ => TextFormats.ClockText(task.Constraint!.Value.Date, ConstraintRules.EndOf(task.Constraint.Value.Type) != GanttTaskEnd.Start)
+                });
+                return position => days(position) is { } day ? EditDate(day) + " " + clocks[FillSeries.Mod(position, clocks.Count)] : null;
             }
 
             case GanttColumnKind.Predecessors:
@@ -137,14 +164,14 @@ public sealed partial class MusselGanttView
         }
     }
 
-    private static Func<int, string?>? Whole(Func<int, decimal?>? series, int max, Func<int, string> format)
+    private static Func<int, string?>? Rounded(Func<int, decimal?>? series, int decimals, int max, Func<decimal, string> format)
     {
         if (series is null)
         {
             return null;
         }
 
-        return position => (series(position) is { } value) && (Math.Round(value, MidpointRounding.AwayFromZero) is var whole and >= 0) && (whole <= max) ? format((int)whole) : null;
+        return position => (series(position) is { } value) && (Math.Round(value, decimals, MidpointRounding.AwayFromZero) is var rounded and >= 0) && (rounded <= max) ? format(rounded) : null;
     }
 
     private Func<int, string?>? RelativePredecessors(GanttSnapshot current, List<GanttTask> tasks)
@@ -200,17 +227,19 @@ public sealed partial class MusselGanttView
     private string? WritableText(GanttSnapshot current, GanttTask task, GanttColumnKind kind) => kind switch
     {
         GanttColumnKind.Name => task.Name,
-        GanttColumnKind.Duration => DurationText(current.GetDuration(task.Id)),
-        GanttColumnKind.Start => EditDate(task.Start),
-        GanttColumnKind.Finish => EditDate(task.Finish),
+        GanttColumnKind.Duration => DurationText(current.GetDuration(task.Id), current.GetWorkingTime(task.Id)),
+        GanttColumnKind.Start => EditDateTime(task.Start, false),
+        GanttColumnKind.Finish => EditDateTime(task.Finish, true),
         GanttColumnKind.Predecessors => TextFormats.Predecessors(current, task.Id, Numbering, language),
         GanttColumnKind.Resources => TextFormats.Resources(current, task, language),
         GanttColumnKind.Progress => task.Progress.ToString(CultureInfo.InvariantCulture),
         GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
         GanttColumnKind.Notes => task.Notes ?? string.Empty,
-        GanttColumnKind.Deadline => task.Deadline is { } deadline ? EditDate(deadline) : string.Empty,
+        GanttColumnKind.Deadline => task.Deadline is { } deadline ? EditDateTime(deadline, true) : string.Empty,
         GanttColumnKind.Constraint => (task.Constraint is { } constraint) && !current.HasChildren(task.Id) ? Gantt.EffectiveOptions.ConstraintTypeName(constraint.Type, uiCulture) : string.Empty,
-        GanttColumnKind.ConstraintDate => (task.Constraint is { } dated) && !current.HasChildren(task.Id) ? EditDate(dated.Date) : string.Empty,
+        GanttColumnKind.ConstraintDate => (task.Constraint is { } dated) && !current.HasChildren(task.Id) ? EditDateTime(dated.Date, ConstraintRules.EndOf(dated.Type) != GanttTaskEnd.Start) : string.Empty,
+        GanttColumnKind.Calendar => CalendarText(current, task),
+        GanttColumnKind.IgnoreResourceCalendars => IgnoreText(current, task),
         _ => null
     };
 

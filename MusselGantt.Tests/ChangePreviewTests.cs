@@ -196,8 +196,6 @@ public sealed class ChangePreviewTests : BunitContext
         Assert.Equal((Nov(10), Nov(10)), DatesOf(gantt, "m"));
     }
 
-    private static (DateOnly Start, DateOnly Finish) DatesOf(Gantt gantt, string id) => (gantt.Find(id)!.Start, gantt.Find(id)!.Finish);
-
     private static string[] Lines(BunitJSModuleInterop controller, int index) =>
         ((IEnumerable<string>)controller.Invocations["showPreview"][index].Arguments[0]!).ToArray();
 

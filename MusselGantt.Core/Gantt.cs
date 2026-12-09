@@ -103,20 +103,26 @@ public sealed class Gantt
     public void MoveDown(string taskId, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.MoveDown(taskId));
 
-    public void SetStart(string taskId, DateOnly start, GanttWriteOptions? options = null) =>
+    public void SetStart(string taskId, DateTime start, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetStart(taskId, start));
 
-    public void SetFinish(string taskId, DateOnly finish, GanttWriteOptions? options = null) =>
+    public void SetFinish(string taskId, DateTime finish, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetFinish(taskId, finish));
 
-    public void SetDuration(string taskId, int duration, GanttWriteOptions? options = null) =>
+    public void SetDuration(string taskId, double duration, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetDuration(taskId, duration));
 
-    public void SetDates(string taskId, DateOnly start, DateOnly finish, GanttWriteOptions? options = null) =>
+    public void SetWorkingTime(string taskId, TimeSpan workingTime, GanttWriteOptions? options = null) =>
+        Write(options, GanttChangeOrigin.Api, editor => editor.SetWorkingTime(taskId, workingTime));
+
+    public void SetDates(string taskId, DateTime start, DateTime finish, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetDates(taskId, start, finish));
 
-    public void Shift(string taskId, int workingDays, GanttWriteOptions? options = null) =>
+    public void Shift(string taskId, double workingDays, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.Shift(taskId, workingDays));
+
+    public void Shift(string taskId, TimeSpan workingTime, GanttWriteOptions? options = null) =>
+        Write(options, GanttChangeOrigin.Api, editor => editor.Shift(taskId, workingTime));
 
     public void SetProgress(string taskId, int progress, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetProgress(taskId, progress));
@@ -215,7 +221,10 @@ public sealed class Gantt
     public void SetCalendar(GanttCalendar calendar, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetCalendar(calendar));
 
-    public void SetStatusDate(DateOnly? statusDate, GanttWriteOptions? options = null) =>
+    public void SetCalendars(IEnumerable<GanttCalendar> calendars, string projectCalendarId, GanttWriteOptions? options = null) =>
+        Write(options, GanttChangeOrigin.Api, editor => editor.SetCalendars(calendars, projectCalendarId));
+
+    public void SetStatusDate(DateTime? statusDate, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetStatusDate(statusDate));
 
     public void Reschedule(GanttWriteOptions? options = null) =>

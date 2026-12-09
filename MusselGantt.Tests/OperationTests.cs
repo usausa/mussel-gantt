@@ -25,8 +25,8 @@ public sealed class OperationTests : BunitContext
         var result = await Run(view, x => x.CommitTaskAsync(GanttOperation.Move, "a", Nov(5).DayNumber, false, gantt.Snapshot.Version, 0, null));
 
         Assert.True(result.Accepted);
-        Assert.Equal((Nov(5), Nov(11)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
-        Assert.Equal(Nov(12), gantt.Find("b")!.Start);
+        Assert.Equal((Nov(5), Nov(11)), DatesOf(gantt, "a"));
+        Assert.Equal(Nov(12), DatesOf(gantt, "b").Start);
         Assert.Contains("b", pushed!);
         Assert.Equal("2 task(s) moved.", result.Notice);
         Assert.Equal(gantt.Snapshot.Version, result.Version);
@@ -41,7 +41,7 @@ public sealed class OperationTests : BunitContext
         var result = await Run(view, x => x.CommitTaskAsync(GanttOperation.Move, "a", Nov(7).DayNumber, true, gantt.Snapshot.Version, 0, null));
 
         Assert.True(result.Accepted);
-        Assert.Equal((Nov(7), Nov(11)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
+        Assert.Equal((Nov(7), Nov(11)), DatesOf(gantt, "a"));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class OperationTests : BunitContext
         Assert.True((await Run(view, x => x.CommitTaskAsync(GanttOperation.Progress, "a", 75, false, gantt.Snapshot.Version, 0, null))).Accepted);
         var finishBeforeStart = await Run(view, x => x.CommitTaskAsync(GanttOperation.Start, "a", Nov(20).DayNumber, false, gantt.Snapshot.Version, 0, null));
 
-        Assert.Equal((Nov(3), Nov(9), 75), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish, gantt.Find("a")!.Progress));
+        Assert.Equal((Nov(3), Nov(9), 75), (DatesOf(gantt, "a").Start, DatesOf(gantt, "a").Finish, gantt.Find("a")!.Progress));
         Assert.False(finishBeforeStart.Accepted);
         Assert.Equal("The finish is before the start.", finishBeforeStart.Reason);
     }
@@ -71,7 +71,7 @@ public sealed class OperationTests : BunitContext
         var milestone = await Run(view, x => x.CommitTaskAsync(GanttOperation.Finish, "m", Nov(20).DayNumber, false, gantt.Snapshot.Version, resized.Rejections, null));
 
         Assert.True(moved.Accepted);
-        Assert.Equal((Nov(3), Nov(9)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
+        Assert.Equal((Nov(3), Nov(9)), DatesOf(gantt, "a"));
         Assert.Equal("This change is not allowed for the task.", resized.Reason);
         Assert.Equal("This change is not allowed for the task.", milestone.Reason);
     }
@@ -107,7 +107,7 @@ public sealed class OperationTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
         var version = gantt.Snapshot.Version;
-        gantt.SetDates("a", Nov(3), Nov(6));
+        gantt.SetDates("a", S(Nov(3)), F(Nov(6)));
 
         var result = await Run(view, x => x.CommitTaskAsync(GanttOperation.Move, "a", Nov(9).DayNumber, false, version, 0, null));
         var progress = await Run(view, x => x.CommitTaskAsync(GanttOperation.Progress, "a", 90, false, version, result.Rejections, null));
@@ -129,7 +129,7 @@ public sealed class OperationTests : BunitContext
 
         Assert.True(first.Accepted);
         Assert.True(second.Accepted);
-        Assert.Equal(Nov(4), gantt.Find("a")!.Start);
+        Assert.Equal(Nov(4), DatesOf(gantt, "a").Start);
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed class OperationTests : BunitContext
         var result = await Run(view, x => x.CommitAddTaskAsync(Nov(14).DayNumber, Nov(18).DayNumber, false, 0, null));
 
         var task = gantt.Find(result.Id!)!;
-        Assert.Equal((Nov(16), Nov(18), string.Empty, GanttTaskMode.Auto), (task.Start, task.Finish, task.Name, task.Mode));
+        Assert.Equal((Nov(16), Nov(18), string.Empty, GanttTaskMode.Auto), (DaysOf(gantt, task).Start, DaysOf(gantt, task).Finish, task.Name, task.Mode));
         Assert.Equal(task.Id, added!.Id);
         Assert.Equal((task.Id, "Name"), (view.Instance.Selection.ActiveTaskId, view.Instance.Selection.ActiveColumnId));
     }

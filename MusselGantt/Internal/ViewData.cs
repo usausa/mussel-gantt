@@ -63,12 +63,18 @@ internal enum RowKind
 {
     Task,
     Total,
-    Empty
+    Empty,
+    Resource,
+    Unassigned
 }
 
 internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number, int Level, bool Group, string Name)
 {
     public bool Toggle { get; init; }
+
+    public string? ResourceId { get; init; }
+
+    public bool Overallocated { get; init; }
 
     public string Duration { get; init; } = string.Empty;
 
@@ -104,6 +110,8 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
 
     public int DeadlineDay { get; init; }
 
+    public string? DeadlineClock { get; init; }
+
     public string? DeadlineIssue { get; init; }
 
     public string Constraint { get; init; } = string.Empty;
@@ -113,6 +121,12 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public string ConstraintDateEdit { get; init; } = string.Empty;
 
     public int ConstraintDay { get; init; }
+
+    public string? ConstraintClock { get; init; }
+
+    public string Calendar { get; init; } = string.Empty;
+
+    public string IgnoreResourceCalendars { get; init; } = string.Empty;
 
     public string? StartIssue { get; init; }
 
@@ -129,6 +143,10 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public int StartDay { get; init; }
 
     public int FinishDay { get; init; }
+
+    public string? StartClock { get; init; }
+
+    public string? FinishClock { get; init; }
 
     public string FinishEdit { get; init; } = string.Empty;
 
@@ -181,9 +199,11 @@ internal sealed record BarRowData(string Id, BarShape Shape, double Left, double
 
     public string Tooltip { get; init; } = string.Empty;
 
-    public int StartDay { get; init; }
+    public long StartDay { get; init; }
 
-    public int FinishDay { get; init; }
+    public long FinishDay { get; init; }
+
+    public string? Calendar { get; init; }
 
     public GanttTaskPermissions Permissions { get; init; } = GanttTaskPermissions.All;
 

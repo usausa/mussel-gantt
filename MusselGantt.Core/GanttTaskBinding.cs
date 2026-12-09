@@ -49,11 +49,11 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     private BoundSlot<TItem, GanttTaskKind>? kind;
 
-    private BoundSlot<TItem, DateOnly>? start;
+    private BoundSlot<TItem, DateTime>? start;
 
-    private BoundSlot<TItem, DateOnly>? finish;
+    private BoundSlot<TItem, DateTime>? finish;
 
-    private BoundSlot<TItem, DateOnly?>? deadline;
+    private BoundSlot<TItem, DateTime?>? deadline;
 
     private BoundSlot<TItem, int>? progress;
 
@@ -61,7 +61,9 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     private BoundSlot<TItem, GanttConstraintType?>? constraintType;
 
-    private BoundSlot<TItem, DateOnly?>? constraintDate;
+    private BoundSlot<TItem, DateTime?>? constraintDate;
+
+    private BoundDateParts dateParts;
 
     private BoundId<TItem>? parent;
 
@@ -70,6 +72,10 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
     private BoundSlot<TItem, string?>? notes;
 
     private BoundSlot<TItem, string?>? color;
+
+    private BoundId<TItem>? calendar;
+
+    private BoundSlot<TItem, bool>? ignoreResourceCalendars;
 
     internal GanttTaskBinding(BindingHub hub, string listName, Func<IList<TItem>?> source)
     {
@@ -102,17 +108,21 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     public GanttTaskBinding<TItem> Kind(Expression<Func<TItem, GanttTaskKind>> property) => Set(out kind, BoundSlot<TItem, GanttTaskKind>.Of(property));
 
-    public GanttTaskBinding<TItem> Start(Expression<Func<TItem, DateOnly>> property) => Set(out start, BoundSlot<TItem, DateOnly>.Of(property));
+    public GanttTaskBinding<TItem> Start(Expression<Func<TItem, DateOnly>> property) =>
+        Set(out start, BoundSlot<TItem, DateTime>.Of(property, BoundDates.ToDateTime, static (x, _) => BoundDates.ToDate(x)), BoundDateParts.Start, true);
 
-    public GanttTaskBinding<TItem> Start(Expression<Func<TItem, DateTime>> property) => Set(out start, BoundSlot<TItem, DateOnly>.Of(property, BoundDates.ToDate, BoundDates.ToDateTime));
+    public GanttTaskBinding<TItem> Start(Expression<Func<TItem, DateTime>> property) => Set(out start, BoundSlot<TItem, DateTime>.Of(property), BoundDateParts.Start, false);
 
-    public GanttTaskBinding<TItem> Finish(Expression<Func<TItem, DateOnly>> property) => Set(out finish, BoundSlot<TItem, DateOnly>.Of(property));
+    public GanttTaskBinding<TItem> Finish(Expression<Func<TItem, DateOnly>> property) =>
+        Set(out finish, BoundSlot<TItem, DateTime>.Of(property, BoundDates.ToDateTime, static (x, _) => BoundDates.ToDate(x)), BoundDateParts.Finish, true);
 
-    public GanttTaskBinding<TItem> Finish(Expression<Func<TItem, DateTime>> property) => Set(out finish, BoundSlot<TItem, DateOnly>.Of(property, BoundDates.ToDate, BoundDates.ToDateTime));
+    public GanttTaskBinding<TItem> Finish(Expression<Func<TItem, DateTime>> property) => Set(out finish, BoundSlot<TItem, DateTime>.Of(property), BoundDateParts.Finish, false);
 
-    public GanttTaskBinding<TItem> Deadline(Expression<Func<TItem, DateOnly?>> property) => Set(out deadline, BoundSlot<TItem, DateOnly?>.Of(property));
+    public GanttTaskBinding<TItem> Deadline(Expression<Func<TItem, DateOnly?>> property) =>
+        Set(out deadline, BoundSlot<TItem, DateTime?>.Of(property, BoundDates.ToDateTime, static (x, _) => BoundDates.ToDate(x)), BoundDateParts.Deadline, true);
 
-    public GanttTaskBinding<TItem> Deadline(Expression<Func<TItem, DateTime?>> property) => Set(out deadline, BoundSlot<TItem, DateOnly?>.Of(property, BoundDates.ToDate, BoundDates.ToDateTime));
+    public GanttTaskBinding<TItem> Deadline(Expression<Func<TItem, DateTime?>> property) =>
+        Set(out deadline, BoundSlot<TItem, DateTime?>.Of(property), BoundDateParts.Deadline, false);
 
     public GanttTaskBinding<TItem> Progress(Expression<Func<TItem, int>> property) => Set(out progress, BoundSlot<TItem, int>.Of(property));
 
@@ -121,14 +131,16 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
     public GanttTaskBinding<TItem> Constraint(Expression<Func<TItem, GanttConstraintType?>> type, Expression<Func<TItem, DateOnly?>> date)
     {
         constraintType = BoundSlot<TItem, GanttConstraintType?>.Of(type);
-        constraintDate = BoundSlot<TItem, DateOnly?>.Of(date);
+        constraintDate = BoundSlot<TItem, DateTime?>.Of(date, BoundDates.ToDateTime, static (x, _) => BoundDates.ToDate(x));
+        dateParts |= BoundDateParts.Constraint;
         return this;
     }
 
     public GanttTaskBinding<TItem> Constraint(Expression<Func<TItem, GanttConstraintType?>> type, Expression<Func<TItem, DateTime?>> date)
     {
         constraintType = BoundSlot<TItem, GanttConstraintType?>.Of(type);
-        constraintDate = BoundSlot<TItem, DateOnly?>.Of(date, BoundDates.ToDate, BoundDates.ToDateTime);
+        constraintDate = BoundSlot<TItem, DateTime?>.Of(date);
+        dateParts &= ~BoundDateParts.Constraint;
         return this;
     }
 
@@ -146,6 +158,16 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     public GanttTaskBinding<TItem> Color(Expression<Func<TItem, string?>> property) => Set(out color, BoundSlot<TItem, string?>.Of(property));
 
+    public GanttTaskBinding<TItem> Calendar(Expression<Func<TItem, string?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttTaskBinding<TItem> Calendar(Expression<Func<TItem, int?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttTaskBinding<TItem> Calendar(Expression<Func<TItem, long?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttTaskBinding<TItem> Calendar(Expression<Func<TItem, Guid?>> property) => Set(out calendar, BoundId<TItem>.Of(property));
+
+    public GanttTaskBinding<TItem> IgnoreResourceCalendars(Expression<Func<TItem, bool>> property) => Set(out ignoreResourceCalendars, BoundSlot<TItem, bool>.Of(property));
+
     internal void Validate()
     {
         if ((id is null) || (start is null) || (finish is null))
@@ -154,7 +176,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
 
         BindingItems.RequireConstructor(Create);
-        string?[] bound = [id.Name, name?.Name, kind?.Name, start.Name, finish.Name, deadline?.Name, progress?.Name, mode?.Name, constraintType?.Name, constraintDate?.Name, parent?.Name, order?.Name, notes?.Name, color?.Name];
+        string?[] bound = [id.Name, name?.Name, kind?.Name, start.Name, finish.Name, deadline?.Name, progress?.Name, mode?.Name, constraintType?.Name, constraintDate?.Name, parent?.Name, order?.Name, notes?.Name, color?.Name, calendar?.Name, ignoreResourceCalendars?.Name];
         names.UnionWith(bound.OfType<string>());
     }
 
@@ -169,7 +191,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         foreach (var item in next ?? [])
         {
             var taskId = id!.Read(item) ?? id.Create() ?? throw new GanttException($"The task at {index} in the list has no ID.");
-            var task = ReadTask(item, taskId, current.Find(taskId));
+            var task = ReadTask(item, taskId, current.Find(taskId), current.WorkOf);
             if (!tasks.TryAdd(taskId, task))
             {
                 throw new GanttException($"The task '{taskId}' already exists.");
@@ -283,6 +305,17 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             }
         }
 
+        if (calendar is not null)
+        {
+            foreach (var taskId in changes.Tasks.Added.Concat(changes.Tasks.Updated.Keys))
+            {
+                if ((after.Find(taskId)?.CalendarId is { } calendarId) && !calendar.CanHold(calendarId))
+                {
+                    return BindingRefusal.Id(calendarId, calendar.Name);
+                }
+            }
+        }
+
         return null;
     }
 
@@ -306,7 +339,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             Track(item, taskId);
             var task = snapshot.Find(taskId)!;
             remembered.AddOrUpdate(task, item);
-            WriteTask(item, task);
+            WriteTask(item, task, snapshot.WorkOf(task));
         }
 
         loaded = [];
@@ -328,7 +361,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             {
                 Track(arrived, task.Id);
                 remembered.AddOrUpdate(task, arrived);
-                WriteTask(arrived, task);
+                WriteTask(arrived, task, e.After.WorkOf(task));
                 continue;
             }
 
@@ -340,7 +373,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             var item = pending.Remove(task.Id, out var created) ? created : remembered.TryGetValue(task, out var kept) ? kept : BindingItems.New(Create);
             Track(item, task.Id);
             remembered.AddOrUpdate(task, item);
-            WriteTask(item, task);
+            WriteTask(item, task, e.After.WorkOf(task));
             list!.Insert(InsertPosition(e.After, task), item);
         }
 
@@ -349,7 +382,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             if (items.TryGetValue(taskId, out var item) && !dirty.Contains(item) && (e.After.Find(taskId) is { } task))
             {
                 remembered.AddOrUpdate(task, item);
-                WriteTask(item, task);
+                WriteTask(item, task, e.After.WorkOf(task));
             }
         }
 
@@ -496,7 +529,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
                 continue;
             }
 
-            var task = ReadTask(item, taskId, existing);
+            var task = ReadTask(item, taskId, existing, x => editor.WorkOf(x, editor.IsGroup(x.Id)));
             if ((task.ParentId is { } parentId) && (editor.Find(parentId) is null))
             {
                 deferred.Add(item);
@@ -511,7 +544,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         foreach (var item in scan ? current.Where(x => !ids.ContainsKey(x)) : [])
         {
             var taskId = id!.Read(item) ?? id.Create() ?? throw new GanttException($"The task at {positions[item]} in the list has no ID.");
-            if ((editor.Find(taskId) is not null) || !arriving.TryAdd(taskId, (item, ReadTask(item, taskId, null))))
+            if ((editor.Find(taskId) is not null) || !arriving.TryAdd(taskId, (item, ReadTask(item, taskId, null, x => editor.WorkOf(x, false)))))
             {
                 throw new GanttException($"The task '{taskId}' already exists.");
             }
@@ -548,7 +581,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         {
             var taskId = ids[item];
             var existing = editor.Find(taskId)!;
-            Update(editor, existing, ReadTask(item, taskId, existing), Touch);
+            Update(editor, existing, ReadTask(item, taskId, existing, x => editor.WorkOf(x, editor.IsGroup(x.Id))), Touch);
         }
 
         if (scan)
@@ -740,49 +773,75 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
     }
 
-    private GanttTask ReadTask(TItem item, string taskId, GanttTask? existing)
+    private GanttTask ReadTask(TItem item, string taskId, GanttTask? existing, Func<GanttTask, WorkCalendar> workOf)
     {
         var task = existing ?? new GanttTask { Id = taskId, Start = default, Finish = default };
-        return task with
+        task = task with
         {
             Id = taskId,
+            CalendarId = calendar is null ? task.CalendarId : calendar.Read(item),
+            IgnoreResourceCalendars = ignoreResourceCalendars?.Read(item) ?? task.IgnoreResourceCalendars
+        };
+        var work = workOf(task);
+        var taskKind = kind?.Read(item) ?? task.Kind;
+        var milestone = taskKind == GanttTaskKind.Milestone;
+        return task with
+        {
             Name = name is null ? task.Name : name.Read(item) ?? string.Empty,
-            Kind = kind?.Read(item) ?? task.Kind,
-            Start = start!.Read(item),
-            Finish = finish!.Read(item),
-            Deadline = deadline is null ? task.Deadline : deadline.Read(item),
+            Kind = taskKind,
+            Start = BoundDates.Resolve(work, start!.Read(item), Dated(BoundDateParts.Start), milestone),
+            Finish = BoundDates.Resolve(work, finish!.Read(item), Dated(BoundDateParts.Finish), true),
+            Deadline = deadline is null ? task.Deadline : BoundDates.Resolve(work, deadline.Read(item), Dated(BoundDateParts.Deadline), true),
             Progress = progress?.Read(item) ?? task.Progress,
             Mode = mode?.Read(item) ?? task.Mode,
-            Constraint = constraintType is null ? task.Constraint : ReadConstraint(item),
+            Constraint = constraintType is null ? task.Constraint : ReadConstraint(item, work, milestone),
             ParentId = parent is null ? task.ParentId : parent.Read(item),
             Notes = notes is null ? task.Notes : notes.Read(item),
             Color = color is null ? task.Color : color.Read(item)
         };
     }
 
-    private void WriteTask(TItem item, GanttTask task)
+    private void WriteTask(TItem item, GanttTask task, WorkCalendar work)
     {
+        var milestone = task.Kind == GanttTaskKind.Milestone;
         id!.Write(item, task.Id);
         name?.Write(item, task.Name);
         kind?.Write(item, task.Kind);
-        start!.Write(item, task.Start);
-        finish!.Write(item, task.Finish);
-        deadline?.Write(item, task.Deadline);
+        start!.Write(item, Dated(BoundDateParts.Start) ? BoundDates.DateOf(task.Start, milestone ? DateTime.MinValue : null) : task.Start);
+        finish!.Write(item, Dated(BoundDateParts.Finish) ? BoundDates.DateOf(task.Finish, milestone ? DateTime.MinValue : task.Start) : task.Finish);
+        deadline?.Write(item, Dated(BoundDateParts.Deadline) && (task.Deadline is { } due) ? BoundDates.DateOf(due, DateTime.MinValue) : task.Deadline);
         progress?.Write(item, task.Progress);
         mode?.Write(item, task.Mode);
-        if ((constraintType is not null) && (ReadConstraint(item) != task.Constraint))
+        if ((constraintType is not null) && (ReadConstraint(item, work, milestone) != task.Constraint))
         {
             constraintType.Write(item, task.Constraint?.Type);
-            constraintDate!.Write(item, task.Constraint?.Date);
+            constraintDate!.Write(
+                item,
+                Dated(BoundDateParts.Constraint) && (task.Constraint is { } constraint)
+                    ? BoundDates.DateOf(constraint.Date, milestone || (ConstraintRules.EndOf(constraint.Type) == GanttTaskEnd.Finish) ? DateTime.MinValue : null)
+                    : task.Constraint?.Date);
         }
 
         parent?.Write(item, task.ParentId);
         notes?.Write(item, task.Notes);
         color?.Write(item, task.Color);
+        calendar?.Write(item, task.CalendarId);
+        ignoreResourceCalendars?.Write(item, task.IgnoreResourceCalendars);
     }
 
-    private GanttConstraint? ReadConstraint(TItem item) =>
-        (constraintType!.Read(item) is { } type) && (constraintDate!.Read(item) is { } date) ? new GanttConstraint(type, date) : null;
+    private GanttConstraint? ReadConstraint(TItem item, WorkCalendar work, bool milestone) =>
+        (constraintType!.Read(item) is { } type) && (constraintDate!.Read(item) is { } date)
+            ? new GanttConstraint(type, BoundDates.Resolve(work, date, Dated(BoundDateParts.Constraint), ConstraintRules.AtFinish(type, milestone)))
+            : null;
+
+    private bool Dated(BoundDateParts part) => (dateParts & part) != BoundDateParts.None;
+
+    private GanttTaskBinding<TItem> Set<TSlot>(out TSlot? field, TSlot value, BoundDateParts part, bool dated)
+        where TSlot : class
+    {
+        dateParts = dated ? dateParts | part : dateParts & ~part;
+        return Set(out field, value);
+    }
 
     private (HashSet<string> Parents, bool TopLevel) TouchedParents(GanttChangedEventArgs e)
     {

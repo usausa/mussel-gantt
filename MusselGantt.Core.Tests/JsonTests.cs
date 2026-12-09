@@ -58,7 +58,7 @@ public sealed class JsonTests
         var json = gantt.ToJson();
 
         Assert.Equal(
-            """{"format":"mussel-gantt","version":3,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02","finish":"2026-11-03","parent":"g"},{"id":"b","name":"b","start":"2026-11-04","finish":"2026-11-04"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
+            """{"format":"mussel-gantt","version":4,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02T08:00","finish":"2026-11-03T17:00","parent":"g"},{"id":"b","name":"b","start":"2026-11-04T08:00","finish":"2026-11-04T17:00"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
             json);
     }
 
@@ -70,9 +70,9 @@ public sealed class JsonTests
         Assert.Contains("\"kind\":\"milestone\"", json, StringComparison.Ordinal);
         Assert.Contains("\"mode\":\"manual\"", json, StringComparison.Ordinal);
         Assert.Contains("\"type\":\"SS\",\"lag\":2,\"unit\":\"ed\"", json, StringComparison.Ordinal);
-        Assert.Contains("\"nonWorkingDays\":[\"friday\",\"saturday\"]", json, StringComparison.Ordinal);
+        Assert.Contains("\"weekDays\":[{\"day\":\"friday\",\"workingTimes\":[]},{\"day\":\"saturday\",\"workingTimes\":[]}]", json, StringComparison.Ordinal);
         Assert.Contains("{\"date\":\"2026-11-03\",\"kind\":\"nonWorking\",\"name\":\"Holiday\"}", json, StringComparison.Ordinal);
-        Assert.Contains("\"statusDate\":\"2026-11-04\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"statusDate\":\"2026-11-04T17:00\"", json, StringComparison.Ordinal);
         Assert.Contains("\"data\":{\"code\":\"X1\",\"count\":3}", json, StringComparison.Ordinal);
     }
 
@@ -81,7 +81,7 @@ public sealed class JsonTests
     [InlineData("""{"format":"other","version":1}""")]
     [InlineData("""{"format":"mussel-gantt"}""")]
     [InlineData("""{"format":"mussel-gantt","version":0}""")]
-    [InlineData("""{"format":"mussel-gantt","version":4}""")]
+    [InlineData("""{"format":"mussel-gantt","version":5}""")]
     public void DocumentsThatAreNotChartsThrowWithoutChange(string json)
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)));
@@ -160,7 +160,7 @@ public sealed class JsonTests
             ],
             issues.Select(static x => (x.Kind, x.TaskId!)));
         Assert.All(issues, static x => Assert.Equal(GanttIssueSeverity.Error, x.Severity));
-        Assert.Equal(Nov(2), gantt.Find("a")!.Start);
+        Assert.Equal(S(Nov(2)), gantt.Find("a")!.Start);
         Assert.Null(gantt.Find("orphan")!.ParentId);
         Assert.Null(gantt.Find("x")!.ParentId);
         Assert.Equal("x", gantt.Find("y")!.ParentId);
@@ -264,18 +264,18 @@ public sealed class JsonTests
 
         Assert.Equal(
             [
+                (GanttIssueSeverity.Error, GanttIssueKind.InvalidCalendar),
                 (GanttIssueSeverity.Warning, GanttIssueKind.InvalidColor),
                 (GanttIssueSeverity.Error, GanttIssueKind.DuplicateId),
-                (GanttIssueSeverity.Error, GanttIssueKind.InvalidCalendar),
                 (GanttIssueSeverity.Error, GanttIssueKind.InvalidAssignment),
                 (GanttIssueSeverity.Error, GanttIssueKind.InvalidAssignment),
                 (GanttIssueSeverity.Warning, GanttIssueKind.InvalidColor)
             ],
             issues.Select(static x => (x.Severity, x.Kind)));
         Assert.Null(gantt.Snapshot.FindResource("r")!.Color);
-        Assert.Equal(["r"], gantt.Find("a")!.ResourceIds);
+        Assert.Equal(["r"], gantt.Find("a")!.Assignments.Select(static x => x.ResourceId));
         Assert.Null(gantt.Find("a")!.Color);
-        Assert.Equal([DayOfWeek.Sunday, DayOfWeek.Saturday], gantt.Snapshot.Calendar.NonWorkingDays.Order());
+        Assert.Equal([DayOfWeek.Sunday, DayOfWeek.Saturday], gantt.Snapshot.Calendar.WeekDays.Where(static x => x.WorkingTimes.IsEmpty).Select(static x => x.Day).Order());
         Assert.Equal(GanttDayKind.NonWorking, Assert.Single(gantt.Snapshot.Calendar.Days).Kind);
     }
 
@@ -294,29 +294,30 @@ public sealed class JsonTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public void OlderVersionsAreReadAndSavedAsVersionThree(int version)
+    [InlineData(3)]
+    public void OlderVersionsAreReadAndSavedAsVersionFour(int version)
     {
         var gantt = new Gantt();
 
         var issues = gantt.LoadJson($$"""{"format":"mussel-gantt","version":{{version}},"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02"}]}""");
 
         Assert.Empty(issues);
-        Assert.StartsWith("""{"format":"mussel-gantt","version":3,""", gantt.ToJson(), StringComparison.Ordinal);
+        Assert.StartsWith("""{"format":"mussel-gantt","version":4,"tasks":[{"id":"a","start":"2026-11-02T08:00","finish":"2026-11-02T17:00"}""", gantt.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]
     public void ConstraintsAndModesAreWrittenAndRead()
     {
         var gantt = Create(
-            Task("a", Nov(2), Nov(4)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)) },
-            Milestone("m", Nov(6)) with { Mode = GanttTaskMode.AsSoonAsPossible, Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, Nov(6)) });
+            Task("a", Nov(2), Nov(4)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(2))) },
+            Milestone("m", Nov(6)) with { Mode = GanttTaskMode.AsSoonAsPossible, Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, F(Nov(6))) });
 
         var json = gantt.ToJson();
         var loaded = new Gantt();
         var issues = loaded.LoadJson(json);
 
-        Assert.Contains("\"finish\":\"2026-11-04\",\"constraint\":{\"type\":\"startNoEarlierThan\",\"date\":\"2026-11-02\"}", json, StringComparison.Ordinal);
-        Assert.Contains("\"mode\":\"asSoonAsPossible\",\"constraint\":{\"type\":\"mustFinishOn\",\"date\":\"2026-11-06\"}", json, StringComparison.Ordinal);
+        Assert.Contains("\"finish\":\"2026-11-04T17:00\",\"constraint\":{\"type\":\"startNoEarlierThan\",\"date\":\"2026-11-02T08:00\"}", json, StringComparison.Ordinal);
+        Assert.Contains("\"mode\":\"asSoonAsPossible\",\"constraint\":{\"type\":\"mustFinishOn\",\"date\":\"2026-11-06T17:00\"}", json, StringComparison.Ordinal);
         Assert.Empty(issues);
         Assert.Equal(gantt.Snapshot.Tasks, loaded.Snapshot.Tasks);
     }
@@ -325,7 +326,7 @@ public sealed class JsonTests
     public void EveryConstraintTypeIsReadBack()
     {
         var types = Enum.GetValues<GanttConstraintType>();
-        var gantt = Create([.. types.Select(static (x, i) => Task($"t{i}", Nov(2), Nov(2)) with { Constraint = new GanttConstraint(x, Nov(2)) })]);
+        var gantt = Create([.. types.Select(static (x, i) => Task($"t{i}", Nov(2), Nov(2)) with { Constraint = new GanttConstraint(x, On(x, Nov(2))) })]);
         var loaded = new Gantt();
 
         loaded.LoadJson(gantt.ToJson());
@@ -343,20 +344,20 @@ public sealed class JsonTests
         Assert.Equal([(GanttIssueSeverity.Warning, GanttIssueKind.InvalidConstraint, "a"), (GanttIssueSeverity.Warning, GanttIssueKind.InvalidConstraint, "b")], issues.Select(static x => (x.Severity, x.Kind, x.TaskId)));
         Assert.Null(gantt.Find("a")!.Constraint);
         Assert.Null(gantt.Find("b")!.Constraint);
-        Assert.Equal(new GanttConstraint(GanttConstraintType.MustStartOn, Nov(2)), gantt.Find("c")!.Constraint);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.MustStartOn, S(Nov(2))), gantt.Find("c")!.Constraint);
     }
 
     [Fact]
     public void GroupsKeepTheirConstraintsThroughJson()
     {
-        var gantt = Create(Task("g", Nov(2), Nov(4)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)) });
+        var gantt = Create(Task("g", Nov(2), Nov(4)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(2))) });
         gantt.Add(Task("a", Nov(2), Nov(3), "g"));
         var loaded = new Gantt();
 
         var issues = loaded.LoadJson(gantt.ToJson());
 
         Assert.Empty(issues);
-        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, Nov(2)), loaded.Find("g")!.Constraint);
+        Assert.Equal(new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(2))), loaded.Find("g")!.Constraint);
     }
 
     [Fact]
@@ -368,16 +369,16 @@ public sealed class JsonTests
 
         var issue = Assert.Single(issues);
         Assert.Equal((GanttIssueSeverity.Warning, GanttIssueKind.InvalidDeadline, "b"), (issue.Severity, issue.Kind, issue.TaskId));
-        Assert.Equal(Nov(6), gantt.Find("a")!.Deadline);
+        Assert.Equal(F(Nov(6)), gantt.Find("a")!.Deadline);
         Assert.Null(gantt.Find("b")!.Deadline);
-        Assert.Contains("\"finish\":\"2026-11-02\",\"deadline\":\"2026-11-06\"", gantt.ToJson(), StringComparison.Ordinal);
+        Assert.Contains("\"finish\":\"2026-11-02T17:00\",\"deadline\":\"2026-11-06T17:00\"", gantt.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]
     public void DataWithoutATypeStaysAsJson()
     {
         var gantt = new Gantt();
-        const string json = """{"format":"mussel-gantt","version":3,"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
+        const string json = """{"format":"mussel-gantt","version":4,"tasks":[{"id":"a","start":"2026-11-02T08:00","finish":"2026-11-02T17:00","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
 
         gantt.LoadJson(json);
 
@@ -408,18 +409,18 @@ public sealed class JsonTests
         var gantt = new Gantt { DataType = TestJsonContext.Default.TestPayload };
         gantt.SetCalendar(new GanttCalendar
         {
-            NonWorkingDays = [DayOfWeek.Friday, DayOfWeek.Saturday],
+            WeekDays = Off(DayOfWeek.Friday, DayOfWeek.Saturday),
             Days = [new GanttCalendarDay { Date = Nov(3), Kind = GanttDayKind.NonWorking, Name = "Holiday" }, new GanttCalendarDay { Date = Nov(6), Kind = GanttDayKind.Working, Color = "#00ff00" }]
         });
         gantt.Add(new GanttResource { Id = "r1", Name = "Ann", Color = "tomato" });
         gantt.Add(new GanttResource { Id = "r2", Name = "Ben" });
-        gantt.Add(Task("g", Nov(2), Nov(2)) with { Color = "#1a73e8", Notes = "Phase\nOne", Deadline = Nov(12) });
-        gantt.Add(Task("a", Nov(2), Nov(4), "g") with { Progress = 40, ResourceIds = ["r2", "r1"], Data = new TestPayload("X1", 3) });
-        gantt.Add(Task("b", Nov(5), Nov(9), "g") with { Mode = GanttTaskMode.Manual, Deadline = Nov(6) });
+        gantt.Add(Task("g", Nov(2), Nov(2)) with { Color = "#1a73e8", Notes = "Phase\nOne", Deadline = F(Nov(12)) });
+        gantt.Add(Task("a", Nov(2), Nov(4), "g") with { Progress = 40, Assignments = [new("r2"), new("r1")], Data = new TestPayload("X1", 3) });
+        gantt.Add(Task("b", Nov(5), Nov(9), "g") with { Mode = GanttTaskMode.Manual, Deadline = F(Nov(6)) });
         gantt.Add(Milestone("m", Nov(10)));
         gantt.Connect(Link("a", "b", GanttDependencyType.StartToStart, 2, GanttLagUnit.CalendarDays));
         gantt.Connect(Link("g", "m", lag: -1));
-        gantt.SetStatusDate(Nov(4));
+        gantt.SetStatusDate(F(Nov(4)));
         return gantt;
     }
 }
