@@ -249,7 +249,7 @@ Through the methods of a snapshot.
 - A time outside the working time is the same point as the end of the working time before it and the start of the one after it (17:00 and 8:00 of the next working day are the same point). Placing a start there counts from the next start of working time, and a finish from the previous end
 - A task of n working days finishes n working days after its start. With the default times, 1 day from Monday 8:00 finishes on Monday at 17:00, and 2 days from Monday 13:00 on Wednesday at 12:00
 - Moving a task with its duration kept computes the finish again from the new start, to the minute and never before the start. An ordinary task with a duration of 0 (a task in non-working time only) keeps its elapsed time
-- In the day precision of the view, starts are put at the start of the working time of their day and finishes at its end, so durations stay whole days (Table input, Dragging bars)
+- In the day precision of the view, a newly entered start is put at the start of the working time of its day and a newly entered finish at its end. Dates that are kept and moved bars keep their time of day (Table input, Dragging bars)
 
 ### Dependency rules
 
@@ -305,7 +305,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 ### When a calendar changes
 
 - When the working time of an automatic or as soon as possible task changes (a calendar it uses changes, it points to another calendar, ignore resource calendars changes, its resources are replaced or added, or the calendar of one of them changes), its start goes to the working time of the new calendar, and its finish is placed again so that the duration counted with the old calendar in working days stays the same
-- Other tasks (manual tasks, milestones, tasks with a duration of 0, and tasks added in the same change) keep their dates
+- Other tasks (manual tasks, milestones, tasks with a duration of 0, and tasks added by the same intake of the binding) keep their dates
 - Pushing runs after that. All of it is in the same change as the calendar change
 
 ### Group roll-up
@@ -477,7 +477,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 - A day of the week before or after the date (in the shown form, such as `(木)` or `Thu`) is removed before reading
 - A date without a year takes the year that puts it nearest the current date of the cell (the finish for an empty deadline, and today in the empty row)
 - Ctrl+; enters today. The view gets today from its `TimeProvider`
-- In the day precision, a date goes to the start of the working time of its day for the start and start constraints, and to the end for the finish, a milestone, the deadline and finish constraints, by the calendar of the task. The date shown in the cell keeps its time
+- In the day precision, a newly entered date goes to the start of the working time of its day for the start and start constraints, and to the end for the finish, a milestone, the deadline and finish constraints, by the calendar of the task. The date shown in the cell keeps its time
 - In the hour precision, a time (`H:mm`) follows the date after a space. `24:00` is read only on the finish side, as the end of that day. A time alone takes the date of the cell (today in the empty row), and a date alone is placed as in the day precision. Choosing a day in the calendar popup keeps the time of the cell. Added in 2.0.0
 
 ### Duration format
@@ -581,7 +581,7 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 
 ### Zoom and header tiers
 
-- The zoom is the width of one day in pixels. The default is 24, and parameters of the view change the limits (0.5 to 64 by default, and 0.5 to 3,456 in the hour precision, where 15 minutes are 36 pixels). When the precision or the limits change, the zoom is brought within the new limits and the change is reported
+- The zoom is the width of one day in pixels. The default is 24, and parameters of the view change the limits (0.5 to 64 by default, and 0.5 to 3,456 in the hour precision, where 15 minutes are 36 pixels). The zoom is brought within the limits, and whenever the width used differs from the width given, the width used is reported. When a change of the precision or the limits changes the width, the date at the left edge stays
 - The header has two tiers, whose units depend on the width of a day
 
 | Width of a day | Upper tier | Lower tier |
@@ -1339,7 +1339,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - The range of all the tasks goes from the day before the first task, baseline or deadline to the day that holds the right end of the bar labels, baselines and deadlines. The visible range is the days visible on the screen. Both are kept inside the time range (Timeline)
 - Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it, and the label of a period starts at that edge
 - Without tasks, nothing is returned (no content and no reason)
-- When the picture would be wider than 1,000,000 px, or would draw more than 100,000 time cells (header cells, the load cells of each resource row and the days of each row with a calendar of its own), nothing is drawn and the reason (`TooLarge`) is returned. PNG and JPEG export check it too
+- When the picture would be wider than 1,000,000 px, or would draw more than 100,000 time cells (header cells, the load cells drawn on each resource row and the days on which the calendar of a row differs from the project calendar), nothing is drawn and the reason (`TooLarge`) is returned. PNG and JPEG export check it too
 - The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS

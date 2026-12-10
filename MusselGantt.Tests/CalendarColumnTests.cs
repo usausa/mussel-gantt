@@ -106,6 +106,25 @@ public sealed class CalendarColumnTests : BunitContext
         Assert.Equal((null, false), (gantt.Find("c")!.CalendarId, gantt.Find("g")!.IgnoreResourceCalendars));
     }
 
+    [Theory]
+    [InlineData("Calendar", "Four days")]
+    [InlineData("Resources", "Ray")]
+    public async Task ATaskMadeInTheEmptyRowGoesToTheWorkingTimeOfTheCalendarTypedForIt(string column, string text)
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, FourDays], GanttCalendar.Default.Id);
+        gantt.Add(new GanttResource { Id = "ray", Name = "Ray", CalendarId = FourDays.Id });
+        gantt.Add(Task("f", Nov(6), Nov(6)));
+        gantt.ClearHistory();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.Columns, AllColumns));
+
+        var typed = await Commit(view, null, column, text);
+
+        Assert.True(typed.Accepted);
+        var made = gantt.Snapshot.Tasks[^1];
+        Assert.Equal((S(Nov(9)), F(Nov(9))), (made.Start, made.Finish));
+    }
+
     [Fact]
     public async Task AGroupCannotTakeACalendarFromTheCalendarColumn()
     {

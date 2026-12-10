@@ -9,7 +9,7 @@ import {
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newTimes,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
-    recountTimes
+    recountTimes, shiftRangeTimes
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
@@ -522,6 +522,20 @@ test('the times of a dragged range in the day precision follow the commit', () =
     assert.deepEqual(dayRangeTimes(calendar, task, monday + 1, monday + 1, 'start', false), [at(monday + 1, 8), at(monday + 1, 12)]);
     assert.deepEqual(dayRangeTimes(calendar, task, monday + 5, monday + 6, 'move', true), [at(monday + 5, 8), at(monday + 6, 12)]);
     assert.deepEqual(dayRangeTimes(calendar, null, monday, monday + 1), [at(monday, 8), at(monday + 1, 17)]);
+});
+
+test('a bar moved in the day precision keeps its time of day and the bars moved with it shift by working days like the commit', () => {
+    for (const item of hours.calendars) {
+        const calendar = createTimeCalendar(item.calendar);
+        for (const [start, finish, days, movedStart, movedFinish] of item.dayMoves) {
+            const task = { start: Math.floor(start / 1440), finish: (finish % 1440 === 0) && (finish > start) ? (finish / 1440) - 1 : Math.floor(finish / 1440), times: [start, finish] };
+            assert.deepEqual(dayRangeTimes(calendar, task, task.start + days, task.finish + days, 'move', false), [movedStart, movedFinish], `${item.name} ${start}-${finish} ${days} days`);
+        }
+
+        for (const [start, finish, steps, movedStart, movedFinish] of item.dayShifts) {
+            assert.deepEqual(shiftRangeTimes(calendar, [start, finish], steps), [movedStart, movedFinish], `${item.name} ${start}-${finish} ${steps} steps`);
+        }
+    }
 });
 
 test('date times and durations are written like the table cells', () => {

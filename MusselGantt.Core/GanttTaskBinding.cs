@@ -576,7 +576,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             for (var i = chain.Count - 1; i >= 0; i--)
             {
                 var (item, task) = arriving[chain[i]];
-                editor.AddTask(owners.Contains(task.Id) ? AsGroup(task) : task, null);
+                editor.TakeTask(owners.Contains(task.Id) ? AsGroup(task) : task);
                 incoming[task.Id] = item;
                 done.Add(task.Id);
                 Touch(task.ParentId);
@@ -791,16 +791,17 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         var work = workOf(task);
         var taskKind = kind?.Read(item) ?? task.Kind;
         var milestone = taskKind == GanttTaskKind.Milestone;
+        var held = existing?.Kind == taskKind ? existing : null;
         return task with
         {
             Name = name is null ? task.Name : name.Read(item) ?? string.Empty,
             Kind = taskKind,
-            Start = BoundDates.Resolve(work, start!.Read(item), Dated(BoundDateParts.Start), milestone, existing?.Start, milestone ? DateTime.MinValue : null),
-            Finish = BoundDates.Resolve(work, finish!.Read(item), Dated(BoundDateParts.Finish), true, existing?.Finish, milestone ? DateTime.MinValue : existing?.Start),
+            Start = BoundDates.Resolve(work, start!.Read(item), Dated(BoundDateParts.Start), milestone, held?.Start, milestone ? DateTime.MinValue : null),
+            Finish = BoundDates.Resolve(work, finish!.Read(item), Dated(BoundDateParts.Finish), true, held?.Finish, milestone ? DateTime.MinValue : held?.Start),
             Deadline = deadline is null ? task.Deadline : BoundDates.Resolve(work, deadline.Read(item), Dated(BoundDateParts.Deadline), true, existing?.Deadline, DateTime.MinValue),
             Progress = progress?.Read(item) ?? task.Progress,
             Mode = mode?.Read(item) ?? task.Mode,
-            Constraint = constraintType is null ? task.Constraint : ReadConstraint(item, work, milestone, existing?.Constraint),
+            Constraint = constraintType is null ? task.Constraint : ReadConstraint(item, work, milestone, held?.Constraint),
             ParentId = parent is null ? task.ParentId : parent.Read(item),
             Notes = notes is null ? task.Notes : notes.Read(item),
             Color = color is null ? task.Color : color.Read(item)

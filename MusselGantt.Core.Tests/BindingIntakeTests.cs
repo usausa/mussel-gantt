@@ -602,6 +602,66 @@ public sealed class BindingIntakeTests
         Assert.Equal((Nov(9), Nov(10)), (card.Begin, card.End));
     }
 
+    [Fact]
+    public void ChangingTheKindPlacesTheDatesAndTheConstraintOnTheSidesOfTheNewKind()
+    {
+        var card = new Card { Key = "a", Begin = Nov(2), End = Nov(2), Rule = GanttConstraintType.StartNoEarlierThan, RuleDate = Nov(2) };
+        var board = new Board { Cards = [card] };
+        var gantt = new Gantt();
+        gantt.Bind(board).Tasks(static x => x.Cards, static t => t.Id(static x => x.Key).Kind(static x => x.Kind).Start(static x => x.Begin).Finish(static x => x.End).Constraint(static x => x.Rule, static x => x.RuleDate));
+
+        card.Kind = GanttTaskKind.Milestone;
+
+        var milestone = gantt.Find("a")!;
+        Assert.Equal((GanttTaskKind.Milestone, F(Nov(2)), F(Nov(2)), F(Nov(2))), (milestone.Kind, milestone.Start, milestone.Finish, milestone.Constraint?.Date));
+
+        card.Kind = GanttTaskKind.Task;
+
+        var task = gantt.Find("a")!;
+        Assert.Equal((GanttTaskKind.Task, S(Nov(2)), F(Nov(2)), S(Nov(2))), (task.Kind, task.Start, task.Finish, task.Constraint?.Date));
+    }
+
+    [Fact]
+    public void TheStartAndTheConstraintKeepTheirTimesWhenOnlyTheFinishIsReadAgain()
+    {
+        var card = new Card { Key = "a", Begin = Nov(2), End = Nov(3), Rule = GanttConstraintType.StartNoEarlierThan, RuleDate = Nov(2) };
+        var board = new Board { Cards = [card] };
+        var gantt = new Gantt();
+        gantt.Bind(board).Tasks(static x => x.Cards, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End).Constraint(static x => x.Rule, static x => x.RuleDate));
+        gantt.Replace(gantt.Find("a")! with { Start = At(Nov(2), 13), Finish = At(Nov(3), 12), Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, At(Nov(2), 13)) });
+
+        card.End = Nov(4);
+
+        var task = gantt.Find("a")!;
+        Assert.Equal((At(Nov(2), 13), F(Nov(4)), At(Nov(2), 13)), (task.Start, task.Finish, task.Constraint?.Date));
+    }
+
+    [Fact]
+    public void ATaskReplacedWithAnotherItemTogetherWithItsAssignmentsKeepsTheDatesOfTheItem()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(2, "b", Nov(2), Nov(3))],
+            Members = [new Member { Id = 1, Name = "A" }],
+            Duties = [new Duty { JobId = 2, MemberId = 1 }]
+        };
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, new GanttCalendar { Id = "half", WorkingTimes = [new GanttWorkingTime(TimeSpan.FromHours(8), TimeSpan.FromHours(12))] }], GanttCalendar.Default.Id);
+        BindAll(gantt, project);
+        gantt.Replace(gantt.Snapshot.FindResource("1")! with { CalendarId = "half" });
+        var job = Item(2, "b", Nov(2), Nov(4));
+        job.End = At(Nov(4), 12);
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs[0] = job;
+            project.Duties[0] = new Duty { JobId = 2, MemberId = 1 };
+        }
+
+        Assert.Equal((At(Nov(4), 12), At(Nov(4), 12)), (gantt.Find("2")!.Finish, job.End));
+        Assert.Equal(["1"], gantt.Find("2")!.Assignments.Select(static x => x.ResourceId));
+    }
+
     private static Job Item(int id, string title, DateOnly begin, DateOnly end, int? parent = null, int order = 0) =>
         new() { Id = id, Title = title, Begin = S(begin), End = F(end), ParentId = parent, Order = order };
 
@@ -708,6 +768,8 @@ public sealed class BindingIntakeTests
         public GanttConstraintType? Rule { get; set => Set(ref field, value); }
 
         public DateOnly? RuleDate { get; set => Set(ref field, value); }
+
+        public GanttTaskKind Kind { get; set => Set(ref field, value); }
     }
 
     private sealed class Viewer

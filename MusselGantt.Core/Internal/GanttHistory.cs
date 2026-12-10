@@ -227,11 +227,12 @@ internal sealed class GanttHistory
             }
         }
 
+        var patched = new List<GanttResource>();
         foreach (var resource in adopting)
         {
             if (editor.FindResource(resource.Id) is { } current)
             {
-                Try(() => editor.ReplaceResource(current with { ParentId = resource.ParentId }));
+                patched.Add(current with { ParentId = resource.ParentId });
             }
         }
 
@@ -239,15 +240,31 @@ internal sealed class GanttHistory
         {
             if ((before.FindResource(id) is { } from) && (after.FindResource(id) is { } to) && (editor.FindResource(id) is { } current))
             {
-                var patched = current with
+                patched.Add(current with
                 {
                     Name = Pick(from.Name, to.Name, current.Name),
                     Color = Pick(from.Color, to.Color, current.Color),
                     CalendarId = Pick(from.CalendarId, to.CalendarId, current.CalendarId),
                     MaxUnits = Pick(from.MaxUnits, to.MaxUnits, current.MaxUnits),
                     ParentId = Pick(from.ParentId, to.ParentId, current.ParentId)
-                };
-                Try(() => editor.ReplaceResource(patched));
+                });
+            }
+        }
+
+        if (patched.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            editor.ReplaceResources(patched);
+        }
+        catch (GanttException)
+        {
+            foreach (var resource in patched)
+            {
+                Try(() => editor.ReplaceResource(resource));
             }
         }
     }

@@ -1,5 +1,7 @@
 namespace MusselGantt.E2ETests;
 
+using System.Text.RegularExpressions;
+
 using static Microsoft.Playwright.Assertions;
 
 public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
@@ -64,6 +66,58 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell("night", "Duration")).ToHaveTextAsync("4時間");
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task GoingBackToTheDayPrecisionKeepsTheDayAtTheLeftEdge(string mode)
+    {
+        var sample = await OpenAsync(mode);
+        var scroll = await sample.ScrollAsync();
+        var width = await sample.NumberAsync("day-width");
+        var origin = await sample.NumberAsync("origin");
+        var left = scroll[0] + (2.5 * width);
+        await sample.ScrollToAsync(left, scroll[1]);
+        await sample.WaitForWindowAsync();
+        await sample.Page.WaitForTimeoutAsync(600);
+        var day = origin + Math.Floor(left / width);
+
+        await sample.Page.EvaluateAsync("() => Blazor.navigateTo('/hours?precision=day')");
+
+        await Expect(sample.Root).ToHaveAttributeAsync("data-day-width", "64");
+        await sample.Page.WaitForFunctionAsync(
+            "day => { const root = document.querySelector('.mussel-gantt'); const s = root.querySelector('.mussel-gantt-scroller'); return Number(root.dataset.origin) + Math.floor(s.scrollLeft / Number(root.dataset.dayWidth)) === day; }",
+            day,
+            new() { Timeout = 10_000 });
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AtTheDayPrecisionTheDragTagShowsTheTimeOfTheBarInTheUnitOfTheView(string mode)
+    {
+        var sample = await OpenAsync(mode, "hours?precision=day&unit=hours");
+        await Expect(sample.Cell("night", "Duration")).ToHaveTextAsync("4時間");
+        await ExpectTagAsync(sample, "night", "4時間");
+
+        await sample.Page.EvaluateAsync("() => Blazor.navigateTo('/hours?precision=day')");
+
+        await Expect(sample.Cell("night", "Duration")).ToHaveTextAsync("0.5日");
+        await ExpectTagAsync(sample, "night", "0.5日");
+    }
+
+    private static async Task ExpectTagAsync(SamplePage sample, string id, string duration)
+    {
+        var width = await sample.NumberAsync("day-width").ConfigureAwait(true);
+        var shape = await sample.ShapeAsync(id).ConfigureAwait(true);
+        var x = (float)(shape[0] + (shape[2] / 2));
+        var y = (float)(shape[1] + (shape[3] / 2));
+        await sample.Mouse.MoveAsync(x, y).ConfigureAwait(true);
+        await sample.Mouse.DownAsync().ConfigureAwait(true);
+        await sample.Mouse.MoveAsync(x + (float)width, y, new() { Steps = 10 }).ConfigureAwait(true);
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync(new Regex($"\\s{Regex.Escape(duration)}$")).ConfigureAwait(true);
+        await sample.Keyboard.PressAsync("Escape").ConfigureAwait(true);
+        await sample.Mouse.UpAsync().ConfigureAwait(true);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0).ConfigureAwait(true);
+    }
+
     private static async Task<string?[]> TimesAsync(SamplePage sample, string id) =>
         [await sample.Cell(id, "Start").GetAttributeAsync("data-time").ConfigureAwait(true), await sample.Cell(id, "Finish").GetAttributeAsync("data-time").ConfigureAwait(true)];
 
@@ -86,6 +140,6 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.WaitForSettledAsync(version).ConfigureAwait(true);
     }
 
-    private async Task<SamplePage> OpenAsync(string mode) =>
-        opened = await app.OpenAsync("hours", ForcedMode ?? mode).ConfigureAwait(true);
+    private async Task<SamplePage> OpenAsync(string mode, string path = "hours") =>
+        opened = await app.OpenAsync(path, ForcedMode ?? mode).ConfigureAwait(true);
 }

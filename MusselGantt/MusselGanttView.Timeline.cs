@@ -271,14 +271,7 @@ public sealed partial class MusselGanttView
         var path = new StringBuilder();
         for (var index = frame.FirstRow; index <= frame.LastRow; index++)
         {
-            var row = layout[index];
-            if ((row < 0) || (snapshot.SizeAt(row) > 1))
-            {
-                continue;
-            }
-
-            var work = snapshot.WorkAt(row);
-            if (ReferenceEquals(work, project))
+            if (RowCalendarAt(layout[index]) is not { } work)
             {
                 continue;
             }
@@ -286,14 +279,13 @@ public sealed partial class MusselGanttView
             var top = RowTop(index);
             for (var date = first; date <= last; date = date.AddDays(1))
             {
-                if (project.IsWorking(date))
+                if (RowCalendarDiffers(project, work, date, hours))
                 {
-                    var own = work.WorkingTimesOf(date);
                     if (hours)
                     {
-                        AppendDifference(path, date, project.WorkingTimesOf(date), own, top);
+                        AppendDifference(path, date, project.WorkingTimesOf(date), work.WorkingTimesOf(date), top);
                     }
-                    else if (own.IsEmpty)
+                    else
                     {
                         GanttOffDaysView.AppendGap(path, Axis, date, TimeSpan.Zero, TimeSpan.FromDays(1), top, RowHeight);
                     }
@@ -315,6 +307,20 @@ public sealed partial class MusselGanttView
         builder.AddAttribute(301, "class", "mussel-gantt-row-off");
         builder.AddAttribute(302, "d", path.ToString());
         builder.CloseElement();
+    }
+
+    private static bool RowCalendarDiffers(WorkCalendar project, WorkCalendar work, DateOnly date, bool hours) =>
+        project.IsWorking(date) && (hours ? !work.Covers(project, date) : !work.IsWorking(date));
+
+    private WorkCalendar? RowCalendarAt(int row)
+    {
+        if ((row < 0) || (snapshot.SizeAt(row) > 1))
+        {
+            return null;
+        }
+
+        var work = snapshot.WorkAt(row);
+        return ReferenceEquals(work, snapshot.Work) ? null : work;
     }
 
     private void AppendDifference(StringBuilder path, DateOnly date, ImmutableArray<GanttWorkingTime> project, ImmutableArray<GanttWorkingTime> own, double top)

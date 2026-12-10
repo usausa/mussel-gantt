@@ -18,13 +18,7 @@ public sealed partial class MusselGanttView
 
     private void AddLoads(RenderTreeBuilder builder, ChartFrame frame, DateOnly first, DateOnly last)
     {
-        var key = (snapshot, band, FirstDayOfWeek);
-        if (!Equals(key, loadsKey) || (loads.Count > LoadCacheLimit))
-        {
-            loadsKey = key;
-            loads.Clear();
-        }
-
+        PrepareLoads();
         var cells = TimeScale.TimeCells(TimeScale.Lower(band), first, last, FirstDayOfWeek).ToList();
         for (var block = frame.FirstRow / BlockSize; block <= frame.LastRow / BlockSize; block++)
         {
@@ -50,12 +44,12 @@ public sealed partial class MusselGanttView
     private void AddLoadItems(List<LoadItem> items, int index, List<(DateTime Start, DateTime? End)> cells, DateOnly last)
     {
         var resource = snapshot.Resources[layout.ResourceAt(index)];
-        var mark = layout.IsParentAt(index) && !snapshot.HasChildResources(resource.Id) && collapsedResources.Contains(resource.Id);
+        var mark = LoadMarked(index, resource);
         var top = RowTop(index);
         foreach (var (start, end) in cells)
         {
             var load = LoadOf(resource.Id, start, end ?? DateTime.MaxValue);
-            if ((load.Work <= TimeSpan.Zero) || (mark && !load.Overallocated))
+            if (!LoadDrawn(load, mark))
             {
                 continue;
             }
@@ -68,6 +62,21 @@ public sealed partial class MusselGanttView
             items.Add(new LoadItem(left, right - left, top, percent, load.Overallocated, mark, text, LoadTooltip(resource, load, label)));
         }
     }
+
+    private static bool LoadDrawn(GanttResourceLoad load, bool mark) => (load.Work > TimeSpan.Zero) && (!mark || load.Overallocated);
+
+    private void PrepareLoads()
+    {
+        var key = (snapshot, band, FirstDayOfWeek);
+        if (!Equals(key, loadsKey) || (loads.Count > LoadCacheLimit))
+        {
+            loadsKey = key;
+            loads.Clear();
+        }
+    }
+
+    private bool LoadMarked(int index, GanttResource resource) =>
+        layout.IsParentAt(index) && !snapshot.HasChildResources(resource.Id) && collapsedResources.Contains(resource.Id);
 
     private GanttResourceLoad LoadOf(string resourceId, DateTime start, DateTime end)
     {

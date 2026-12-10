@@ -35,8 +35,6 @@ internal sealed class ElementChanges<TKey>
 
     public IEnumerable<TKey> Keys => Added.Concat(Deleted).Concat(Updated.Keys);
 
-    public bool IsAdded(TKey key) => addedKeys.Contains(key);
-
     public void MarkAdded(TKey key)
     {
         if (deletedKeys.Remove(key))

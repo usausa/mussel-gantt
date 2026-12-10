@@ -35,6 +35,8 @@ internal sealed class SnapshotEditor
 
     private readonly HashSet<string> compacted = new(StringComparer.Ordinal);
 
+    private readonly HashSet<string> taken = new(StringComparer.Ordinal);
+
     private readonly JsonTypeInfo? dataType;
 
     private DateTime? statusDate;
@@ -117,6 +119,12 @@ internal sealed class SnapshotEditor
         pushFrom.Add(task.Id);
     }
 
+    public void TakeTask(GanttTask task)
+    {
+        AddTask(task, null);
+        taken.Add(task.Id);
+    }
+
     public void ReplaceTask(GanttTask task)
     {
         task = Normalize(task);
@@ -164,7 +172,7 @@ internal sealed class SnapshotEditor
             pushFrom.Add(task.Id);
         }
 
-        if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None) && !Changes.Tasks.IsAdded(task.Id))
+        if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None) && !taken.Contains(task.Id))
         {
             Recount(task, before);
         }
@@ -958,7 +966,7 @@ internal sealed class SnapshotEditor
         }
 
         var after = WorkOf(task);
-        if (ReferenceEquals(before, after))
+        if (before.SameSchedule(after))
         {
             return;
         }

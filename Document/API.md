@@ -33,7 +33,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `DurationUnit` | `GanttDurationUnit?` | `null` | The unit of durations shown: `WorkingDays`, `WorkingHours` or `WorkingMinutes`. `null` uses days in the day precision and hours in the hour precision |
 | `DayWidth` | `double` | `24` | The width of one day, which is the zoom |
 | `MinDayWidth` | `double` | `0.5` | The lower zoom limit |
-| `MaxDayWidth` | `double?` | `null` | The upper zoom limit; `null` uses 64, and 3,456 in the hour precision. When the precision or the limits change, the width is brought within them and `DayWidthChanged` reports it |
+| `MaxDayWidth` | `double?` | `null` | The upper zoom limit; `null` uses 64, and 3,456 in the hour precision. The width is brought within the limits, and whenever the width used differs from `DayWidth`, `DayWidthChanged` reports it |
 | `FirstDayOfWeek` | `DayOfWeek` | `Monday` | The first day of weeks in the time scale and the calendar popup |
 | `GridLines` | `GanttGridLines` | `Lower` | Vertical lines of the timeline at the units of the scale: `None`, `Lower`, `Upper` or `Both` |
 | `ShowToday` | `bool` | `true` | The line of today |

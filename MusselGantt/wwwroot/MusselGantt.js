@@ -730,8 +730,17 @@ export function dayRangeTimes(calendar, task, start, finish, zone, alt) {
         return [first + shift, last + shift];
     }
 
-    const moved = calendar.snap(first + shift, 'start');
-    return [moved, Math.max(moved, calendar.addDays(moved, calendar.days(last) - calendar.days(first), 'finish'))];
+    const moved = moveTimeTo(calendar, { start: first, finish: last }, first + shift);
+    return [moved.start, moved.finish];
+}
+
+export function shiftRangeTimes(calendar, times, steps) {
+    if (steps === 0) {
+        return times;
+    }
+
+    const moved = moveTimeTo(calendar, { start: times[0], finish: times[1] }, calendar.addDays(times[0], steps, 'start'));
+    return [moved.start, moved.finish];
 }
 
 export function recountTimes(before, after, start, finish) {
@@ -3430,10 +3439,16 @@ class GanttView {
     }
 
     shapeShadow(drag, other) {
-        const moved = this.state.hourly
-            ? shiftTimes(this.timeCalendarOf(other), other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt))
-            : shiftDates(this.dayCalendarOf(other), other, drag.steps, drag.start - drag.task.start, Boolean(drag.alt));
-        this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress, 'move', Boolean(drag.alt));
+        const alt = Boolean(drag.alt);
+        if (this.state.hourly) {
+            const moved = shiftTimes(this.timeCalendarOf(other), other, drag.steps, drag.start - drag.task.start, alt);
+            this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress, 'move', alt);
+            return;
+        }
+
+        const moved = shiftDates(this.dayCalendarOf(other), other, drag.steps, drag.start - drag.task.start, alt);
+        const times = other.times && !alt ? shiftRangeTimes(this.timeCalendarOf(other), other.times, drag.steps) : null;
+        this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress, 'move', alt, times);
     }
 
     dropShadows(drag) {

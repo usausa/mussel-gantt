@@ -167,7 +167,7 @@ public sealed class ExportTests : BunitContext
     }
 
     [Fact]
-    public async Task TheLoadCellsOfTheResourceRowsCountTowardTheLimitOfAnExport()
+    public async Task TheDrawnLoadCellsOfTheResourceRowsCountTowardTheLimitOfAnExport()
     {
         var controller = module.SetupModule("attach", static _ => true);
         controller.Setup<int[]>("visibleDays", static _ => true).SetResult([10, 40]);
@@ -175,12 +175,12 @@ public sealed class ExportTests : BunitContext
         var gantt = new Gantt();
         using (gantt.BeginUpdate())
         {
-            for (var i = 0; i < 30; i++)
+            for (var i = 0; i < 50; i++)
             {
                 gantt.Add(new GanttResource { Id = $"r{i}", Name = $"r{i}" });
             }
 
-            gantt.Add(Task("a", Nov(2), Nov(2).AddYears(10)) with { Assignments = [new GanttAssignment("r0")] });
+            gantt.Add(Task("a", Nov(2), Nov(2).AddYears(10)) with { Assignments = [.. Enumerable.Range(0, 50).Select(static i => new GanttAssignment($"r{i}"))] });
         }
 
         var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources).Add(static p => p.DayWidth, 20));
@@ -197,6 +197,67 @@ public sealed class ExportTests : BunitContext
 
         Assert.Single(controller.Invocations["exportGantt"]);
         await view.InvokeAsync(() => export.SetResult(EmptyExport));
+    }
+
+    [Fact]
+    public async Task LoadCellsWithoutWorkDoNotCountTowardTheLimitOfAnExport()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var gantt = new Gantt();
+        using (gantt.BeginUpdate())
+        {
+            for (var i = 0; i < 30; i++)
+            {
+                gantt.Add(new GanttResource { Id = $"r{i}", Name = $"r{i}" });
+            }
+
+            gantt.Add(Task("a", Nov(2), Nov(2).AddYears(10)) with { Assignments = [new GanttAssignment("r0")] });
+        }
+
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources).Add(static p => p.DayWidth, 20));
+        Task<GanttExportResult>? pending = null;
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportSvgAsync();
+        });
+
+        Assert.Single(controller.Invocations["exportGantt"]);
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+        var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Null(result.Error);
+    }
+
+    [Fact]
+    public async Task OnlyTheDaysOnWhichARowCalendarDiffersCountTowardTheLimitOfAnExport()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, new GanttCalendar { Id = "holiday", Days = [new GanttCalendarDay { Date = Nov(11), Kind = GanttDayKind.NonWorking }] }], GanttCalendar.Default.Id);
+        using (gantt.BeginUpdate())
+        {
+            gantt.Add(new GanttResource { Id = "r", Name = "r", CalendarId = "holiday" });
+            for (var i = 0; i < 150; i++)
+            {
+                gantt.Add(Task($"t{i}", Nov(2), Nov(2).AddYears(2)) with { Assignments = [new GanttAssignment("r")] });
+            }
+        }
+
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.DayWidth, 24));
+        Task<GanttExportResult>? pending = null;
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportSvgAsync();
+        });
+
+        Assert.Single(controller.Invocations["exportGantt"]);
+        Assert.Equal(150, view.Find(".mussel-gantt-export svg .mussel-gantt-row-off").GetAttribute("d")!.Count(static x => x == 'M'));
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+        var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Null(result.Error);
     }
 
     [Fact]

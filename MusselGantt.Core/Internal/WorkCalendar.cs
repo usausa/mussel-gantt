@@ -94,7 +94,59 @@ internal sealed class WorkCalendar
 
     public static WorkCalendar For(GanttCalendar calendar) => Cache.GetValue(calendar, static x => new WorkCalendar(x));
 
+    public bool SameSchedule(WorkCalendar other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (!nominal.SameAs(other.nominal) || !exceptionDays.AsSpan().SequenceEqual(other.exceptionDays))
+        {
+            return false;
+        }
+
+        for (var i = 0; i < weekdays.Length; i++)
+        {
+            if (!weekdays[i].SameAs(other.weekdays[i]))
+            {
+                return false;
+            }
+        }
+
+        foreach (var day in exceptionDays)
+        {
+            if (!exceptions[day].SameAs(other.exceptions[day]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public bool IsWorking(DateOnly date) => ScheduleOf(date.DayNumber).IsWorking;
+
+    public bool Covers(WorkCalendar other, DateOnly date)
+    {
+        var own = ScheduleOf(date.DayNumber).Bounds;
+        var times = other.ScheduleOf(date.DayNumber).Bounds;
+        var i = 0;
+        for (var j = 0; j < times.Length; j += 2)
+        {
+            while ((i < own.Length) && (own[i + 1] <= times[j]))
+            {
+                i += 2;
+            }
+
+            if ((i == own.Length) || (own[i] > times[j]) || (own[i + 1] < times[j + 1]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public GanttCalendarDay? FindDay(DateOnly date) => days.GetValueOrDefault(date.DayNumber);
 
@@ -181,9 +233,11 @@ internal sealed class WorkCalendar
             throw Dates.OutOfRange();
         }
 
-        var day = DayOfIndex((long)whole);
+        var index = (long)whole;
+        var past = index == WorkDaysBefore(Dates.MaxDay + 1);
+        var day = DayOfIndex(past ? index - 1 : index);
         var schedule = ScheduleOf(day);
-        var minutes = (long)Math.Round((position - whole) * schedule.Minutes, MidpointRounding.AwayFromZero);
+        var minutes = (long)Math.Round((position - whole + (past ? 1 : 0)) * schedule.Minutes, MidpointRounding.AwayFromZero);
         return At((MinutesBefore(day) + minutes) * TicksPerMinute, side);
     }
 

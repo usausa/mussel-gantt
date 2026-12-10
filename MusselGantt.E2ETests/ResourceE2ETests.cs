@@ -86,6 +86,7 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await sample.Mouse.MoveAsync(X(shape), (float)(target[1] + (target[3] / 2)), new() { Steps = 10 });
         var ghost = await SamplePage.RectAsync(sample.Page.Locator(".mussel-gantt-ghost .mussel-gantt-rest").First);
         Assert.InRange(ghost[1] + (ghost[3] / 2), target[1], target[1] + target[3]);
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync(new Regex("\\s4日$"));
         await sample.Mouse.UpAsync();
         await sample.WaitForSettledAsync(version);
 

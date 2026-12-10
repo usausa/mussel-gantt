@@ -32,7 +32,7 @@ internal sealed class CalendarIndex
         {
             foreach (var (key, work) in previous.overlaps)
             {
-                if (key.Split('\n').All(x => works.TryGetValue(x, out var now) && previous.works.TryGetValue(x, out var was) && ReferenceEquals(now, was)))
+                if (key.Split('\n').All(x => works.TryGetValue(x, out var now) && previous.works.TryGetValue(x, out var was) && now.SameSchedule(was)))
                 {
                     overlaps[key] = work;
                 }

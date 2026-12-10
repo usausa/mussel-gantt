@@ -120,6 +120,56 @@ public sealed class TimePrecisionTests : BunitContext
     }
 
     [Fact]
+    public void AWidthGivenWithTheNewPrecisionIsBroughtUnderItsLimitAndReportedOnce()
+    {
+        var reported = new List<double>();
+        var view = RenderView(Hours(), GanttPrecision.Hour, 1000, parameters => parameters.Add(static p => p.DayWidthChanged, reported.Add));
+
+        view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Day).Add(static p => p.DayWidth, 2000));
+
+        Assert.Equal(64, view.Instance.Axis.DayWidth);
+        Assert.Equal([64d], reported);
+
+        view.Render(static parameters => parameters.Add(static p => p.DayWidth, 64));
+
+        Assert.Equal(64, view.Instance.Axis.DayWidth);
+        Assert.Equal([64d], reported);
+    }
+
+    [Fact]
+    public void AWidthOutsideTheLimitsIsBroughtUnderThemAndReportedOnce()
+    {
+        var reported = new List<double>();
+        var view = RenderView(Hours(), GanttPrecision.Day, 24, parameters => parameters.Add(static p => p.DayWidthChanged, reported.Add));
+
+        view.Render(static parameters => parameters.Add(static p => p.DayWidth, 1000));
+
+        Assert.Equal(64, view.Instance.Axis.DayWidth);
+        Assert.Equal([64d], reported);
+
+        view.Render(static parameters => parameters.Add(static p => p.DayWidth, 64));
+        view.Render(static parameters => parameters.Add(static p => p.DayWidth, 32));
+
+        Assert.Equal(32, view.Instance.Axis.DayWidth);
+        Assert.Equal([64d], reported);
+    }
+
+    [Fact]
+    public async Task GoingBackToTheDayPrecisionKeepsTheTimeAtTheLeftEdge()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var view = RenderView(Hours(), GanttPrecision.Hour, 1000);
+        var origin = view.Instance.Axis.Origin.DayNumber;
+        await view.InvokeAsync(() => view.Instance.OnScrolledAsync(origin, 3.5, 40));
+        var left = DateOnly.FromDayNumber(origin + 3).ToDateTime(new TimeOnly(12, 0));
+
+        view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Day));
+
+        var scroll = Assert.Single(controller.Invocations["scrollTo"]);
+        Assert.Equal((view.Instance.Axis.X(left), 40d), ((double)scroll.Arguments[0]!, (double)scroll.Arguments[1]!));
+    }
+
+    [Fact]
     public void TheOffHoursOfWorkingDaysAreShadedOnlyAtTheHourPrecision()
     {
         var view = RenderView(Hours(), GanttPrecision.Hour, 240);

@@ -223,7 +223,7 @@ public sealed class CriticalPathTests
 
         var path = gantt.Snapshot.GetCriticalPath(0, false);
 
-        Assert.Equal((null, null, F(last)), (path.GetLateFinish("d"), path.GetLateFinish("f"), path.GetLateFinish("s")));
+        Assert.Equal((null, F(last), F(last)), (path.GetLateFinish("d"), path.GetLateFinish("f"), path.GetLateFinish("s")));
         Assert.True(path.GetSlack("d") < 0);
     }
 

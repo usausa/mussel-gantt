@@ -177,6 +177,37 @@ public sealed class ResourceTests
     }
 
     [Fact]
+    public async Task TheParentsOfALongChainAreCheckedInOnePass()
+    {
+        const int depth = 200_000;
+        var snapshot = new GanttSnapshot(1, [], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}" })], Internal.CalendarIndex.Default, null);
+        var editor = new Internal.SnapshotEditor(snapshot, null);
+        GanttResource[] chain = [.. Enumerable.Range(1, depth - 1).Reverse().Select(static i => new GanttResource { Id = $"r{i}", ParentId = $"r{i - 1}" })];
+
+        await System.Threading.Tasks.Task.Run(() => editor.ReplaceResources(chain), Xunit.TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal("r0", editor.FindResource("r1")!.ParentId);
+        Assert.Throws<GanttException>(() => editor.ReplaceResources([new GanttResource { Id = "r0", ParentId = $"r{depth - 1}" }]));
+    }
+
+    [Fact]
+    public void ParentsSwappedByAnIntakeStaySwappedWhenAnEarlierChangeIsUndone()
+    {
+        var crew = new Crew { Workers = [new Worker { Id = 1, Max = 100 }, new Worker { Id = 2, Lead = 1, Max = 100 }] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+        gantt.Add(Task("t", Nov(2), Nov(2)));
+        crew.Workers[0].Lead = 2;
+        crew.Workers[1].Lead = null;
+
+        binding.Refresh();
+        gantt.Undo();
+
+        Assert.Null(gantt.Find("t"));
+        Assert.Equal(["2", null], ParentsOf(gantt, "1", "2"));
+    }
+
+    [Fact]
     public void UnitsMaxUnitsAndParentsAreSavedAndRead()
     {
         var gantt = new Gantt();

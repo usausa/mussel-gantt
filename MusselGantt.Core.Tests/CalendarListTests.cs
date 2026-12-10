@@ -240,6 +240,35 @@ public sealed class CalendarListTests
     }
 
     [Fact]
+    public void ChangingOnlyTheNamesAndColorsOfCalendarsLeavesTheirTasks()
+    {
+        var child = new GanttCalendar { Id = "child", BaseCalendarId = GanttCalendar.Default.Id, Days = [new GanttCalendarDay { Date = Nov(3), Kind = GanttDayKind.NonWorking, Name = "Holiday" }] };
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, child, MonToWed], GanttCalendar.Default.Id);
+        gantt.Add(new GanttResource { Id = "r", CalendarId = "monToWed" });
+        gantt.Add(Task("t", Nov(2), Nov(2)) with { CalendarId = "child" });
+        gantt.Add(Task("u", Nov(2), Nov(2)) with { CalendarId = "child", Assignments = [new("r")] });
+        gantt.SetDates("t", At(Nov(2), 7), F(Nov(2)));
+        gantt.SetDates("u", At(Nov(2), 7), F(Nov(2)));
+        var overlap = gantt.Snapshot.WorkAt(gantt.Snapshot.RowOf("u"));
+        GanttChangedEventArgs? args = null;
+        gantt.Changed += (_, e) => args = e;
+
+        gantt.SetCalendars(
+            [
+                GanttCalendar.Default with { Name = "Base" },
+                child with { Name = "Child", Days = [new GanttCalendarDay { Date = Nov(3), Kind = GanttDayKind.NonWorking, Name = "Rest", Color = "#ff0000" }] },
+                MonToWed with { Name = "Short week" }
+            ],
+            GanttCalendar.Default.Id);
+
+        Assert.Equal((At(Nov(2), 7), At(Nov(2), 7)), (gantt.Find("t")!.Start, gantt.Find("u")!.Start));
+        Assert.Empty(args!.UpdatedTasks);
+        Assert.Same(overlap, gantt.Snapshot.WorkAt(gantt.Snapshot.RowOf("u")));
+        Assert.Equal(("Rest", "#ff0000"), (gantt.Snapshot.CalendarIndex.Of("child").FindDay(Nov(3))?.Name, gantt.Snapshot.CalendarIndex.Of("child").FindDay(Nov(3))?.Color));
+    }
+
+    [Fact]
     public void LagIsCountedInTheOwnCalendarOfTheSuccessorAndTheStartGoesToItsWorkingTime()
     {
         var gantt = new Gantt();

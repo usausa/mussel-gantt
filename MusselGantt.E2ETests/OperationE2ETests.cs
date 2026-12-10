@@ -69,6 +69,29 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheProgressHandleOfABarEndingInsideADaySitsAtTheEndOfTheProgress(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("data");
+        var version = await sample.VersionAsync();
+        await sample.Cell("data", "Duration").ClickAsync();
+        await sample.Keyboard.TypeAsync("1.5");
+        await sample.Keyboard.PressAsync("Enter");
+        await sample.WaitForSettledAsync(version);
+        await Expect(sample.Cell("data", "Duration")).ToHaveTextAsync("1.5日");
+
+        var shape = await sample.ShapeAsync("data");
+        await sample.Mouse.ClickAsync((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)));
+        var knob = sample.Page.Locator(".mussel-gantt-progress-knob");
+        await Expect(knob).ToHaveCountAsync(1);
+
+        var done = await SamplePage.RectAsync(sample.Bar("data").Locator(".mussel-gantt-done"));
+        var handle = await SamplePage.RectAsync(knob);
+        Assert.Equal(done[0] + done[2], handle[0] + (handle[2] / 2), 0.5);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task DraggingOnTheEmptyRowAddsATask(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);

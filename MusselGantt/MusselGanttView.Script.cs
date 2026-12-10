@@ -129,6 +129,7 @@ public sealed partial class MusselGanttView
     {
         var left = Hourly ? TimeAt((long)Math.Floor((originDay + leftDay) * TimeSpan.MinutesPerDay)) : DayAt(originDay, (int)Math.Floor(leftDay)).ToDateTime(TimeOnly.MinValue);
         var position = new GanttScrollPosition(left, Math.Max(0, top));
+        shownPosition = position;
         if (position == reportedPosition)
         {
             return;
@@ -171,6 +172,7 @@ public sealed partial class MusselGanttView
                 self ??= DotNetObjectReference.Create(new GanttScriptBridge(this));
                 var position = pendingScroll ?? new GanttScrollPosition(InitialDate(snapshot), 0);
                 pendingScroll = null;
+                shownPosition = position;
                 var options = ScriptJson.ToElement(new ScriptOptions
                 {
                     ScrollX = Axis.X(position.Date),
@@ -199,6 +201,7 @@ public sealed partial class MusselGanttView
             if (pendingScroll is { } requested)
             {
                 pendingScroll = null;
+                shownPosition = requested;
                 await current.InvokeVoidAsync("scrollTo", Axis.X(requested.Date), requested.Top).ConfigureAwait(true);
             }
         }

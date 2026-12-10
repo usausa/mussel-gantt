@@ -247,19 +247,57 @@ public sealed partial class MusselGanttView
             {
                 loadRows++;
             }
-            else if ((row >= 0) && (snapshot.SizeAt(row) == 1) && !ReferenceEquals(snapshot.WorkAt(row), snapshot.Work))
+            else if (RowCalendarAt(row) is not null)
             {
                 calendarRows++;
             }
         }
 
-        var cells = ExportCells(TimeScale.Upper(band), first, last) + (ExportCells(TimeScale.Lower(band), first, last) * (1L + loadRows));
+        var lower = ExportCells(TimeScale.Lower(band), first, last);
+        var header = ExportCells(TimeScale.Upper(band), first, last) + lower;
+        var cells = header + (lower * loadRows);
         if (Axis.DayWidth >= RowCalendarDayWidth)
         {
             cells += (lastDay - firstDay + 1L) * calendarRows;
         }
 
-        return cells > MaxExportCells;
+        return (cells > MaxExportCells) && (CountExportCells(header, first, last) > MaxExportCells);
+    }
+
+    private long CountExportCells(long cells, DateOnly first, DateOnly last)
+    {
+        var project = snapshot.Work;
+        var hours = GanttOffDaysView.ShowsHours(Axis, Hourly);
+        var calendars = Axis.DayWidth >= RowCalendarDayWidth;
+        PrepareLoads();
+        for (var index = 0; (index < ExportRows) && (cells <= MaxExportCells); index++)
+        {
+            var row = layout[index];
+            if (row == RowLayout.ResourceRow)
+            {
+                var resource = snapshot.Resources[layout.ResourceAt(index)];
+                var mark = LoadMarked(index, resource);
+                foreach (var (start, end) in TimeScale.TimeCells(TimeScale.Lower(band), first, last, FirstDayOfWeek))
+                {
+                    if (LoadDrawn(LoadOf(resource.Id, start, end ?? DateTime.MaxValue), mark) && (++cells > MaxExportCells))
+                    {
+                        break;
+                    }
+                }
+            }
+            else if (calendars && (RowCalendarAt(row) is { } work))
+            {
+                for (var date = first; date <= last; date = date.AddDays(1))
+                {
+                    if ((RowCalendarDiffers(project, work, date, hours) && (++cells > MaxExportCells)) || (date == DateOnly.MaxValue))
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return cells;
     }
 
     private long ExportCells(TimeUnit unit, DateOnly first, DateOnly last) => TimeScale.TimeCells(unit, first, last, FirstDayOfWeek).Take(MaxExportCells + 1).LongCount();

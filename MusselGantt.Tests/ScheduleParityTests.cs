@@ -154,6 +154,30 @@ public sealed class ScheduleParityTests
                 }
 
                 writer.WriteEndArray();
+                writer.WriteStartArray("dayMoves");
+                foreach (var (start, finish) in tasks)
+                {
+                    var task = new GanttTask { Id = "t", Name = "t", Start = start, Finish = finish };
+                    foreach (var days in new[] { -1, 1, 3, 4, 7 })
+                    {
+                        var (movedStart, movedFinish) = ScheduleRules.MoveTo(work, task, Dates.Add(start, TimeSpan.FromDays(days)));
+                        WriteRow(writer, Minutes(start), Minutes(finish), days, Minutes(movedStart), Minutes(movedFinish));
+                    }
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("dayShifts");
+                foreach (var (start, finish) in tasks)
+                {
+                    var task = new GanttTask { Id = "t", Name = "t", Start = start, Finish = finish };
+                    foreach (var steps in new[] { -2, -1, 1, 3 })
+                    {
+                        var (movedStart, movedFinish) = ScheduleRules.MoveTo(work, task, work.AddDays(start, steps, TimeSide.Start));
+                        WriteRow(writer, Minutes(start), Minutes(finish), steps, Minutes(movedStart), Minutes(movedFinish));
+                    }
+                }
+
+                writer.WriteEndArray();
                 writer.WriteStartArray("done");
                 var place = new TimePlace(new TimeAxis(DateOnly.FromDateTime(first), 60, TimeSpan.MinutesPerDay), true);
                 foreach (var (start, finish) in tasks.Where(static x => x.Finish > x.Start))

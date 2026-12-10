@@ -40,6 +40,23 @@ public sealed class ScheduleTests
     }
 
     [Fact]
+    public void ATaskShorterThanAMinuteDoesNotStartAfterTheFinishThatALinkOrAConstraintGivesIt()
+    {
+        var tiny = TimeSpan.FromSeconds(20);
+        var gantt = Create(
+            Task("p", Nov(2), Nov(2)),
+            new GanttTask { Id = "f", Name = "f", Start = At(Nov(2), 9), Finish = At(Nov(2), 9) + tiny },
+            Task("q", Nov(2), Nov(2)) with { Finish = At(Nov(2), 14) },
+            new GanttTask { Id = "l", Name = "l", Start = At(Nov(2), 9), Finish = At(Nov(2), 9) + tiny, Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, At(Nov(2), 12)) });
+
+        gantt.Connect(Link("p", "f", GanttDependencyType.FinishToFinish));
+        gantt.Connect(Link("q", "l"));
+
+        Assert.Equal((F(Nov(2)), F(Nov(2))), (gantt.Find("f")!.Start, gantt.Find("f")!.Finish));
+        Assert.Equal((At(Nov(2), 12), At(Nov(2), 12)), (gantt.Find("l")!.Start, gantt.Find("l")!.Finish));
+    }
+
+    [Fact]
     public void ChainsArePushedInOneChange()
     {
         var gantt = Create(Task("a", Nov(2), Nov(3)), Task("b", Nov(4), Nov(4)), Task("c", Nov(5), Nov(6)));

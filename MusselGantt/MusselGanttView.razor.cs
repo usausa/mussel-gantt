@@ -75,6 +75,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private GanttScrollPosition? reportedPosition;
 
+    private GanttScrollPosition? shownPosition;
+
     private GanttScrollPosition? pendingScroll;
 
     private GanttSnapshot snapshot = GanttSnapshot.Empty;
@@ -630,16 +632,25 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             tableWidth = Math.Max(MinTableWidth, TableWidth ?? DefaultTableWidth);
         }
 
+        var shownWidth = dayWidth;
         if (!DayWidth.Equals(dayWidthParameter))
         {
             dayWidthParameter = DayWidth;
             dayWidth = ClampDayWidth(DayWidth);
+            dayWidthClamped |= !dayWidth.Equals(DayWidth);
         }
 
         if (dayWidthLimits != (Precision, MinDayWidth, MaxDayWidth))
         {
             var clamped = ClampDayWidth(dayWidth);
-            dayWidthClamped |= (dayWidthLimits is not null) && !clamped.Equals(dayWidth);
+            dayWidthClamped |= !clamped.Equals(dayWidth);
+            if ((dayWidthLimits is not null) && !clamped.Equals(shownWidth) && (shownPosition is { } shown))
+            {
+                pendingScroll = shown;
+                firstDate = null;
+                lastDate = null;
+            }
+
             dayWidthLimits = (Precision, MinDayWidth, MaxDayWidth);
             dayWidth = clamped;
         }

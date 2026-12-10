@@ -299,12 +299,19 @@ public sealed partial class MusselGanttView
         var works = new List<WorkCalendar>();
         var marks = new char[layout.Count];
         var calendars = new int[layout.Count];
+        var known = new Dictionary<int, (char Mark, int Calendar)>();
         for (var index = 0; index < marks.Length; index++)
         {
             var key = DropKey(index);
-            var droppable = (key != NoDrop) && (key != from) && ((key < 0) || !Assigned(task, current.Resources[key].Id));
-            marks[index] = droppable ? '1' : '0';
-            calendars[index] = droppable && (Reassigned(current, task, from, key) is { } next) ? WorkIndex(works, before, current.WorkOf(task with { Assignments = next })) : -1;
+            if (!known.TryGetValue(key, out var drop))
+            {
+                var droppable = (key != NoDrop) && (key != from) && ((key < 0) || !Assigned(task, current.Resources[key].Id));
+                drop = (droppable ? '1' : '0', droppable && (Reassigned(current, task, from, key) is { } next) ? WorkIndex(works, before, current.WorkOf(task with { Assignments = next })) : -1);
+                known[key] = drop;
+            }
+
+            marks[index] = drop.Mark;
+            calendars[index] = drop.Calendar;
         }
 
         return new ScriptDrops(new string(marks), calendars, [.. works.Select(CalendarOf)]);
