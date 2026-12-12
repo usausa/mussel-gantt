@@ -1,0 +1,1924 @@
+:where(.mussel-gantt, .mussel-gantt-colors) {
+    --mussel-gantt-background: #ffffff;
+    --mussel-gantt-header-background: #f6f8fa;
+    --mussel-gantt-text: var(--mussel-primary-text, #1f2328);
+    --mussel-gantt-muted-text: var(--mussel-muted-text, #57606a);
+    --mussel-gantt-line: var(--mussel-grid-line, #d0d7de);
+    --mussel-gantt-grid-lower: var(--mussel-grid-line, #e6e9ed);
+    --mussel-gantt-grid-upper: #afb8c1;
+    --mussel-gantt-frozen-line: #8c959f;
+    --mussel-gantt-task-color: #2a78d6;
+    --mussel-gantt-group-color: #57606a;
+    --mussel-gantt-palette-1: #2a78d6;
+    --mussel-gantt-palette-2: #eb6834;
+    --mussel-gantt-palette-3: #1baf7a;
+    --mussel-gantt-palette-4: #eda100;
+    --mussel-gantt-palette-5: #e87ba4;
+    --mussel-gantt-palette-6: #008300;
+    --mussel-gantt-palette-7: #6250d6;
+    --mussel-gantt-palette-8: #e34948;
+    --mussel-gantt-rest-mix: 35%;
+    --mussel-gantt-band-mix: 12%;
+    --mussel-gantt-off-day: #eef1f4;
+    --mussel-gantt-today: #e8457a;
+    --mussel-gantt-status: #1f883d;
+    --mussel-gantt-marker: #6e7781;
+    --mussel-gantt-period: #d4a72c;
+    --mussel-gantt-period-text: #7d4e00;
+    --mussel-gantt-link: #57606a;
+    --mussel-gantt-link-width: 1.2;
+    --mussel-gantt-violation: var(--mussel-critical, #cf222e);
+    --mussel-gantt-load: var(--mussel-gantt-task-color);
+    --mussel-gantt-overallocation: var(--mussel-gantt-violation);
+    --mussel-gantt-overallocation-text: #ffffff;
+    --mussel-gantt-late: #9a6700;
+    --mussel-gantt-progress-line: var(--mussel-gantt-late);
+    --mussel-gantt-path-predecessor: #8250df;
+    --mussel-gantt-path-successor: #1b7c83;
+    --mussel-gantt-path-dim: 0.3;
+    --mussel-gantt-critical-path: #bc4c00;
+    --mussel-gantt-baseline: #8c959f;
+    --mussel-gantt-deadline: #1f883d;
+    --mussel-gantt-constraint: #57606a;
+    --mussel-gantt-indicator: var(--mussel-gantt-muted-text);
+    --mussel-gantt-indicator-size: 8px;
+    --mussel-gantt-selection: #1a73e8;
+    --mussel-gantt-selection-mix: 14%;
+    --mussel-gantt-float-background: #ffffff;
+    --mussel-gantt-float-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+    --mussel-gantt-saturday: #1a5fb4;
+    --mussel-gantt-sunday: #c01c28;
+    --mussel-gantt-bar-height: 0.6;
+    --mussel-gantt-bar-radius: 0;
+    --mussel-gantt-mark-height: var(--mussel-gantt-bar-height);
+    --mussel-gantt-frame-width: 0;
+    --mussel-gantt-frame-dash: none;
+    --mussel-gantt-font: 12px var(--mussel-font-family, "Segoe UI", system-ui, sans-serif);
+}
+
+:where(.mussel-dark) {
+    --mussel-primary-text: #f0efec;
+    --mussel-secondary-text: #c3c2b7;
+    --mussel-muted-text: #8e8c86;
+    --mussel-grid-line: #2c2c2a;
+    --mussel-critical: #f2495c;
+}
+
+:where(.mussel-dark) :where(.mussel-gantt, .mussel-gantt-colors),
+:where(.mussel-gantt.mussel-dark, .mussel-gantt-colors.mussel-dark) {
+    --mussel-gantt-background: #1f1f1d;
+    --mussel-gantt-header-background: #262624;
+    --mussel-gantt-grid-upper: #4d4b45;
+    --mussel-gantt-frozen-line: #6e6c66;
+    --mussel-gantt-task-color: #3987e5;
+    --mussel-gantt-group-color: #a8a69f;
+    --mussel-gantt-palette-1: #3987e5;
+    --mussel-gantt-palette-2: #d95926;
+    --mussel-gantt-palette-3: #199e70;
+    --mussel-gantt-palette-4: #c98500;
+    --mussel-gantt-palette-5: #d55181;
+    --mussel-gantt-palette-6: #008300;
+    --mussel-gantt-palette-7: #9085e9;
+    --mussel-gantt-palette-8: #e66767;
+    --mussel-gantt-off-day: #2a2a28;
+    --mussel-gantt-today: #f778ba;
+    --mussel-gantt-status: #56d364;
+    --mussel-gantt-marker: #6e7681;
+    --mussel-gantt-period: #bb8009;
+    --mussel-gantt-period-text: #e3b341;
+    --mussel-gantt-late: #d29922;
+    --mussel-gantt-path-predecessor: #a371f7;
+    --mussel-gantt-path-successor: #39c5cf;
+    --mussel-gantt-critical-path: #db6d28;
+    --mussel-gantt-baseline: #8e8c86;
+    --mussel-gantt-deadline: #56d364;
+    --mussel-gantt-constraint: #c3c2b7;
+    --mussel-gantt-link: #a8a69f;
+    --mussel-gantt-selection: #6ea8fe;
+    --mussel-gantt-float-background: #2b2b29;
+    --mussel-gantt-float-shadow: 0 2px 8px rgb(0 0 0 / 0.6);
+    --mussel-gantt-saturday: #6ea8fe;
+    --mussel-gantt-sunday: #ff7b72;
+    color-scheme: dark;
+}
+
+.mussel-gantt {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
+    background-color: var(--mussel-gantt-background);
+    color: var(--mussel-gantt-text);
+    font: var(--mussel-gantt-font);
+    outline: none;
+    user-select: none;
+}
+
+.mussel-gantt:not([data-attached]) > * {
+    visibility: hidden;
+}
+
+.mussel-gantt-scroller {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.mussel-gantt-grid {
+    position: relative;
+    display: grid;
+    padding-bottom: var(--mussel-gantt-fill-space, 0);
+}
+
+.mussel-gantt-corner {
+    position: sticky;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    grid-column: 1;
+    grid-row: 1;
+    box-sizing: border-box;
+    overflow: clip;
+    background-color: var(--mussel-gantt-header-background);
+    border-right: 1px solid var(--mussel-gantt-line);
+    border-bottom: 1px solid var(--mussel-gantt-line);
+}
+
+.mussel-gantt-table {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    grid-column: 1;
+    grid-row: 2;
+    box-sizing: border-box;
+    overflow: clip;
+    background-color: var(--mussel-gantt-background);
+    border-right: 1px solid var(--mussel-gantt-line);
+}
+
+.mussel-gantt-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    grid-column: 2;
+    grid-row: 1;
+    box-sizing: border-box;
+    background-color: var(--mussel-gantt-header-background);
+    border-bottom: 1px solid var(--mussel-gantt-line);
+}
+
+.mussel-gantt-body {
+    position: relative;
+    grid-column: 2;
+    grid-row: 2;
+}
+
+.mussel-gantt-timeline-only .mussel-gantt-head,
+.mussel-gantt-timeline-only .mussel-gantt-body {
+    grid-column: 1;
+}
+
+.mussel-gantt-table-only .mussel-gantt-corner,
+.mussel-gantt-table-only .mussel-gantt-table {
+    border-right: none;
+}
+
+.mussel-gantt-header {
+    display: flex;
+    height: 100%;
+}
+
+.mussel-gantt-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    box-sizing: border-box;
+    height: var(--mussel-gantt-row);
+    line-height: calc(var(--mussel-gantt-row) - 1px);
+    color: var(--mussel-gantt-text);
+    background-color: var(--mussel-gantt-row-background, var(--mussel-gantt-background));
+    border-bottom: 1px solid var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-row.mussel-gantt-group,
+.mussel-gantt-row.mussel-gantt-resource {
+    background-color: var(--mussel-gantt-row-background, color-mix(in oklch, var(--mussel-gantt-c, var(--mussel-gantt-group-color)) var(--mussel-gantt-band-mix), var(--mussel-gantt-background)));
+}
+
+.mussel-gantt-frozen {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    background-color: inherit;
+    border-right: 1px solid var(--mussel-gantt-frozen-line);
+}
+
+.mussel-gantt-frozen:empty {
+    display: none;
+}
+
+.mussel-gantt-flowclip {
+    flex: 1;
+    min-width: 0;
+    overflow: clip;
+}
+
+.mussel-gantt-flow {
+    display: flex;
+    width: max-content;
+    height: 100%;
+    transform: translateX(var(--mussel-gantt-shift, 0px));
+}
+
+.mussel-gantt-cell,
+.mussel-gantt-colhead {
+    flex: none;
+    box-sizing: border-box;
+    padding: 0 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border-right: 1px solid var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-colhead {
+    position: relative;
+    display: flex;
+    align-items: center;
+    overflow: visible;
+    font-weight: 600;
+    border-right-color: var(--mussel-gantt-line);
+}
+
+.mussel-gantt-no-column-lines .mussel-gantt-cell,
+.mussel-gantt-no-column-lines .mussel-gantt-colhead {
+    border-right-color: transparent;
+}
+
+.mussel-gantt-colhead-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mussel-gantt-resize {
+    position: absolute;
+    top: 0;
+    right: -3px;
+    z-index: 1;
+    width: 6px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.mussel-gantt-number {
+    text-align: center;
+    color: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-end {
+    text-align: right;
+}
+
+.mussel-gantt-name {
+    display: flex;
+    align-items: center;
+}
+
+.mussel-gantt-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+}
+
+.mussel-gantt-toggle {
+    cursor: pointer;
+}
+
+.mussel-gantt-toggle::before {
+    content: "";
+    border: 4px solid transparent;
+    border-left-color: currentColor;
+    transform: translateX(2px);
+}
+
+.mussel-gantt-row[aria-expanded="true"] .mussel-gantt-toggle::before {
+    border-left-color: transparent;
+    border-top-color: currentColor;
+    transform: translateY(2px);
+}
+
+.mussel-gantt-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mussel-gantt-group .mussel-gantt-text,
+.mussel-gantt-resource .mussel-gantt-text {
+    font-weight: 600;
+}
+
+.mussel-gantt-overallocated .mussel-gantt-text {
+    color: var(--mussel-gantt-overallocation);
+}
+
+.mussel-gantt-issue {
+    text-decoration: underline wavy var(--mussel-gantt-violation);
+    text-underline-offset: 3px;
+}
+
+.mussel-gantt-meter {
+    display: inline-block;
+    width: 36px;
+    height: 6px;
+    margin-right: 4px;
+    vertical-align: middle;
+    background-color: var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-meter > span {
+    display: block;
+    height: 100%;
+    background-color: var(--mussel-gantt-c, var(--mussel-gantt-task-color));
+}
+
+.mussel-gantt-progress-cell {
+    display: flex;
+    align-items: center;
+}
+
+.mussel-gantt-progress-cell .mussel-gantt-meter {
+    margin-right: auto;
+}
+
+.mussel-gantt-late-mark {
+    margin-right: 2px;
+    color: var(--mussel-gantt-late);
+    font-weight: 600;
+}
+
+.mussel-gantt-pin {
+    width: 14px;
+    height: 14px;
+    vertical-align: middle;
+    fill: currentColor;
+}
+
+.mussel-gantt-scale,
+.mussel-gantt-chart {
+    display: block;
+    overflow: hidden;
+}
+
+.mussel-gantt-scale text,
+.mussel-gantt-chart text {
+    font: var(--mussel-gantt-font);
+    fill: var(--mussel-gantt-text);
+    dominant-baseline: central;
+}
+
+.mussel-gantt-day {
+    text-anchor: middle;
+}
+
+.mussel-gantt-scale .mussel-gantt-day {
+    font-size: calc(10em / 12);
+}
+
+.mussel-gantt-weekday {
+    fill: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-scale .mussel-gantt-saturday,
+.mussel-gantt-saturday .mussel-gantt-weekday {
+    fill: var(--mussel-gantt-saturday);
+}
+
+.mussel-gantt-scale .mussel-gantt-sunday,
+.mussel-gantt-sunday .mussel-gantt-weekday,
+.mussel-gantt-scale .mussel-gantt-off,
+.mussel-gantt-off .mussel-gantt-weekday {
+    fill: var(--mussel-gantt-sunday);
+}
+
+.mussel-gantt-scale-lines,
+.mussel-gantt-grid-lower,
+.mussel-gantt-grid-upper,
+.mussel-gantt-grid-rows {
+    fill: none;
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+
+.mussel-gantt-scale-lines {
+    stroke: var(--mussel-gantt-line);
+}
+
+.mussel-gantt-grid-lower,
+.mussel-gantt-grid-rows {
+    stroke: var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-grid-upper {
+    stroke: var(--mussel-gantt-grid-upper);
+}
+
+.mussel-gantt-off-days,
+.mussel-gantt-row-off {
+    fill: var(--mussel-gantt-off-day);
+}
+
+.mussel-gantt-band {
+    fill: color-mix(in oklch, var(--mussel-gantt-c, var(--mussel-gantt-group-color)) var(--mussel-gantt-band-mix), transparent);
+}
+
+.mussel-gantt-load {
+    fill: var(--mussel-gantt-load);
+}
+
+.mussel-gantt-load-over {
+    fill: var(--mussel-gantt-overallocation);
+    fill-opacity: 0.75;
+}
+
+.mussel-gantt-chart .mussel-gantt-load-text {
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+.mussel-gantt-chart .mussel-gantt-load-over + .mussel-gantt-load-text {
+    fill: var(--mussel-gantt-overallocation-text);
+}
+
+.mussel-gantt-over-mark {
+    fill: var(--mussel-gantt-overallocation);
+}
+
+.mussel-gantt-link {
+    fill: none;
+    stroke: var(--mussel-gantt-link);
+    stroke-width: var(--mussel-gantt-link-width);
+}
+
+.mussel-gantt-link-bad {
+    stroke: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-arrow path {
+    fill: var(--mussel-gantt-link);
+}
+
+.mussel-gantt-arrow-bad path {
+    fill: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-path-predecessor,
+.mussel-gantt-path-successor {
+    stroke-width: calc(var(--mussel-gantt-link-width) + 0.8);
+}
+
+.mussel-gantt-path-predecessor {
+    stroke: var(--mussel-gantt-path-predecessor);
+}
+
+.mussel-gantt-path-successor {
+    stroke: var(--mussel-gantt-path-successor);
+}
+
+.mussel-gantt-path-slack {
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-path-predecessor.mussel-gantt-path-slack {
+    stroke: color-mix(in oklch, var(--mussel-gantt-path-predecessor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-path-successor.mussel-gantt-path-slack {
+    stroke: color-mix(in oklch, var(--mussel-gantt-path-successor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-arrow-predecessor path {
+    fill: var(--mussel-gantt-path-predecessor);
+}
+
+.mussel-gantt-arrow-successor path {
+    fill: var(--mussel-gantt-path-successor);
+}
+
+.mussel-gantt-arrow-predecessor.mussel-gantt-arrow-slack path {
+    fill: color-mix(in oklch, var(--mussel-gantt-path-predecessor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-arrow-successor.mussel-gantt-arrow-slack path {
+    fill: color-mix(in oklch, var(--mussel-gantt-path-successor) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-link-critical {
+    stroke: var(--mussel-gantt-critical-path);
+    stroke-width: calc(var(--mussel-gantt-link-width) + 0.8);
+}
+
+.mussel-gantt-arrow-critical path {
+    fill: var(--mussel-gantt-critical-path);
+}
+
+.mussel-gantt-off-path {
+    opacity: var(--mussel-gantt-path-dim);
+}
+
+:where(.mussel-gantt-task) {
+    --mussel-gantt-fill: var(--mussel-gantt-c, var(--mussel-gantt-task-color));
+    --mussel-gantt-shape-height: var(--mussel-gantt-bar-height);
+}
+
+:where(.mussel-gantt-task.mussel-gantt-group) {
+    --mussel-gantt-fill: var(--mussel-gantt-c, var(--mussel-gantt-group-color));
+}
+
+:where(.mussel-gantt-task.mussel-gantt-milestone, .mussel-gantt-task.mussel-gantt-dot) {
+    --mussel-gantt-shape-height: var(--mussel-gantt-mark-height);
+}
+
+:where(.mussel-gantt-task.mussel-gantt-group, .mussel-gantt-task.mussel-gantt-manual, .mussel-gantt-task.mussel-gantt-bad) {
+    --mussel-gantt-frame-width: 1.5;
+}
+
+:where(.mussel-gantt-task.mussel-gantt-manual) {
+    --mussel-gantt-frame-dash: 3 2;
+}
+
+rect.mussel-gantt-rest,
+rect.mussel-gantt-done,
+rect.mussel-gantt-late,
+rect.mussel-gantt-frame {
+    y: calc(var(--mussel-gantt-row) * (1 - var(--mussel-gantt-bar-height)) / 2);
+    height: calc(var(--mussel-gantt-row) * var(--mussel-gantt-bar-height));
+    rx: var(--mussel-gantt-bar-radius);
+}
+
+circle.mussel-gantt-rest,
+circle.mussel-gantt-done,
+circle.mussel-gantt-late,
+circle.mussel-gantt-frame {
+    cy: calc(var(--mussel-gantt-row) / 2);
+    r: calc(var(--mussel-gantt-row) * var(--mussel-gantt-mark-height) / 2);
+}
+
+.mussel-gantt-rest {
+    fill: color-mix(in oklch, var(--mussel-gantt-fill) var(--mussel-gantt-rest-mix), var(--mussel-gantt-background));
+}
+
+.mussel-gantt-done,
+.mussel-gantt-stripe {
+    fill: var(--mussel-gantt-fill);
+}
+
+.mussel-gantt-frame {
+    fill: none;
+    stroke: var(--mussel-gantt-fill);
+    stroke-width: var(--mussel-gantt-frame-width);
+    stroke-dasharray: var(--mussel-gantt-frame-dash);
+}
+
+.mussel-gantt-bad .mussel-gantt-frame {
+    stroke: var(--mussel-gantt-violation);
+    stroke-width: 1.5;
+    stroke-dasharray: none;
+}
+
+.mussel-gantt-diamond,
+.mussel-gantt-diamond-late {
+    --mussel-gantt-side: calc(var(--mussel-gantt-row) * var(--mussel-gantt-mark-height) * 0.7071);
+    x: calc(var(--mussel-gantt-side) / -2);
+    y: calc(var(--mussel-gantt-side) / -2);
+    width: var(--mussel-gantt-side);
+    height: var(--mussel-gantt-side);
+}
+
+.mussel-gantt-diamond {
+    fill: color-mix(in oklch, var(--mussel-gantt-fill) var(--mussel-gantt-rest-mix), var(--mussel-gantt-background));
+    stroke: var(--mussel-gantt-fill);
+    stroke-width: 1.5;
+}
+
+.mussel-gantt-filled .mussel-gantt-diamond {
+    fill: var(--mussel-gantt-fill);
+}
+
+.mussel-gantt-bad .mussel-gantt-diamond {
+    stroke: var(--mussel-gantt-violation);
+}
+
+rect.mussel-gantt-critical-mark {
+    y: calc(var(--mussel-gantt-row) * (1 + var(--mussel-gantt-shape-height)) / 2 + 1.5px);
+    height: 3px;
+    fill: var(--mussel-gantt-critical-path);
+}
+
+rect.mussel-gantt-slack {
+    y: calc(var(--mussel-gantt-row) * (1 + var(--mussel-gantt-shape-height)) / 2 + 2.25px);
+    height: 1.5px;
+}
+
+rect.mussel-gantt-slack-end {
+    y: calc(var(--mussel-gantt-row) * (1 + var(--mussel-gantt-shape-height)) / 2 + 0.5px);
+    height: 5px;
+}
+
+.mussel-gantt-slack-dash,
+rect.mussel-gantt-slack-end {
+    fill: color-mix(in oklch, var(--mussel-gantt-critical-path) 45%, var(--mussel-gantt-background));
+}
+
+.mussel-gantt-baselines,
+.mussel-gantt-deadline {
+    pointer-events: none;
+}
+
+:where(.mussel-gantt-baseline) {
+    --mussel-gantt-shape-height: var(--mussel-gantt-bar-height);
+}
+
+:where(.mussel-gantt-baseline.mussel-gantt-over-mark) {
+    --mussel-gantt-shape-height: var(--mussel-gantt-mark-height);
+}
+
+rect.mussel-gantt-baseline-bar {
+    y: calc(var(--mussel-gantt-row) * (1 - var(--mussel-gantt-shape-height)) / 2 - 4.5px);
+    height: 3px;
+    fill: var(--mussel-gantt-baseline);
+}
+
+.mussel-gantt-baseline-diamond {
+    --mussel-gantt-corner: calc((var(--mussel-gantt-row) * (1 - var(--mussel-gantt-shape-height)) / 2 - 3px) * 0.7071 - 1.75px);
+    x: var(--mussel-gantt-corner);
+    y: var(--mussel-gantt-corner);
+    width: 3.5px;
+    height: 3.5px;
+    fill: var(--mussel-gantt-background);
+    stroke: var(--mussel-gantt-baseline);
+    stroke-width: 1.2;
+}
+
+.mussel-gantt-deadline-line {
+    stroke: var(--mussel-gantt-deadline);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+}
+
+.mussel-gantt-deadline-mark {
+    fill: var(--mussel-gantt-deadline);
+}
+
+.mussel-gantt-missed .mussel-gantt-deadline-mark {
+    fill: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-constraint {
+    fill: none;
+    stroke: var(--mussel-gantt-constraint);
+    stroke-width: 1.5;
+    pointer-events: none;
+}
+
+.mussel-gantt-constraint-bad {
+    stroke: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-label {
+    pointer-events: none;
+}
+
+.mussel-gantt-today {
+    stroke: var(--mussel-gantt-today);
+    stroke-width: 1.5;
+}
+
+.mussel-gantt-status {
+    stroke: var(--mussel-gantt-status);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-progress-line {
+    fill: none;
+    stroke: var(--mussel-gantt-progress-line);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.mussel-gantt-status-flag rect {
+    fill: var(--mussel-gantt-status);
+}
+
+.mussel-gantt-scale .mussel-gantt-status-flag text {
+    fill: var(--mussel-gantt-background);
+}
+
+.mussel-gantt-markers {
+    pointer-events: none;
+}
+
+.mussel-gantt-marker-line {
+    stroke: var(--mussel-gantt-mark, var(--mussel-gantt-marker));
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-period {
+    fill: color-mix(in oklch, var(--mussel-gantt-mark, var(--mussel-gantt-period)) var(--mussel-gantt-band-mix), transparent);
+}
+
+.mussel-gantt-period-edge {
+    display: none;
+    fill: none;
+    stroke: var(--mussel-gantt-mark, var(--mussel-gantt-period));
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-marker-flag rect {
+    fill: var(--mussel-gantt-mark, var(--mussel-gantt-marker));
+}
+
+.mussel-gantt-scale .mussel-gantt-marker-flag text {
+    fill: #ffffff;
+}
+
+.mussel-gantt-period-flag rect {
+    fill: color-mix(in oklch, var(--mussel-gantt-mark, var(--mussel-gantt-period)) var(--mussel-gantt-band-mix), var(--mussel-gantt-header-background));
+}
+
+.mussel-gantt-scale .mussel-gantt-period-flag text {
+    fill: var(--mussel-gantt-mark, var(--mussel-gantt-period-text));
+}
+
+.mussel-gantt-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.mussel-gantt-indicators {
+    position: sticky;
+    left: var(--mussel-gantt-table-width);
+    grid-column: 2;
+    grid-row: 2;
+    width: calc(var(--mussel-gantt-scroller-width, 0px) - var(--mussel-gantt-table-width));
+    max-width: 100%;
+    pointer-events: none;
+}
+
+.mussel-gantt-timeline-only .mussel-gantt-indicators {
+    left: 0;
+    grid-column: 1;
+    width: var(--mussel-gantt-scroller-width, 0px);
+}
+
+.mussel-gantt-dragging-root:not(.mussel-gantt-reordering) .mussel-gantt-indicators,
+.mussel-gantt-linking .mussel-gantt-indicators,
+.mussel-gantt-zooming .mussel-gantt-indicators {
+    display: none;
+}
+
+.mussel-gantt-indicator {
+    position: absolute;
+    display: none;
+    width: 16px;
+    height: var(--mussel-gantt-row);
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.mussel-gantt-indicator[data-side] {
+    display: block;
+}
+
+.mussel-gantt-indicator[data-side="left"] {
+    left: 0;
+}
+
+.mussel-gantt-indicator[data-side="right"] {
+    right: 0;
+}
+
+.mussel-gantt-indicator::before {
+    position: absolute;
+    top: calc(50% - (var(--mussel-gantt-indicator-size) / 2));
+    width: calc(var(--mussel-gantt-indicator-size) * 0.6);
+    height: var(--mussel-gantt-indicator-size);
+    background-color: var(--mussel-gantt-indicator);
+    content: "";
+}
+
+.mussel-gantt-indicator[data-side="left"]::before {
+    left: 3px;
+    clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
+.mussel-gantt-indicator[data-side="right"]::before {
+    right: 3px;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+@media (pointer: coarse) {
+    .mussel-gantt-indicator {
+        width: 32px;
+    }
+}
+
+.mussel-gantt-zooming .mussel-gantt-scale text,
+.mussel-gantt-zooming .mussel-gantt-chart text {
+    transform-box: fill-box;
+    transform-origin: left center;
+    transform: scaleX(var(--mussel-gantt-inverse, 1));
+}
+
+.mussel-gantt-zooming .mussel-gantt-scale .mussel-gantt-day,
+.mussel-gantt-zooming .mussel-gantt-chart .mussel-gantt-load-text {
+    transform-origin: center;
+}
+
+.mussel-gantt-hide-upper .mussel-gantt-upper,
+.mussel-gantt-hide-lower .mussel-gantt-lower {
+    visibility: hidden;
+}
+
+.mussel-gantt-tablebar {
+    position: absolute;
+    left: 0;
+    bottom: var(--mussel-gantt-scrollbar, 0px);
+    z-index: 4;
+    width: var(--mussel-gantt-table-width);
+    height: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
+
+.mussel-gantt-table-only .mussel-gantt-tablebar {
+    width: 100%;
+}
+
+.mussel-gantt-tablebar:not([data-shown]) {
+    display: none;
+}
+
+.mussel-gantt-tablebar-space {
+    height: 1px;
+}
+
+.mussel-gantt-splitter {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--mussel-gantt-table-width) - 3px);
+    z-index: 5;
+    width: 6px;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+@supports not (color: color-mix(in oklch, red 50%, blue)) {
+    .mussel-gantt-row.mussel-gantt-group,
+    .mussel-gantt-row.mussel-gantt-resource {
+        background-color: var(--mussel-gantt-row-background, var(--mussel-gantt-background));
+    }
+
+    .mussel-gantt-row.mussel-gantt-group::before,
+    .mussel-gantt-row.mussel-gantt-resource::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-color: var(--mussel-gantt-c, var(--mussel-gantt-group-color));
+        opacity: 0.12;
+        pointer-events: none;
+    }
+
+    .mussel-gantt-band {
+        fill: var(--mussel-gantt-c, var(--mussel-gantt-group-color));
+        fill-opacity: 0.12;
+    }
+
+    .mussel-gantt-rest,
+    .mussel-gantt-diamond {
+        fill: var(--mussel-gantt-fill);
+        fill-opacity: 0.35;
+    }
+
+    .mussel-gantt-filled .mussel-gantt-diamond {
+        fill-opacity: 1;
+    }
+
+    .mussel-gantt-path-predecessor.mussel-gantt-path-slack {
+        stroke: var(--mussel-gantt-path-predecessor);
+        stroke-opacity: 0.45;
+    }
+
+    .mussel-gantt-path-successor.mussel-gantt-path-slack {
+        stroke: var(--mussel-gantt-path-successor);
+        stroke-opacity: 0.45;
+    }
+
+    .mussel-gantt-arrow-predecessor.mussel-gantt-arrow-slack path {
+        fill: var(--mussel-gantt-path-predecessor);
+        fill-opacity: 0.45;
+    }
+
+    .mussel-gantt-arrow-successor.mussel-gantt-arrow-slack path {
+        fill: var(--mussel-gantt-path-successor);
+        fill-opacity: 0.45;
+    }
+
+    .mussel-gantt-slack-dash,
+    rect.mussel-gantt-slack-end {
+        fill: var(--mussel-gantt-critical-path);
+        fill-opacity: 0.45;
+    }
+
+    .mussel-gantt-period {
+        fill: var(--mussel-gantt-mark, var(--mussel-gantt-period));
+        fill-opacity: 0.12;
+    }
+
+    .mussel-gantt-period-flag rect {
+        fill: var(--mussel-gantt-header-background);
+    }
+}
+
+.mussel-gantt-scroller {
+    touch-action: none;
+}
+
+.mussel-gantt-row.mussel-gantt-selected,
+.mussel-gantt-row.mussel-gantt-group.mussel-gantt-selected {
+    background-color: color-mix(in oklch, var(--mussel-gantt-selection) var(--mussel-gantt-selection-mix), var(--mussel-gantt-row-background, var(--mussel-gantt-background)));
+}
+
+.mussel-gantt-cell.mussel-gantt-range {
+    background-color: color-mix(in oklch, var(--mussel-gantt-selection) var(--mussel-gantt-selection-mix), var(--mussel-gantt-background));
+}
+
+.mussel-gantt-cell.mussel-gantt-active {
+    outline: 2px solid var(--mussel-gantt-selection);
+    outline-offset: -2px;
+}
+
+.mussel-gantt-task.mussel-gantt-selected .mussel-gantt-rest,
+.mussel-gantt-task.mussel-gantt-selected .mussel-gantt-diamond {
+    stroke: var(--mussel-gantt-selection);
+    stroke-width: 2;
+}
+
+.mussel-gantt-task.mussel-gantt-dragging,
+.mussel-gantt-link.mussel-gantt-dragging,
+.mussel-gantt-link.mussel-gantt-reconnecting {
+    opacity: 0.3;
+}
+
+.mussel-gantt-ghost {
+    pointer-events: none;
+}
+
+.mussel-gantt-ghost .mussel-gantt-rest {
+    stroke: var(--mussel-gantt-selection);
+    stroke-width: 1.5;
+}
+
+.mussel-gantt-ghost[data-pending] {
+    opacity: 0.6;
+}
+
+.mussel-gantt-ghost[data-pending] .mussel-gantt-rest {
+    stroke-dasharray: 4 2;
+}
+
+.mussel-gantt-ghost .mussel-gantt-label {
+    font: var(--mussel-gantt-font);
+    fill: var(--mussel-gantt-text);
+    dominant-baseline: central;
+}
+
+.mussel-gantt-tentative .mussel-gantt-rest,
+.mussel-gantt-tentative .mussel-gantt-diamond {
+    stroke: var(--mussel-gantt-selection);
+    stroke-width: 1.5;
+}
+
+.mussel-gantt-task.mussel-gantt-origin {
+    opacity: 0.3;
+    pointer-events: none;
+}
+
+.mussel-gantt-cell.mussel-gantt-tentative {
+    font-weight: 600;
+    text-decoration: underline 2px var(--mussel-gantt-selection);
+    text-underline-offset: 3px;
+}
+
+.mussel-gantt-indicator-tentative::before {
+    background-color: var(--mussel-gantt-selection);
+}
+
+.mussel-gantt-previewing .mussel-gantt-ghost,
+.mussel-gantt-previewing .mussel-gantt-pending-cell {
+    display: none;
+}
+
+.mussel-gantt-previewing .mussel-gantt-task.mussel-gantt-dragging,
+.mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-dragging,
+.mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-reconnecting {
+    opacity: 1;
+}
+
+.mussel-gantt-connector,
+.mussel-gantt-link-handle {
+    fill: var(--mussel-gantt-background);
+    stroke: var(--mussel-gantt-selection);
+    stroke-width: 1.5;
+}
+
+.mussel-gantt-progress-knob {
+    fill: var(--mussel-gantt-selection);
+}
+
+.mussel-gantt-link-selected {
+    fill: none;
+    stroke: var(--mussel-gantt-selection);
+    stroke-width: calc(var(--mussel-gantt-link-width) + 1.5);
+}
+
+.mussel-gantt-link-temp {
+    fill: none;
+    stroke: var(--mussel-gantt-selection);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+}
+
+.mussel-gantt-link-remove circle {
+    fill: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-link-remove path {
+    fill: none;
+    stroke: var(--mussel-gantt-background);
+    stroke-width: 2;
+}
+
+.mussel-gantt-target {
+    fill: color-mix(in oklch, var(--mussel-gantt-selection) 35%, transparent);
+}
+
+.mussel-gantt-target.mussel-gantt-target-bad {
+    fill: color-mix(in oklch, var(--mussel-gantt-violation) 35%, transparent);
+}
+
+.mussel-gantt-body[data-cursor="resize"],
+.mussel-gantt-body[data-cursor="progress"] {
+    cursor: ew-resize;
+}
+
+.mussel-gantt-body[data-cursor="move"] {
+    cursor: move;
+}
+
+.mussel-gantt-body[data-cursor="link"],
+.mussel-gantt-body[data-cursor="add"],
+.mussel-gantt-linking .mussel-gantt-body {
+    cursor: crosshair;
+}
+
+.mussel-gantt-body[data-cursor="pointer"] {
+    cursor: pointer;
+}
+
+.mussel-gantt-dragging-root {
+    user-select: none;
+}
+
+.mussel-gantt-movable .mussel-gantt-row.mussel-gantt-selected .mussel-gantt-number,
+.mussel-gantt-reordering .mussel-gantt-scroller {
+    cursor: move;
+}
+
+.mussel-gantt-refusing .mussel-gantt-scroller {
+    cursor: not-allowed;
+}
+
+.mussel-gantt.mussel-gantt-receiving,
+.mussel-gantt.mussel-gantt-receiving * {
+    cursor: not-allowed;
+}
+
+.mussel-gantt.mussel-gantt-placing .mussel-gantt-body,
+.mussel-gantt.mussel-gantt-placing .mussel-gantt-body * {
+    cursor: copy;
+}
+
+.mussel-gantt-reorder-line {
+    position: fixed;
+    z-index: 1000;
+    box-sizing: border-box;
+    height: 0;
+    border-top: 2px solid var(--mussel-gantt-selection);
+    transform: translateY(-1px);
+    pointer-events: none;
+}
+
+.mussel-gantt-reorder-line.mussel-gantt-reorder-bad {
+    border-top-color: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-reorder-line[data-pending] {
+    border-top-style: dashed;
+    opacity: 0.6;
+}
+
+.mussel-gantt-reorder-count {
+    position: absolute;
+    top: -1px;
+    right: 100%;
+    margin-right: 2px;
+    padding: 0 4px;
+    font: var(--mussel-gantt-font);
+    color: var(--mussel-gantt-background);
+    background-color: var(--mussel-gantt-selection);
+    transform: translateY(-50%);
+}
+
+.mussel-gantt-reorder-bad .mussel-gantt-reorder-count {
+    background-color: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-fill-handle {
+    position: fixed;
+    z-index: 7;
+    box-sizing: border-box;
+    width: 7px;
+    height: 7px;
+    background-color: var(--mussel-gantt-selection);
+    border: 1px solid var(--mussel-gantt-background);
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.mussel-gantt-fill-handle.mussel-gantt-fill-touch::before {
+    position: absolute;
+    inset: -12px;
+    content: "";
+}
+
+.mussel-gantt-fill-range {
+    position: fixed;
+    z-index: 6;
+    box-sizing: border-box;
+    border: 1px dashed var(--mussel-gantt-muted-text);
+    pointer-events: none;
+}
+
+.mussel-gantt-fill-rows {
+    position: absolute;
+    right: 0;
+    left: 0;
+    background-color: var(--mussel-gantt-background);
+    background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--mussel-gantt-line) calc(100% - 1px));
+}
+
+.mussel-gantt-float {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    overflow: visible;
+}
+
+.mussel-gantt-tag,
+.mussel-gantt-reason,
+.mussel-gantt-menu,
+.mussel-gantt-dialog,
+.mussel-gantt-preview {
+    position: fixed;
+    z-index: 1000;
+    box-sizing: border-box;
+    font: var(--mussel-gantt-font);
+    color: var(--mussel-gantt-text);
+    background-color: var(--mussel-gantt-float-background);
+    border: 1px solid var(--mussel-gantt-line);
+    box-shadow: var(--mussel-gantt-float-shadow);
+}
+
+.mussel-gantt-tag {
+    padding: 2px 6px;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translateY(calc(-100% - 4px));
+}
+
+.mussel-gantt-tag.mussel-gantt-tag-bad,
+.mussel-gantt-reason {
+    color: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-tag-count {
+    margin-right: 6px;
+    padding: 0 4px;
+    color: var(--mussel-gantt-background);
+    background-color: var(--mussel-gantt-selection);
+}
+
+.mussel-gantt-reason {
+    max-width: 320px;
+    padding: 4px 8px;
+    pointer-events: none;
+}
+
+.mussel-gantt-menu {
+    min-width: 180px;
+    padding: 4px 0;
+    user-select: none;
+}
+
+.mussel-gantt-menu-item {
+    display: flex;
+    gap: 24px;
+    justify-content: space-between;
+    padding: 4px 12px;
+    cursor: default;
+    white-space: nowrap;
+}
+
+.mussel-gantt-menu-item.mussel-gantt-menu-focus {
+    background-color: color-mix(in oklch, var(--mussel-gantt-selection) 18%, var(--mussel-gantt-float-background));
+}
+
+.mussel-gantt-menu-item[aria-disabled="true"] {
+    color: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-menu-key {
+    color: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-menu-check {
+    display: inline-block;
+    width: 18px;
+}
+
+.mussel-gantt-menu-item[aria-checked="true"] .mussel-gantt-menu-check::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 8px;
+    margin-left: 3px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+}
+
+.mussel-gantt-menu-separator {
+    height: 1px;
+    margin: 4px 0;
+    background-color: var(--mussel-gantt-line);
+}
+
+.mussel-gantt-dialog {
+    z-index: 1001;
+    min-width: 280px;
+    padding: 12px;
+    transform: translate(-50%, -50%);
+}
+
+.mussel-gantt-dialog-title {
+    margin-bottom: 8px;
+    font-weight: 600;
+}
+
+.mussel-gantt-dialog-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    align-items: center;
+}
+
+.mussel-gantt-dialog-grid select,
+.mussel-gantt-dialog-grid input,
+.mussel-gantt-dialog-buttons button {
+    box-sizing: border-box;
+    min-height: 24px;
+    padding: 2px 6px;
+    font: inherit;
+    color: inherit;
+    background-color: var(--mussel-gantt-background);
+    border: 1px solid var(--mussel-gantt-line);
+    border-radius: 0;
+}
+
+.mussel-gantt-dialog-buttons button {
+    min-width: 64px;
+    cursor: pointer;
+}
+
+.mussel-gantt-dialog-buttons button:disabled {
+    color: var(--mussel-gantt-muted-text);
+    cursor: default;
+}
+
+.mussel-gantt-dialog-grid select:focus-visible,
+.mussel-gantt-dialog-grid input:focus-visible,
+.mussel-gantt-dialog-buttons button:focus-visible {
+    outline: 2px solid var(--mussel-gantt-selection);
+    outline-offset: -1px;
+}
+
+.mussel-gantt-dialog-reason {
+    margin-top: 8px;
+    color: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-dialog-buttons {
+    display: flex;
+    gap: 6px;
+    margin-top: 12px;
+}
+
+.mussel-gantt-dialog-space {
+    flex: 1;
+}
+
+.mussel-gantt-preview {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 6px 8px;
+}
+
+.mussel-gantt-preview-buttons {
+    display: flex;
+    gap: 6px;
+}
+
+.mussel-gantt-preview-buttons button {
+    box-sizing: border-box;
+    min-width: 64px;
+    min-height: 24px;
+    padding: 2px 6px;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background-color: var(--mussel-gantt-background);
+    border: 1px solid var(--mussel-gantt-line);
+    border-radius: 0;
+}
+
+.mussel-gantt-preview-buttons button:disabled {
+    color: var(--mussel-gantt-muted-text);
+    cursor: default;
+}
+
+.mussel-gantt-preview-buttons button:focus-visible {
+    outline: 2px solid var(--mussel-gantt-selection);
+    outline-offset: -1px;
+}
+
+.mussel-gantt-notice {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.mussel-gantt-export {
+    position: absolute;
+    top: 0;
+    left: -200000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.mussel-gantt-export-head {
+    fill: var(--mussel-gantt-header-background);
+}
+
+.mussel-gantt-export-fill {
+    fill: var(--mussel-gantt-row-background, none);
+}
+
+.mussel-gantt-export-text {
+    font: var(--mussel-gantt-font);
+    fill: var(--mussel-gantt-text);
+    dominant-baseline: central;
+}
+
+.mussel-gantt-export-title,
+.mussel-gantt-export-strong {
+    font-weight: 600;
+}
+
+.mussel-gantt-export-over {
+    fill: var(--mussel-gantt-overallocation);
+}
+
+.mussel-gantt-export-muted {
+    fill: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-export-center {
+    text-anchor: middle;
+}
+
+.mussel-gantt-export-end {
+    text-anchor: end;
+}
+
+.mussel-gantt-export-lines,
+.mussel-gantt-export-frame,
+.mussel-gantt-export-frozen {
+    fill: none;
+    stroke-width: 1;
+    shape-rendering: crispEdges;
+}
+
+.mussel-gantt-export-lines {
+    stroke: var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-export-frame {
+    stroke: var(--mussel-gantt-line);
+}
+
+.mussel-gantt-export-frozen {
+    stroke: var(--mussel-gantt-frozen-line);
+}
+
+.mussel-gantt-export-issue {
+    fill: none;
+    stroke: var(--mussel-gantt-violation);
+    stroke-width: 1;
+}
+
+.mussel-gantt-export-late {
+    fill: var(--mussel-gantt-late);
+    font-weight: 600;
+}
+
+.mussel-gantt-export-meter {
+    fill: var(--mussel-gantt-grid-lower);
+}
+
+.mussel-gantt-export-done {
+    fill: var(--mussel-gantt-c, var(--mussel-gantt-task-color));
+}
+
+.mussel-gantt-export-mark {
+    fill: var(--mussel-gantt-text);
+}
+
+.mussel-gantt-sink,
+.mussel-gantt-pending-cell {
+    position: fixed;
+    z-index: 6;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 4px;
+    overflow: hidden;
+    font: var(--mussel-gantt-font);
+    line-height: calc(var(--mussel-gantt-row) - 1px);
+    white-space: pre;
+}
+
+.mussel-gantt-sink {
+    color: transparent;
+    caret-color: transparent;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.mussel-gantt-sink.mussel-gantt-editing {
+    color: var(--mussel-gantt-text);
+    caret-color: auto;
+    background-color: var(--mussel-gantt-background);
+    outline: 2px solid var(--mussel-gantt-selection);
+    outline-offset: -2px;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.mussel-gantt-sink.mussel-gantt-invalid {
+    outline-color: var(--mussel-gantt-violation);
+}
+
+.mussel-gantt-pending-cell {
+    color: var(--mussel-gantt-muted-text);
+    background-color: var(--mussel-gantt-background);
+    pointer-events: none;
+}
+
+.mussel-gantt-drop {
+    position: fixed;
+    z-index: 7;
+    box-sizing: border-box;
+    width: 16px;
+    padding: 0;
+    color: var(--mussel-gantt-muted-text);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+}
+
+.mussel-gantt-drop::before {
+    display: block;
+    width: 0;
+    height: 0;
+    margin: 0 auto;
+    content: "";
+    border-top: 5px solid currentColor;
+    border-right: 4px solid transparent;
+    border-left: 4px solid transparent;
+}
+
+.mussel-gantt-popup {
+    position: fixed;
+    z-index: 1000;
+    box-sizing: border-box;
+    font: var(--mussel-gantt-font);
+    color: var(--mussel-gantt-text);
+    background-color: var(--mussel-gantt-float-background);
+    border: 1px solid var(--mussel-gantt-line);
+    box-shadow: var(--mussel-gantt-float-shadow);
+    user-select: none;
+}
+
+.mussel-gantt-popup-list,
+.mussel-gantt-popup-check {
+    min-width: 140px;
+    max-height: 240px;
+    padding: 4px 0;
+    overflow-y: auto;
+}
+
+.mussel-gantt-popup-item {
+    padding: 3px 10px;
+    white-space: nowrap;
+    cursor: default;
+}
+
+.mussel-gantt-popup-item.mussel-gantt-popup-focus,
+.mussel-gantt-calendar-day.mussel-gantt-popup-focus {
+    background-color: color-mix(in oklch, var(--mussel-gantt-selection) 22%, var(--mussel-gantt-float-background));
+}
+
+.mussel-gantt-popup-check .mussel-gantt-popup-item::before {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    content: "";
+    border: 1px solid var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-popup-check .mussel-gantt-popup-item[aria-checked="true"]::before {
+    background-color: var(--mussel-gantt-selection);
+    border-color: var(--mussel-gantt-selection);
+}
+
+.mussel-gantt-popup-calendar {
+    padding: 6px;
+}
+
+.mussel-gantt-calendar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
+.mussel-gantt-calendar-head button,
+.mussel-gantt-calendar-day,
+.mussel-gantt-calendar-today-button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+}
+
+.mussel-gantt-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 28px);
+    gap: 1px;
+}
+
+.mussel-gantt-calendar-weekday {
+    color: var(--mussel-gantt-muted-text);
+    text-align: center;
+}
+
+.mussel-gantt-calendar-day {
+    height: 24px;
+    padding: 0;
+}
+
+.mussel-gantt-calendar-off {
+    background-color: var(--mussel-gantt-off-day);
+}
+
+.mussel-gantt-calendar-colored {
+    background-color: color-mix(in oklch, var(--mussel-gantt-day-color) 30%, var(--mussel-gantt-float-background));
+}
+
+.mussel-gantt-calendar-other {
+    color: var(--mussel-gantt-muted-text);
+}
+
+.mussel-gantt-calendar-today {
+    border-color: var(--mussel-gantt-today);
+}
+
+.mussel-gantt-calendar-today-button {
+    width: 100%;
+    margin-top: 4px;
+}
+
+.mussel-gantt-drag-source {
+    cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.mussel-gantt-drag-ghost {
+    position: fixed;
+    z-index: 10000;
+    overflow: hidden;
+    box-sizing: border-box;
+    max-width: 240px;
+    padding: 0 6px;
+    font: var(--mussel-gantt-font, 12px var(--mussel-font-family, "Segoe UI", system-ui, sans-serif));
+    line-height: 22px;
+    color: #ffffff;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background-color: var(--mussel-gantt-drag-color, var(--mussel-gantt-task-color, #2a78d6));
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+    opacity: 0.8;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+@supports (color: oklch(from red clamp(0.38, (0.75 - l) * infinity, 1) 0 0 / 1)) {
+    .mussel-gantt-drag-ghost {
+        color: oklch(from var(--mussel-gantt-drag-color, var(--mussel-gantt-task-color, #2a78d6)) clamp(0.38, (0.75 - l) * infinity, 1) 0 0 / 1);
+    }
+}
+
+@media (forced-colors: active) {
+    .mussel-gantt-drag-ghost {
+        border: 1px solid CanvasText;
+    }
+
+    .mussel-gantt,
+    .mussel-gantt-colors {
+        --mussel-gantt-background: Canvas;
+        --mussel-gantt-header-background: Canvas;
+        --mussel-gantt-text: CanvasText;
+        --mussel-gantt-muted-text: GrayText;
+        --mussel-gantt-line: GrayText;
+        --mussel-gantt-grid-lower: GrayText;
+        --mussel-gantt-grid-upper: GrayText;
+        --mussel-gantt-frozen-line: CanvasText;
+        --mussel-gantt-task-color: CanvasText;
+        --mussel-gantt-group-color: CanvasText;
+        --mussel-gantt-palette-1: CanvasText;
+        --mussel-gantt-palette-2: CanvasText;
+        --mussel-gantt-palette-3: CanvasText;
+        --mussel-gantt-palette-4: CanvasText;
+        --mussel-gantt-palette-5: CanvasText;
+        --mussel-gantt-palette-6: CanvasText;
+        --mussel-gantt-palette-7: CanvasText;
+        --mussel-gantt-palette-8: CanvasText;
+        --mussel-gantt-off-day: GrayText;
+        --mussel-gantt-today: CanvasText;
+        --mussel-gantt-status: CanvasText;
+        --mussel-gantt-link: CanvasText;
+        --mussel-gantt-violation: CanvasText;
+        --mussel-gantt-load: CanvasText;
+        --mussel-gantt-overallocation: CanvasText;
+        --mussel-gantt-overallocation-text: Canvas;
+        --mussel-gantt-late: CanvasText;
+        --mussel-gantt-progress-line: CanvasText;
+        --mussel-gantt-path-predecessor: CanvasText;
+        --mussel-gantt-path-successor: CanvasText;
+        --mussel-gantt-critical-path: CanvasText;
+        --mussel-gantt-baseline: GrayText;
+        --mussel-gantt-deadline: CanvasText;
+        --mussel-gantt-constraint: CanvasText;
+        --mussel-gantt-selection: Highlight;
+        --mussel-gantt-saturday: GrayText;
+        --mussel-gantt-sunday: GrayText;
+        --mussel-gantt-float-background: Canvas;
+        --mussel-gantt-float-shadow: none;
+    }
+
+    .mussel-gantt-task,
+    .mussel-gantt-export-cell {
+        --mussel-gantt-fill: CanvasText !important;
+        --mussel-gantt-text: CanvasText !important;
+    }
+
+    .mussel-gantt-export-fill {
+        fill: none;
+    }
+
+    rect.mussel-gantt-rest,
+    circle.mussel-gantt-rest {
+        fill: Canvas;
+        stroke: CanvasText;
+        stroke-width: 1;
+    }
+
+    .mussel-gantt-diamond {
+        fill: Canvas;
+    }
+
+    .mussel-gantt-band {
+        fill: none;
+    }
+
+    .mussel-gantt-load {
+        fill: none;
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-load-over {
+        fill: CanvasText;
+        fill-opacity: 1;
+    }
+
+    .mussel-gantt-overallocated .mussel-gantt-text {
+        text-decoration: underline wavy CanvasText;
+    }
+
+    .mussel-gantt-off-days,
+    .mussel-gantt-row-off {
+        fill-opacity: 0.25;
+    }
+
+    .mussel-gantt-marker-line {
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-period {
+        fill: none;
+    }
+
+    .mussel-gantt-period-edge {
+        display: inline;
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-marker-flag rect,
+    .mussel-gantt-period-flag rect {
+        fill: CanvasText;
+    }
+
+    .mussel-gantt-scale .mussel-gantt-marker-flag text,
+    .mussel-gantt-scale .mussel-gantt-period-flag text {
+        fill: Canvas;
+    }
+
+    .mussel-gantt-bad .mussel-gantt-frame,
+    .mussel-gantt-bad .mussel-gantt-diamond {
+        stroke-width: 3;
+    }
+
+    .mussel-gantt-link-bad {
+        stroke-dasharray: 2 2;
+    }
+
+    .mussel-gantt-path-predecessor.mussel-gantt-path-slack,
+    .mussel-gantt-path-successor.mussel-gantt-path-slack {
+        stroke: CanvasText;
+    }
+
+    .mussel-gantt-arrow-predecessor.mussel-gantt-arrow-slack path,
+    .mussel-gantt-arrow-successor.mussel-gantt-arrow-slack path,
+    .mussel-gantt-slack-dash,
+    rect.mussel-gantt-slack-end {
+        fill: CanvasText;
+    }
+
+    .mussel-gantt-deadline-mark {
+        fill: Canvas;
+        stroke: CanvasText;
+        stroke-width: 1;
+    }
+
+    .mussel-gantt-missed .mussel-gantt-deadline-mark {
+        fill: CanvasText;
+    }
+
+    .mussel-gantt-constraint-bad {
+        stroke-width: 3;
+    }
+
+    .mussel-gantt-link-remove circle {
+        fill: Highlight;
+    }
+
+    .mussel-gantt-link-remove path {
+        stroke: HighlightText;
+    }
+
+    .mussel-gantt-row.mussel-gantt-selected,
+    .mussel-gantt-row.mussel-gantt-group.mussel-gantt-selected,
+    .mussel-gantt-cell.mussel-gantt-range {
+        --mussel-gantt-text: HighlightText !important;
+        --mussel-gantt-muted-text: HighlightText;
+        --mussel-gantt-late: HighlightText;
+        --mussel-gantt-violation: HighlightText;
+        --mussel-gantt-overallocation: HighlightText;
+        --mussel-gantt-grid-lower: HighlightText;
+        --mussel-gantt-selection: HighlightText;
+        forced-color-adjust: none;
+        color: HighlightText;
+        background-color: Highlight;
+    }
+
+    .mussel-gantt-toggle::before,
+    .mussel-gantt-drop::before,
+    .mussel-gantt-reorder-line,
+    .mussel-gantt-fill-handle {
+        forced-color-adjust: none;
+    }
+
+    .mussel-gantt-meter {
+        forced-color-adjust: none;
+        box-sizing: border-box;
+        background-color: transparent;
+        border: 1px solid currentColor;
+    }
+
+    .mussel-gantt-meter > span {
+        background-color: currentColor;
+    }
+
+    .mussel-gantt-menu-item.mussel-gantt-menu-focus,
+    .mussel-gantt-popup-item.mussel-gantt-popup-focus {
+        --mussel-gantt-muted-text: HighlightText;
+        forced-color-adjust: none;
+        color: HighlightText;
+        background-color: Highlight;
+    }
+
+    .mussel-gantt-popup-check .mussel-gantt-popup-item::before {
+        forced-color-adjust: none;
+        border-color: currentColor;
+    }
+
+    .mussel-gantt-popup-check .mussel-gantt-popup-item[aria-checked="true"]::before {
+        background-color: currentColor;
+    }
+
+    .mussel-gantt-calendar-day {
+        forced-color-adjust: none;
+        color: CanvasText;
+        background-color: Canvas;
+    }
+
+    .mussel-gantt-calendar-off,
+    .mussel-gantt-calendar-other {
+        color: GrayText;
+    }
+
+    .mussel-gantt-calendar-today {
+        border-color: CanvasText;
+    }
+
+    .mussel-gantt-calendar-day.mussel-gantt-popup-focus {
+        color: HighlightText;
+        background-color: Highlight;
+    }
+}
