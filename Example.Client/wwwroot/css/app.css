@@ -76,6 +76,68 @@ body {
     min-height: 0;
 }
 
+.drop-page {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.drop-page .gantt-host {
+    min-width: 0;
+}
+
+.drop-list {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    width: 200px;
+    padding: 8px;
+    overflow: auto;
+    border-right: 1px solid #d0d7de;
+    font-size: 12px;
+}
+
+.drop-heading {
+    padding: 0 6px 4px;
+    font-weight: 500;
+}
+
+.drop-item {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+}
+
+.drop-item:hover {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.drop-item[data-armed] {
+    background-color: color-mix(in srgb, var(--mud-palette-primary) 16%, transparent);
+    box-shadow: inset 0 0 0 1px var(--mud-palette-primary);
+}
+
+.drop-swatch {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    background-color: var(--color);
+}
+
+.drop-name {
+    flex: 1 1 auto;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.drop-length {
+    color: var(--mud-palette-text-secondary);
+}
+
 .app-values {
     display: flex;
     flex: none;
@@ -102,7 +164,8 @@ body {
 
 .mussel-dark .app-values,
 .mussel-dark .app-table th,
-.mussel-dark .app-table td {
+.mussel-dark .app-table td,
+.mussel-dark .drop-list {
     border-color: #3d444d;
 }
 
@@ -157,6 +220,22 @@ body {
 
     .layout-bar .mode-switch {
         margin-left: auto;
+    }
+
+    .drop-page {
+        flex-direction: column;
+    }
+
+    .drop-list {
+        flex-direction: row;
+        width: auto;
+        overflow-x: auto;
+        border-right: none;
+        border-bottom: 1px solid #d0d7de;
+    }
+
+    .drop-heading {
+        display: none;
     }
 }
 

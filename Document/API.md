@@ -15,8 +15,9 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `CommitMode` | `GanttCommitMode` | `Optimistic` | `Optimistic` shows the result without waiting for C#; `Wait` shows it as pending until the answer |
 | `ValidationMode` | `GanttValidationMode` | `Stay` | A refused cell with `Wait`: `Stay` keeps the editor open with the reason, `Revert` goes back to the old value and moves. With `Optimistic` both go back to the old value |
 | `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates` (with the task calendar and ignore resource calendars), `Progress`, `Dependencies`, `Other` (name, resources with their units, mode, notes and deadline) and `Constraints` (the constraint type and date), or `All` and `None`. `null` allows everything |
-| `TaskCorrector` | `Func<GanttTaskCorrectionContext, GanttTask>?` | `null` | Corrects each task an operation changes directly, before pushes and roll-ups. It gets `Operation`, `Before` (`null` for a new task), `After` and `Snapshot`, and returns the task to use, made with `with`. A changed `Id` or `ParentId` refuses the operation, and the corrected dates and progress of groups are not used |
+| `TaskCorrector` | `Func<GanttTaskCorrectionContext, GanttTask>?` | `null` | Corrects each task an operation changes directly, before pushes and roll-ups. It gets `Operation`, `Before` (`null` for a new task), `After`, `Snapshot` and `Value` (the `Value` of the drag source for `Drop`), and returns the task to use, made with `with`. A changed `Id` or `ParentId` refuses the operation, and the corrected dates and progress of groups are not used |
 | `FillHandleEnabled` | `bool` | `true` | The fill handle at the bottom right of the selected cells |
+| `DropEnabled` | `bool` | `true` | Takes a `MusselGanttDragSource` dropped on the timeline as a new task (MusselGanttDragSource) |
 | `Layout` | `GanttLayout` | `Both` | `Both`, `Table` or `Timeline` |
 | `ViewMode` | `GanttViewMode` | `Tasks` | `Tasks`, or `Resources` for the resource view |
 | `Columns` | `IReadOnlyList<GanttColumn>?` | `null` | The table columns in order; `null` uses `GanttColumn.Defaults` |
@@ -86,7 +87,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `TaskReordering`, `TaskReordered` | `GanttTaskReorderingEventArgs`, `GanttTaskReorderedEventArgs` | `TaskIds`, and `ParentId` and `BeforeId` of the place they move to (`null` for the top level and for the end), for dragging rows |
 | `CellCommitting`, `CellCommitted` | `GanttCellCommittingEventArgs`, `GanttCellCommittedEventArgs` | `Operation` (`Cell`, or `Fill` for fills) and `Cells` (`GanttCellInput`: `TaskId`, `ColumnId` and `Text`), for cells, pastes, Ctrl+D, Ctrl+Enter and fills |
 | `Filling` | `GanttFillingEventArgs` | Before a fill is read: `SourceTaskIds` and `TargetTaskIds` in table order, `AddedRowCount`, `ColumnIds` and `Toggled` (Ctrl or Alt). Setting `Values` gives the texts instead, a list for each target row (the added rows last) with a text for each column (`null` and missing items are skipped). `Cancel` and `Reason` stop the fill |
-| `TaskAdding`, `TaskAdded` | `GanttTaskAddingEventArgs`, `GanttTaskAddedEventArgs` | `Task`, for a task drawn on the empty row |
+| `TaskAdding`, `TaskAdded` | `GanttTaskAddingEventArgs`, `GanttTaskAddedEventArgs` | `Operation` (`AddTask` for a task drawn on the empty row, `Drop` for a drag source), `Task` and `Value` (the `Value` of the drag source) |
 | `Connecting`, `Connected` | `GanttConnectingEventArgs`, `GanttConnectedEventArgs` | `Dependency` |
 | `Reconnecting`, `Reconnected` | `GanttReconnectingEventArgs`, `GanttReconnectedEventArgs` | `OldDependency` and `NewDependency` |
 | `DependencyCommitting`, `DependencyCommitted` | `GanttDependencyCommittingEventArgs`, `GanttDependencyCommittedEventArgs` | `OldDependency` and `NewDependency`, for the dependency dialog |
@@ -95,7 +96,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `CommitRejected` | `GanttCommitRejectedEventArgs` | `Operation` and `Reason` (`GanttReason`). Not raised when the change preview is canceled |
 
 The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules have passed, and after the change preview is confirmed when it shows. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
-`GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell`, `Command`, `Reorder` or `Fill`.
+`GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell`, `Command`, `Reorder`, `Fill` or `Drop`.
 
 ### Members
 
@@ -134,6 +135,23 @@ The arguments of the before events (`…ing`) have `Changes`, the change about t
 ### Menus
 
 `MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `ChangePreview`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
+
+## 🖐️ MusselGanttDragSource
+
+Wraps HTML of the app, such as a row of a list, so that it can be dragged to the timeline of a view to add a task. It does not name a view: the view under the pointer takes it. Other attributes such as `class` and `id` go to the root element, which has the class `mussel-gantt-drag-source` and gets `data-attached` once its script is attached.  
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `Value` | `string?` | `null` | Passed to `TaskCorrector`, `TaskAdding` and `TaskAdded`. It is written in the DOM, so pass an ID and look the data up in the handler |
+| `Name` | `string?` | `null` | The name of the task, and the text of its preview and the ghost; without it, there is no ghost |
+| `Color` | `string?` | `null` | The CSS color of the task and its preview and the ghost (`#` hex, a name, a color function or `var(--…)`); other text is left out |
+| `Duration` | `double?` | `null` | The length of the task in `DurationUnit`; `0` makes a milestone. `null`, negative and non-finite values take one working day, or one working hour in the hour precision |
+| `DurationUnit` | `GanttDurationUnit?` | `null` | The unit of `Duration`; `null` uses the unit of durations shown by the view |
+| `ChildContent` | `RenderFragment?` | `null` | The content to drag from |
+
+The task starts at the unit under the pointer (the day, or the unit of the lower tier in the hour precision), or at the next start of working time, and `Duration` counts working time by the calendar of the task. While Alt is held, the start stays and `Duration` counts calendar days, or elapsed time in the hour precision. In the task view, the task goes after the row above the line between rows, as dragged rows do. In the resource view, it gets the resource of the row at 100% and goes to the end of the top level. The view adds it as it adds a task drawn on the empty row, with the operation `Drop`, and selects its name cell.  
+Over a view that takes it, a shadow of the task and the label of its dates show where it goes. Elsewhere, a ghost of one row with `Name` follows the pointer; it has the class `mussel-gantt-drag-ghost` and is added to `body`. When nothing takes the drop, or the drag is cancelled, the ghost returns to the source in 200 ms, or disappears at once with reduced motion or when the source is not shown.  
+On touch, the root gets `data-armed` from the long press until the drag ends, for the look of the app.  
 
 ## ⌨️ Commands
 
@@ -411,6 +429,8 @@ These are for the gantt only. Set them on `.mussel-gantt` or on a `class` given 
 | `--mussel-gantt-indicator`, `--mussel-gantt-indicator-size` | The off-screen indicators: their color (`--mussel-gantt-muted-text`) and size (8px) |
 | `--mussel-gantt-float-background`, `--mussel-gantt-float-shadow` | Popups, menus, the dialog, reasons and the change preview |
 
+The ghost of a drag source takes `--mussel-gantt-task-color` (when the source has no `Color`), `--mussel-gantt-font` and `--mussel-font-family` from the source, so set them on the source or a container of it, such as one with `mussel-gantt-colors`.  
+
 Classes from `TaskClass` and the state classes are on the bars, their baselines and the table rows. Set on such a class, `--mussel-gantt-baseline` changes the baseline of one task, and `--mussel-gantt-fill`, `--mussel-gantt-rest-mix`, `--mussel-gantt-frame-width`, `--mussel-gantt-frame-dash`, `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius` change one bar (milestones and one-day circles keep the height of the view), and `--mussel-gantt-text` and `--mussel-gantt-row-background` change one row with its bar label and its cells in exports.
 
 In forced colors (the high contrast of Windows), the view uses the system colors `Canvas`, `CanvasText`, `GrayText`, `Highlight` and `HighlightText` instead of these variables, colors set through classes included.
@@ -420,6 +440,8 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | `mussel-gantt` | The root of the view |
 | `data-attached` | Set on the root when JS is attached. The content is hidden until then |
 | `mussel-gantt-colors` | Set by the app on a container, such as a legend, to get the color variables of the gantt outside the view |
+| `mussel-gantt-drag-source`, `mussel-gantt-drag-ghost` | The root of a drag source, and its ghost in `body` |
+| `mussel-gantt-receiving`, `mussel-gantt-placing` | On the root while a drag source is over the view, and while it is over a place that takes it |
 | `mussel-gantt-row`, with `mussel-gantt-group`, `mussel-gantt-total`, `mussel-gantt-new`, `mussel-gantt-selected`, `mussel-gantt-resource` and `mussel-gantt-overallocated` | Table rows: groups, the total row, the empty row, selected rows, and the resource rows of the resource view with overallocated ones |
 | `mussel-gantt-cell`, with `mussel-gantt-active`, `mussel-gantt-range`, `mussel-gantt-issue` and `mussel-gantt-late` | Table cells: the active cell, the selected range, dates with violations and missed deadlines, and the progress of late tasks |
 | `mussel-gantt-task`, with `mussel-gantt-manual`, `mussel-gantt-bad` and `mussel-gantt-selected` | Bars: manual tasks, violations and selected bars |

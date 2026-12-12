@@ -1006,6 +1006,12 @@ rect.mussel-gantt-baseline-bar {
     stroke-dasharray: 4 2;
 }
 
+.mussel-gantt-ghost .mussel-gantt-label {
+    font: var(--mussel-gantt-font);
+    fill: var(--mussel-gantt-text);
+    dominant-baseline: central;
+}
+
 .mussel-gantt-tentative .mussel-gantt-rest,
 .mussel-gantt-tentative .mussel-gantt-diamond {
     stroke: var(--mussel-gantt-selection);
@@ -1110,6 +1116,16 @@ rect.mussel-gantt-baseline-bar {
 
 .mussel-gantt-refusing .mussel-gantt-scroller {
     cursor: not-allowed;
+}
+
+.mussel-gantt.mussel-gantt-receiving,
+.mussel-gantt.mussel-gantt-receiving * {
+    cursor: not-allowed;
+}
+
+.mussel-gantt.mussel-gantt-placing .mussel-gantt-body,
+.mussel-gantt.mussel-gantt-placing .mussel-gantt-body * {
+    cursor: copy;
 }
 
 .mussel-gantt-reorder-line {
@@ -1646,7 +1662,43 @@ rect.mussel-gantt-baseline-bar {
     margin-top: 4px;
 }
 
+.mussel-gantt-drag-source {
+    cursor: grab;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.mussel-gantt-drag-ghost {
+    position: fixed;
+    z-index: 10000;
+    overflow: hidden;
+    box-sizing: border-box;
+    max-width: 240px;
+    padding: 0 6px;
+    font: var(--mussel-gantt-font, 12px var(--mussel-font-family, "Segoe UI", system-ui, sans-serif));
+    line-height: 22px;
+    color: #ffffff;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background-color: var(--mussel-gantt-drag-color, var(--mussel-gantt-task-color, #2a78d6));
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+    opacity: 0.8;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+@supports (color: oklch(from red clamp(0.38, (0.75 - l) * infinity, 1) 0 0 / 1)) {
+    .mussel-gantt-drag-ghost {
+        color: oklch(from var(--mussel-gantt-drag-color, var(--mussel-gantt-task-color, #2a78d6)) clamp(0.38, (0.75 - l) * infinity, 1) 0 0 / 1);
+    }
+}
+
 @media (forced-colors: active) {
+    .mussel-gantt-drag-ghost {
+        border: 1px solid CanvasText;
+    }
+
     .mussel-gantt,
     .mussel-gantt-colors {
         --mussel-gantt-background: Canvas;

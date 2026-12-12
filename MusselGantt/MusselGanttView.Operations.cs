@@ -101,19 +101,23 @@ public sealed partial class MusselGanttView
             },
             async changes =>
             {
-                var args = new GanttTaskAddingEventArgs(task!, changes);
+                var args = new GanttTaskAddingEventArgs(GanttOperation.AddTask, task!, null, changes);
                 await TaskAdding.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            changes => TaskAdded.InvokeAsync(new GanttTaskAddedEventArgs(changes.After.Find(task!.Id) ?? task, changes))).ConfigureAwait(true);
+            changes => TaskAdded.InvokeAsync(new GanttTaskAddedEventArgs(GanttOperation.AddTask, changes.After.Find(task!.Id) ?? task, null, changes))).ConfigureAwait(true);
+        await SelectAddedAsync(result).ConfigureAwait(true);
+        return result;
+    }
+
+    private async Task SelectAddedAsync(ScriptCommitResult result)
+    {
         if (result.Accepted && (result.Id is { } id) && Gantt.Snapshot.Contains(id))
         {
             Prepare();
             await SetSelectionAsync(new GanttSelection { TaskIds = [id], ActiveTaskId = id, ActiveColumnId = NameColumnId() }).ConfigureAwait(true);
             await PushSelectionAsync().ConfigureAwait(true);
         }
-
-        return result;
     }
 
     internal Task<ScriptCommitResult> CommitConnectAsync(string predecessorId, string successorId, GanttDependencyType type, long startVersion, int rejectionsSeen, GanttSelection? selection)

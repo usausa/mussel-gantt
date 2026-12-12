@@ -21,6 +21,12 @@ public sealed class ScheduleParityTests
 
     private static readonly int[] HourMinutes = [0, 450, 480, 720, 750, 1020, 1320];
 
+    private static readonly (double Amount, GanttDurationUnit Unit)[] Durations =
+    [
+        (0, GanttDurationUnit.WorkingDays), (0.001, GanttDurationUnit.WorkingDays), (1, GanttDurationUnit.WorkingDays), (2.5, GanttDurationUnit.WorkingDays), (3, GanttDurationUnit.WorkingDays),
+        (0, GanttDurationUnit.WorkingHours), (1.5, GanttDurationUnit.WorkingHours), (6, GanttDurationUnit.WorkingHours), (90, GanttDurationUnit.WorkingMinutes), (0.4, GanttDurationUnit.WorkingMinutes), (0.7, GanttDurationUnit.WorkingMinutes)
+    ];
+
     public static string FixturePath => Path.Combine(TestPaths.Root, "MusselGantt.Tests", "js", "fixtures", "schedule.json");
 
     public static string HourFixturePath => Path.Combine(TestPaths.Root, "MusselGantt.Tests", "js", "fixtures", "hours.json");
@@ -198,6 +204,21 @@ public sealed class ScheduleParityTests
                     {
                         var right = Geometry.DoneRight(work, start, progress, work.Days(start, finish), dayPlace.Start(start), dayPlace.Finish(start, finish), dayPlace);
                         WriteRow(writer, Minutes(start), Minutes(finish), progress, Math.Round(DateOnly.FromDateTime(first).DayNumber + right, 6));
+                    }
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("drops");
+                var starts = HourDays.Select(day => (Hourly: false, Value: (long)DateOnly.FromDateTime(first).DayNumber + day)).Concat(picks.Select(static time => (Hourly: true, Value: Minutes(time))));
+                foreach (var (hourly, value) in starts)
+                {
+                    foreach (var (amount, unit) in Durations)
+                    {
+                        foreach (var alt in new[] { false, true })
+                        {
+                            var (start, finish, milestone) = MusselGanttView.DropRange(work, hourly, value, amount, unit, alt);
+                            WriteRow(writer, hourly ? 1 : 0, value, amount, (int)unit, alt ? 1 : 0, Minutes(start), Minutes(finish), milestone ? 1 : 0);
+                        }
                     }
                 }
 

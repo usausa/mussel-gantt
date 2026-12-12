@@ -1,0 +1,31 @@
+@page "/drop"
+
+<PageTitle>外から置く - MusselGantt</PageTitle>
+
+<div class="gantt-page with-tools">
+    <div class="page-tools">
+        <MudToggleGroup T="GanttViewMode" @bind-Value="mode" Size="Size.Small" Outlined="true" data-action="view-mode">
+            <MudToggleItem Value="GanttViewMode.Resources" Text="リソース" />
+            <MudToggleItem Value="GanttViewMode.Tasks" Text="タスク" />
+        </MudToggleGroup>
+    </div>
+    <div class="drop-page">
+        @if (works.Count > 0)
+        {
+            <div class="drop-list">
+                <span class="drop-heading">未定の作業</span>
+                @foreach (var work in works)
+                {
+                    <MusselGanttDragSource @key="work.Id" class="drop-item" Value="@work.Id" Name="@work.Name" Color="@work.Color" Duration="work.Duration">
+                        <span class="drop-swatch" style="--color: @(work.Color ?? DefaultColor)"></span>
+                        <span class="drop-name">@work.Name</span>
+                        <span class="drop-length">@(work.Duration)日</span>
+                    </MusselGanttDragSource>
+                }
+            </div>
+        }
+        <div class="gantt-host">
+            <MusselGanttView Gantt="gantt" @bind-ViewMode="mode" ShowTotalRow="true" TaskAdding="OnTaskAdding" TaskAdded="OnTaskAdded" />
+        </div>
+    </div>
+</div>

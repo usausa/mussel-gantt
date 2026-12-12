@@ -38,13 +38,19 @@ public sealed class GanttTaskChangedEventArgs : EventArgs
 
 public sealed class GanttTaskAddingEventArgs : EventArgs
 {
-    internal GanttTaskAddingEventArgs(GanttTask task, GanttChangedEventArgs changes)
+    internal GanttTaskAddingEventArgs(GanttOperation operation, GanttTask task, string? value, GanttChangedEventArgs changes)
     {
+        Operation = operation;
         Task = task;
+        Value = value;
         Changes = changes;
     }
 
+    public GanttOperation Operation { get; }
+
     public GanttTask Task { get; }
+
+    public string? Value { get; }
 
     public GanttChangedEventArgs Changes { get; }
 
@@ -55,13 +61,19 @@ public sealed class GanttTaskAddingEventArgs : EventArgs
 
 public sealed class GanttTaskAddedEventArgs : EventArgs
 {
-    internal GanttTaskAddedEventArgs(GanttTask task, GanttChangedEventArgs changes)
+    internal GanttTaskAddedEventArgs(GanttOperation operation, GanttTask task, string? value, GanttChangedEventArgs changes)
     {
+        Operation = operation;
         Task = task;
+        Value = value;
         Changes = changes;
     }
 
+    public GanttOperation Operation { get; }
+
     public GanttTask Task { get; }
+
+    public string? Value { get; }
 
     public GanttChangedEventArgs Changes { get; }
 }

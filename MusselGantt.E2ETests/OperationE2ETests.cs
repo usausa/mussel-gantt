@@ -142,6 +142,26 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await sample.WaitForSettledAsync(version);
 
         Assert.Equal("3", await sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='survey'][data-to='data']").GetAttributeAsync("data-type"));
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task MovingWhileLinkingKeepsOneTagAndEscapeRemovesIt(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var from = await sample.ShapeAsync("survey");
+        var to = await sample.ShapeAsync("data");
+        var tags = sample.Page.Locator(".mussel-gantt-tag");
+
+        await sample.Mouse.ClickAsync((float)(from[0] - 10), (float)(from[1] + (from[3] / 2)));
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-linking"));
+        await sample.Mouse.MoveAsync((float)(to[0] + 4), (float)(to[1] + (to[3] / 2)), new() { Steps = 10 });
+        await Expect(tags).ToHaveCountAsync(1);
+
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(sample.Root).Not.ToHaveClassAsync(new Regex("mussel-gantt-linking"));
+        await Expect(tags).ToHaveCountAsync(0);
     }
 
     [Theory]

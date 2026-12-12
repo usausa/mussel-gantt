@@ -321,7 +321,7 @@ public sealed partial class MusselGanttView
         return MusselGanttOptions.Fill(format.Length > 0 ? format : "{0}", pushed.ToString(CultureInfo.InvariantCulture));
     }
 
-    private CommitPlan Plan(GanttReason? reason, Action<SnapshotEditor> edit, string? createdId = null, DateOnly? date = null, GanttOperation? correction = null)
+    private CommitPlan Plan(GanttReason? reason, Action<SnapshotEditor> edit, string? createdId = null, DateOnly? date = null, GanttOperation? correction = null, string? dropValue = null)
     {
         if (reason is not null)
         {
@@ -334,7 +334,7 @@ public sealed partial class MusselGanttView
             var preview = Gantt.Preview(editor =>
             {
                 edit(editor);
-                Correct(editor, correction, source);
+                Correct(editor, correction, source, dropValue);
             });
             return preview.Refusal is { } refusal ? new CommitPlan(refusal, null, null) : new CommitPlan(null, preview, createdId);
         }
@@ -344,11 +344,11 @@ public sealed partial class MusselGanttView
         }
     }
 
-    private void Correct(SnapshotEditor editor, GanttOperation? operation, GanttSnapshot source)
+    private void Correct(SnapshotEditor editor, GanttOperation? operation, GanttSnapshot source, string? dropValue = null)
     {
         if ((operation is { } kind) && (TaskCorrector is { } corrector))
         {
-            editor.Correct(source, (before, after) => corrector(new GanttTaskCorrectionContext(kind, before, after, source)));
+            editor.Correct(source, (before, after) => corrector(new GanttTaskCorrectionContext(kind, before, after, source, dropValue)));
         }
     }
 

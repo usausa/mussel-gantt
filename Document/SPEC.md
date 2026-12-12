@@ -45,6 +45,7 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Change preview | Stopping a commit to draw what it moves in place, until the user confirms or cancels it |
 | Corrector | A function of the app that corrects a task an operation changed, before pushes are computed |
 | Fill handle | The small square at the bottom right of the selected cells. Dragging it up or down fills the cells it passes |
+| Drag source (`MusselGanttDragSource`) | HTML of the app, such as a row of a list, that can be dragged to the timeline to add a task |
 | Binding | Connecting the model to lists of the app's own objects. Changes are written to the objects, and changes of the objects are taken in |
 | Snapshot | The state of the model at one time. The model never changes in place: each change makes a new snapshot, and undo goes back to an earlier one |
 
@@ -73,10 +74,11 @@ With `MusselGantt.Core` alone, a server, a worker or a command-line tool can cre
 |---|---|
 | `MusselGanttView` | The view. It puts the table on the left and the timeline on the right, and handles cell editing, dragging bars, creating and editing dependencies, selection, scrolling and zooming |
 | `GanttCommandRegistry` | The command registry. Not a visual component. It holds the named operations (adding, deleting and indenting tasks, linking dependencies, undo and so on) and whether each is enabled |
+| `MusselGanttDragSource` | Wraps HTML of the app, such as a row of a list, so that a drag from it to the timeline of a view adds a task (Dropping from outside) |
 
 - A view works alone. The app adds tasks and dependencies through the API
 - Each view has a command registry. The keys of the view and the toolbar and menus of the app run the same commands. There are no toolbar, menu or property panel components (as in MusselDiagram)
-- A `ReadOnly` view takes no editing operations (cell editing, dragging bars, creating and editing dependencies, deleting). Selection, scrolling, zooming and tooltips stay
+- A `ReadOnly` view takes no editing operations (cell editing, dragging bars, creating and editing dependencies, deleting, drops). Selection, scrolling, zooming and tooltips stay
 
 The view takes its size from its parent element. The splitter between the table and the timeline divides the width between them.
 
@@ -793,7 +795,7 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - A click or a tap on a bar selects its task (Selection, commands and keys)
 - A double-click on a bar runs the "Task information" command (Table input)
 
-Changing parents by dragging across rows, asking the app during a drag whether it is allowed, movable ranges per task, and drops from outside are added later, when needed. The app corrects the dates of a commit with the corrector (Commit and validation).
+Changing parents by dragging across rows, asking the app during a drag whether it is allowed, and movable ranges per task are added later, when needed. The app corrects the dates of a commit with the corrector (Commit and validation).
 
 ## 🔗 Dependency lines
 
@@ -916,6 +918,31 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 - The preview shows in the row under the pointer (in its lane for a collapsed row) with the dates, progress and duration the drop gives on the calendar there, and the other rows of the same task move with it sideways. The view scrolls at its top and bottom edges
 - The dates move first, then the resource changes, and an automatic task places its finish again as when its resources change in the table (When a calendar changes in Scheduling). The commit goes as for other drags, with the change of assignments in `TaskChanging`, and is refused as changed when the rows have changed since the drag started. A task with progress can change too. Changing the resource also needs the permission of other fields, and without it the bar moves only sideways
 - Several selected bars move together only sideways. Changing resources takes one bar
+
+## 🖐️ Dropping from outside
+
+Wrapping HTML of the app, such as a row of a list of work not yet planned, in `MusselGanttDragSource` lets the user drag it to the timeline of a view to add a task, in the form of MusselCalendar. Added in 2.1.0.
+
+### Drag sources
+
+- A drag source holds a value (a string, such as the ID of the item in the app), a name, a color, and a duration with its unit. It takes no view: the view under the pointer takes the drag, again each time the pointer enters it, so one drag source places into any view
+- With the mouse and the pen, the drag starts after moving 4 px. On touch, it starts by moving after a long press (400 ms), and moving before that scrolls the page. Esc, a second finger, a lost focus of the window and a move without the button cancel it
+- Outside a view that takes it, a ghost of one row with the name follows the pointer in the color of the source (none without a name). When the drop is not taken or the drag is canceled, the ghost returns to the source in 200 ms, and disappears at once with reduced motion or when the source is not shown
+
+### Where the task goes
+
+- A view takes the drag over its timeline, the empty row included. Over its other parts (the table, the time scale and the total row), the not-allowed cursor shows and a release adds nothing. A read-only view, a view with `DropEnabled` off or without the timeline, a view of a Gantt bound to a read-only list of tasks, and a view in another operation, awaiting a commit (`Wait`) or showing the change preview do not take it. A filter does not stop it
+- The task starts at the unit under the pointer: the day in the day precision, and the unit of the lower tier in the hour precision (the day at tiers of days or coarser). A start in non-working time goes to the next start of working time, and in the hour precision so does a start at the end of working time, except for a milestone. The finish counts the duration in working time by the calendar of the task. While Alt is held, nothing snaps to working time, and the duration counts calendar days (elapsed time in the hour precision), as when dragging bars (Snapping)
+- A duration of 0 makes a milestone. Without a duration, or with a negative one, the task takes one working day, or one working hour in the hour precision. Without a unit, the duration is in the unit of the duration column
+- In the task view, a line between rows shows the place, as when dragging rows: after the row above the line under the same parent, or the first child when that row is an expanded group. Over the empty row, the line is at its top. Under a task whose "other fields" are turned off, the line turns red, the reason shows beside the pointer, and a release adds nothing
+- In the resource view, the task gets the resource of the row under the pointer at 100% (none on the unassigned row) and goes to the end of the top level. Its finish also counts the calendar of that resource
+
+### Preview and commit
+
+- Over a place that takes it, the copy cursor shows, with a shadow of the new task (a bar, or a diamond for a milestone, with the name and color) and the label of its start, finish and duration as when dragging bars. Within 40 px of the edges of the timeline, the time and the rows scroll, but only after the pointer has been inside the timeline away from the edges since it entered the view
+- On release, the item, the place and the version of the rows go to C# once. The view commits the cell being edited first and takes the focus. C# places the task again with the same rules, and refuses the drop as changed when the rows have changed since the drag started
+- The task is added with the same commit as a task drawn on the empty row: the corrector, the change preview, `TaskAdding` and `TaskAdded`, and one undo step (Commit and validation). The operation is `Drop`, and the value of the drag source goes to the corrector and to both events, for the app to fill the new task and to remove the item from its list
+- The shadow stays until the answer, and the name cell of the added task gets selected. On rejection, the reason shows at the point of the release
 
 ## 🎨 Colors
 
@@ -1114,7 +1141,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 |---|---|---|
 | Dragging bars and keys (move, start, finish, progress) | `TaskChanging` | `TaskChanged` |
 | Cell commits (pastes, the ranges of Ctrl+D and Ctrl+Enter, fills, and input into the empty row included) | `CellCommitting` | `CellCommitted` |
-| Adding a task by dragging on the empty row | `TaskAdding` | `TaskAdded` |
+| Adding a task by dragging on the empty row, and dropping a drag source | `TaskAdding` | `TaskAdded` |
 | Creating a dependency (by dragging or by two clicks) | `Connecting` | `Connected` |
 | Reconnecting | `Reconnecting` | `Reconnected` |
 | Editing in the dependency dialog | `DependencyCommitting` | `DependencyCommitted` |
@@ -1123,15 +1150,15 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 | Dragging rows | `TaskReordering` | `TaskReordered` |
 
 - The before events carry what will be written, and the after events what was written and the snapshot. Tasks and dependencies deleted along with it are included
-- The cell events carry the operation: `Fill` for fills, otherwise `Cell`
+- The cell events carry the operation: `Fill` for fills, otherwise `Cell`. So do the adding events: `Drop`, with the value of the drag source, for drops, otherwise `AddTask`
 - The insert, indent, outdent, move up and down, link, unlink, automatic and manual, and reschedule commands raise no before or after events, but still pass the rules. To stop them, disable the command (Selection, commands and keys). The change preview still shows for them, except for reschedule
 - Undo and redo pass neither the rules nor the before and after events (Undo)
 - An exception from a handler reaches `ErrorBoundary`, as with an ordinary Blazor event, and JS gets a failure
 
 ### Correcting tasks
 
-- `TaskCorrector` of the view is a synchronous function. It gets the operation, the task before (`null` for a new task), the task after the operation and the snapshot, and returns the task to use, made with `with`. It is the `Corrector` of MusselSheet, returning a task instead of a value. Added in 1.4.0
-- It is called for each task the operation changes directly: dragging bars (move, start, finish, progress), the keys and commands that move tasks or change their finish, cell commits (pastes, Ctrl+D, Ctrl+Enter and input into the empty row included), fills, and new tasks (drawn on the empty row, the insert command and pasted tasks). The operation tells them apart (`Command` for the insert command, `Fill` for fills). The order of the calls is not fixed
+- `TaskCorrector` of the view is a synchronous function. It gets the operation, the task before (`null` for a new task), the task after the operation, the snapshot and, for a drop, the value of the drag source, and returns the task to use, made with `with`. It is the `Corrector` of MusselSheet, returning a task instead of a value. Added in 1.4.0
+- It is called for each task the operation changes directly: dragging bars (move, start, finish, progress), the keys and commands that move tasks or change their finish, cell commits (pastes, Ctrl+D, Ctrl+Enter and input into the empty row included), fills, and new tasks (drawn on the empty row, dropped, the insert command and pasted tasks). The operation tells them apart (`Command` for the insert command, `Fill` for fills, `Drop` for drops). The order of the calls is not fixed
 - It is not called for pushed successors and group roll-ups, moving rows, indenting, outdenting, moving up and down, automatic and manual, linking and unlinking, the dependency dialog, deleting (clearing cells with Delete included, as in MusselSheet), undo and redo, writes of the app and what a binding takes in, loading, and rescheduling
 - Pushes and roll-ups are computed from the corrected tasks, so the before event, what is written and the undo step all have the corrected values, and `Gantt.Changed` comes once. Since the start and the finish come back together, a corrector can move a task and keep its duration. It gets the operation and the task before, so it can correct in the direction the task moved (so that Alt+→ is not stuck)
 - A changed ID or parent refuses the operation. The corrected task passes the rules again: a finish before the start is refused as such, and other breaks (the dates of a milestone, progress out of range, a color, resources) as not allowed. The corrector is called for groups too, to correct their names and notes, but their corrected dates and progress are not used, since they come from the children
@@ -1447,6 +1474,7 @@ The keyboard and screen readers work through the table. The timeline shows the s
 - Bars and lines take no focus. Dependencies are created and edited in the predecessor column of the table
 - The change preview takes the focus on Confirm when it shows. Enter confirms, Esc cancels, and Tab moves between the buttons (Commit and validation)
 - The focus shows as the frame of the active cell of the table and the frame of the selected bar
+- No key places a drag source. The app adds the same tasks with its own buttons through the API
 
 ### ARIA and screen readers
 

@@ -69,7 +69,8 @@ public enum GanttOperation
     Cell,
     Command,
     Reorder,
-    Fill
+    Fill,
+    Drop
 }
 
 public enum GanttValidationMode
@@ -126,12 +127,13 @@ public sealed record GanttMarker
 
 public sealed class GanttTaskCorrectionContext
 {
-    internal GanttTaskCorrectionContext(GanttOperation operation, GanttTask? before, GanttTask after, GanttSnapshot snapshot)
+    internal GanttTaskCorrectionContext(GanttOperation operation, GanttTask? before, GanttTask after, GanttSnapshot snapshot, string? value)
     {
         Operation = operation;
         Before = before;
         After = after;
         Snapshot = snapshot;
+        Value = value;
     }
 
     public GanttOperation Operation { get; }
@@ -141,4 +143,6 @@ public sealed class GanttTaskCorrectionContext
     public GanttTask After { get; }
 
     public GanttSnapshot Snapshot { get; }
+
+    public string? Value { get; }
 }

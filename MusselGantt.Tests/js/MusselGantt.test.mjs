@@ -9,7 +9,7 @@ import {
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newTimes,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
-    recountTimes, shiftRangeTimes
+    recountTimes, shiftRangeTimes, dropAmount, dropRange
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
@@ -622,4 +622,31 @@ test('progress in hours counts the working time under the pointer', () => {
     assert.equal(timeProgressAt(calendar, task, at(first, 7)), 0);
     assert.equal(timeProgressAt(calendar, task, at(first + 2, 9)), 100);
     assert.equal(timeProgressAt(calendar, { start: at(first, 18), finish: at(first, 20) }, at(first, 19)), 50);
+});
+
+test('a dropped task starts and ends where the C# code puts it', () => {
+    for (const item of hours.calendars) {
+        const pair = { day: createCalendar(item.calendar), time: createTimeCalendar(item.calendar) };
+        for (const [hourly, value, amount, unit, alt, start, finish, milestone] of item.drops) {
+            assert.deepEqual(dropRange(pair, hourly === 1, value, amount, unit, alt === 1), { start, finish, milestone: milestone === 1 }, `${item.name} ${hourly} ${value} ${amount} ${unit} ${alt}`);
+        }
+    }
+});
+
+test('a drop without a usable duration takes one working day or one working hour', () => {
+    assert.deepEqual(dropAmount(null, null, false, 0), { amount: 1, unit: 0 });
+    assert.deepEqual(dropAmount(null, 2, true, 2), { amount: 1, unit: 1 });
+    assert.deepEqual(dropAmount(-1, 0, false, 1), { amount: 1, unit: 0 });
+    assert.deepEqual(dropAmount(Number.NaN, 0, true, 0), { amount: 1, unit: 1 });
+    assert.deepEqual(dropAmount(3, null, false, 1), { amount: 3, unit: 1 });
+    assert.deepEqual(dropAmount(0, 2, false, 0), { amount: 0, unit: 2 });
+});
+
+test('a day off starts and ends on the nominal working day', () => {
+    assert.deepEqual(createTimeCalendar({ off: [0, 6], nominal: [540, 1080] }).nominal, [540, 1080]);
+    assert.deepEqual(createTimeCalendar({ off: [0, 6] }).nominal, [480, 720, 780, 1020]);
+    assert.deepEqual(createTimeCalendar({ off: [0, 1, 2, 3, 4, 5, 6] }).nominal, [0, 1440]);
+    const pair = { day: createCalendar({ off: [0, 6] }), time: createTimeCalendar({ off: [0, 6], nominal: [540, 1080] }) };
+    assert.deepEqual(dropRange(pair, false, first + 5, 1, 0, true), { start: at(first + 5, 9), finish: at(first + 5, 18), milestone: false });
+    assert.deepEqual(dropRange(pair, false, first + 5, 1, 0, false), { start: at(first + 7, 8), finish: at(first + 7, 17), milestone: false });
 });

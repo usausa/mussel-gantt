@@ -175,7 +175,7 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public Task WaitForGanttAsync() =>
         page.WaitForFunctionAsync(
-            "() => { const roots = document.querySelectorAll('.mussel-gantt'); return (roots.length > 0) && [...roots].every((root) => root.hasAttribute('data-attached')); }",
+            "() => { const roots = document.querySelectorAll('.mussel-gantt, .mussel-gantt-drag-source'); return (roots.length > 0) && [...roots].every((root) => root.hasAttribute('data-attached')); }",
             null,
             new() { Timeout = 30_000 });
 

@@ -260,7 +260,7 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return new ScriptCalendar(off, days, names, colors) { WeekTimes = week, DayTimes = times };
+        return new ScriptCalendar(off, days, names, colors) { WeekTimes = week, DayTimes = times, Nominal = Bounds(work.NominalTimes) };
 
         static List<int> Bounds(ImmutableArray<GanttWorkingTime> list)
         {
@@ -319,7 +319,8 @@ public sealed partial class MusselGanttView
             Hourly = Hourly,
             MaxDayWidth = ClampDayWidth(ShownMaxDayWidth),
             DurationUnit = (int)ShownDurationUnit,
-            ByResource = ByResource
+            ByResource = ByResource,
+            Drops = Drops
         };
 
     private List<string> ResourceNames() => [.. snapshot.Resources.Select(static x => x.Name)];

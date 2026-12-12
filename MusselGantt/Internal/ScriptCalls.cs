@@ -111,6 +111,8 @@ internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool D
     public int DurationUnit { get; init; }
 
     public bool ByResource { get; init; }
+
+    public bool Drops { get; init; }
 }
 
 internal sealed record ScriptInitial(ScriptState State, ScriptCalendar Calendar, IReadOnlyList<string> Resources, IReadOnlyList<string> CalendarNames, ScriptTexts Texts, IReadOnlyList<ScriptCommand> Commands);
@@ -124,6 +126,8 @@ internal sealed record ScriptCalendar(IReadOnlyList<int> Off, IReadOnlyList<int>
     public IReadOnlyList<IReadOnlyList<int>> WeekTimes { get; init; } = [];
 
     public IReadOnlyList<int> DayTimes { get; init; } = [];
+
+    public IReadOnlyList<int> Nominal { get; init; } = [];
 }
 
 internal sealed record ScriptTexts
@@ -210,6 +214,10 @@ internal sealed record ScriptMove(int Count, string? Reason, IReadOnlyList<Scrip
 
 internal sealed record ScriptDrops(string Marks, IReadOnlyList<int> Calendars, IReadOnlyList<ScriptCalendar> Definitions);
 
+internal sealed record ScriptExternal(IReadOnlyList<ScriptRefusal> Refused, IReadOnlyList<int> Calendars, IReadOnlyList<ScriptCalendar> Definitions);
+
+internal sealed record ScriptDropItem(string? Value, string? Name, string? Color, double? Duration, GanttDurationUnit? Unit);
+
 internal sealed record ScriptDependency(string PredecessorId, string SuccessorId, string Predecessor, string Successor, int Type, string Lag);
 
 internal sealed record ScriptExportOptions
@@ -241,6 +249,7 @@ internal sealed record ScriptExportOptions
 [JsonSerializable(typeof(ScriptReorder))]
 [JsonSerializable(typeof(ScriptMove))]
 [JsonSerializable(typeof(ScriptDrops))]
+[JsonSerializable(typeof(ScriptExternal))]
 [JsonSerializable(typeof(ScriptDependency))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(ScriptExportOptions))]
@@ -273,6 +282,8 @@ internal static class ScriptJson
     public static JsonElement ToElement(ScriptMove value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptMove);
 
     public static JsonElement ToElement(ScriptDrops value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDrops);
+
+    public static JsonElement ToElement(ScriptExternal value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptExternal);
 
     public static JsonElement ToElement(ScriptDependency value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDependency);
 

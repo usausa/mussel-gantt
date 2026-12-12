@@ -64,6 +64,9 @@ const SvgNamespace = 'http://www.w3.org/2000/svg';
 const Permission = { dates: 1, progress: 2, dependencies: 4, other: 8, constraints: 16, all: 31 };
 const ElementKind = { bar: 0, row: 1, dependency: 2, background: 3 };
 const LinkTypeNames = ['FS', 'SS', 'FF', 'SF'];
+const ReturnDuration = 200;
+const GhostNames = ['--mussel-gantt-task-color', '--mussel-gantt-font', '--mussel-font-family'];
+const views = new Map();
 
 export function band(width, limits) {
     for (let i = 0; i < limits.length; i++) {
@@ -553,7 +556,8 @@ export function createTimeCalendar(info) {
         onWorking,
         snap: (minutes, side) => (side === 'point' ? (onWorking(minutes) ? minutes : at(work(minutes), 'start')) : at(work(minutes), side)),
         addDays: (minutes, count, side) => atDays(days(minutes) + count, resolve(minutes, side)),
-        addWork: (minutes, count, side) => at(work(minutes) + count, resolve(minutes, side))
+        addWork: (minutes, count, side) => at(work(minutes) + count, resolve(minutes, side)),
+        nominal: info?.nominal?.length > 0 ? info.nominal : (week.find(x => x.length > 0) ?? FullDayTimes)
     };
 }
 
@@ -666,6 +670,50 @@ function calendarPair(info) {
 function endDayOf(minutes) {
     const day = Math.floor(minutes / DayMinutes);
     return (minutes > 0) && (minutes === day * DayMinutes) ? day - 1 : day;
+}
+
+export function dropAmount(duration, unit, hourly, shownUnit) {
+    return (duration !== null) && Number.isFinite(duration) && (duration >= 0)
+        ? { amount: duration, unit: unit ?? shownUnit }
+        : { amount: 1, unit: hourly ? 1 : 0 };
+}
+
+export function dropRange(pair, hourly, value, amount, unit, calendarDays) {
+    const calendar = pair.time;
+    const days = unit === 0;
+    const minutes = days ? 0 : Math.round(unit === 1 ? amount * 60 : amount);
+    const milestone = days ? amount === 0 : minutes === 0;
+    let day = value;
+    let start;
+    if (hourly) {
+        start = calendarDays ? value : calendar.snap(value, milestone ? 'point' : 'start');
+    } else {
+        day = calendarDays ? value : pair.day.add(value, 0);
+        start = dayEdge(calendar, day, false);
+    }
+
+    if (milestone) {
+        return { start, finish: start, milestone };
+    }
+
+    let finish;
+    if (!days) {
+        finish = calendarDays ? start + minutes : calendar.addWork(start, minutes, 'finish');
+    } else if (!calendarDays) {
+        finish = Math.max(start, calendar.addDays(start, amount, 'finish'));
+    } else if (hourly) {
+        finish = start + Math.round(amount * DayMinutes);
+    } else {
+        finish = dayEdge(calendar, day + Math.ceil(amount) - 1, true);
+    }
+
+    return { start, finish, milestone };
+}
+
+function dayEdge(calendar, day, end) {
+    const bounds = calendar.bounds(day);
+    const times = bounds.length > 0 ? bounds : calendar.nominal;
+    return (day * DayMinutes) + (end ? times[times.length - 1] : times[0]);
 }
 
 export function dayDonePosition(calendar, task, times, progress) {
@@ -1433,6 +1481,13 @@ export function attach(root, dotnet, options, initial) {
     };
 }
 
+export function attachSource(element) {
+    const source = new DragSource(element);
+    return {
+        dispose: () => source.dispose()
+    };
+}
+
 function wheelDelta(e, size) {
     if (e.deltaMode === 1) {
         return 16;
@@ -1539,6 +1594,7 @@ class GanttView {
         this.calendarInfo = initial.calendar;
         this.popup = null;
         this.drop = null;
+        this.external = null;
         this.exports = new Map();
         this.exportCount = 0;
         this.textSize = BaseTextSize;
@@ -1585,6 +1641,7 @@ class GanttView {
         this.scroller.scrollLeft = options.scrollX;
         this.scroller.scrollTop = options.scrollTop;
         this.request();
+        views.set(root, this);
         root.setAttribute('data-attached', '');
     }
 
@@ -1595,6 +1652,11 @@ class GanttView {
 
     dispose() {
         this.disposed = true;
+        if (views.get(this.root) === this) {
+            views.delete(this.root);
+        }
+
+        this.loseExternal();
         for (const remove of this.listeners) {
             remove();
         }
@@ -1709,6 +1771,7 @@ class GanttView {
 
         this.drawOverlay();
         this.placeSink();
+        this.refreshExternal();
     }
 
     setCalendar(info) {
@@ -1818,6 +1881,7 @@ class GanttView {
                 this.request();
                 this.placeSink();
                 this.placeReorders();
+                this.updateExternal();
                 this.placeIndicators();
                 if (this.drag?.kind === 'fill') {
                     this.placeFillFrame(this.drag);
@@ -1926,6 +1990,7 @@ class GanttView {
         }
 
         this.placeReorders();
+        this.refreshExternal();
         this.placeIndicators();
         this.refreshActive();
         this.applySelection();
@@ -2756,7 +2821,7 @@ class GanttView {
     }
 
     hover(e) {
-        if (e.pointerType === 'touch') {
+        if ((e.pointerType === 'touch') || this.external) {
             return;
         }
 
@@ -3214,18 +3279,18 @@ class GanttView {
         return false;
     }
 
-    tag(text, x, y, bad, count) {
+    tag(text, x, y, bad, count, holder = this.drag) {
         const client = this.clientOf(x, y);
-        return this.clientTag(text, client.x, client.y, bad, count);
+        return this.clientTag(text, client.x, client.y, bad, count, holder);
     }
 
-    clientTag(text, x, y, bad, count) {
-        let tag = this.drag?.tag;
+    clientTag(text, x, y, bad, count, holder = this.drag) {
+        let tag = holder?.tag;
         if (!tag) {
             tag = html('div', 'mussel-gantt-tag');
             this.float().append(tag);
-            if (this.drag) {
-                this.drag.tag = tag;
+            if (holder) {
+                holder.tag = tag;
             }
         }
 
@@ -3845,7 +3910,7 @@ class GanttView {
         const typeName = target ? LinkTypeNames[target.type] : '';
         const names = drag.fixedIsPredecessor ? [fixedName, targetName] : [targetName, fixedName];
         const text = target?.reason ? target.reason : target ? `${names[0]} → ${names[1]} (${typeName})` : fixedName;
-        this.tag(text, p.x + 12, p.y + 12, Boolean(target?.reason));
+        this.tag(text, p.x + 12, p.y + 12, Boolean(target?.reason), 0, drag);
     }
 
     taskName(id) {
@@ -4284,6 +4349,284 @@ class GanttView {
         this.edgeFrame = 0;
     }
 
+    accepts() {
+        return Boolean(this.state.drops) && this.editable() && !this.drag && !this.press && !this.linking && !this.pinch && (this.editState !== 'committing') && Boolean(this.part('body'));
+    }
+
+    enterExternal(carry) {
+        this.setHovered(null);
+        this.setCursor('');
+        this.external = { carry, x: 0, y: 0, alt: false, ready: false, target: null, shadow: null, line: null, tag: null, rows: null, step: null, frame: 0 };
+        this.root.classList.add('mussel-gantt-receiving');
+    }
+
+    moveExternal(x, y, alt) {
+        const ex = this.external;
+        ex.x = x;
+        ex.y = y;
+        ex.alt = alt;
+        this.updateExternal();
+        if (!ex.ready) {
+            const area = this.timelineArea();
+            ex.ready = (x >= area.left) && (x < area.right) && (y >= area.top) && (y < area.bottom) && !this.externalStep(ex);
+        }
+
+        ex.step = ex.ready ? this.externalStep(ex) : null;
+        if (!ex.step) {
+            cancelAnimationFrame(ex.frame);
+            ex.frame = 0;
+        } else if (!ex.frame) {
+            const tick = () => {
+                if ((this.external !== ex) || !ex.step) {
+                    ex.frame = 0;
+                    return;
+                }
+
+                this.scroller.scrollLeft += ex.step.dx;
+                this.scroller.scrollTop += ex.step.dy;
+                this.updateExternal();
+                ex.frame = requestAnimationFrame(tick);
+            };
+            ex.frame = requestAnimationFrame(tick);
+        }
+
+        return Boolean(ex.target) && !ex.target.reason;
+    }
+
+    timelineArea(d = this.data()) {
+        const rect = this.scroller.getBoundingClientRect();
+        return {
+            left: rect.left + this.tableWidth(),
+            right: rect.left + this.scroller.clientWidth,
+            top: rect.top + (d.rowHeight * 2),
+            bottom: rect.top + this.scroller.clientHeight,
+            head: rect.top
+        };
+    }
+
+    externalStep(ex) {
+        const area = this.timelineArea();
+        if ((ex.x < area.left) || (ex.x >= area.right) || (ex.y < area.head) || (ex.y >= area.bottom)) {
+            return null;
+        }
+
+        const dx = edgeScroll(ex.x, area.left, area.right);
+        const dy = edgeScroll(ex.y, area.top, area.bottom);
+        return (dx === 0) && (dy === 0) ? null : { dx, dy };
+    }
+
+    externalRows(ex, stamp) {
+        if (ex.rows?.stamp !== stamp) {
+            const holder = { stamp, value: null };
+            ex.rows = holder;
+            this.call('ExternalRows', stamp).then(value => {
+                holder.value = { refused: value?.refused ?? [], calendars: value?.calendars ?? [], definitions: (value?.definitions ?? []).map(calendarPair) };
+                if ((this.external === ex) && (ex.rows === holder)) {
+                    this.updateExternal();
+                }
+            });
+        }
+
+        return ex.rows.value;
+    }
+
+    externalTarget(ex) {
+        const body = this.part('body');
+        if (!body || !this.layers?.ghosts) {
+            return null;
+        }
+
+        const d = this.data();
+        const area = this.timelineArea(d);
+        if ((ex.x < area.left) || (ex.x >= area.right) || (ex.y < area.top) || (ex.y >= area.bottom)) {
+            return null;
+        }
+
+        const rect = body.getBoundingClientRect();
+        const p = { x: ex.x - rect.left, y: ex.y - rect.top };
+        const row = this.rowAt(p.y);
+        const total = this.state.total ? 1 : 0;
+        if ((row < total) || (row >= d.rows)) {
+            return null;
+        }
+
+        const rows = this.externalRows(ex, d.rowStamp);
+        const size = this.state.hourly ? (this.timeUnit(d) || DayMinutes) : 1;
+        const value = Math.floor(this.valueAt(p.x, d) / size) * size;
+        if (this.state.byResource) {
+            const units = unitTop(d.tops, row + 1) - unitTop(d.tops, row);
+            const lane = Math.max(0, Math.min(units - 1, Math.floor((p.y - this.rowTop(row, d)) / d.rowHeight)));
+            const index = rows?.calendars[row] ?? -1;
+            return { row, value, stamp: d.rowStamp, reason: runAt(rows?.refused, row)?.reason ?? null, pair: index >= 0 ? rows.definitions[index] : null, boundary: null, top: this.rowTop(row, d) + (lane * d.rowHeight) };
+        }
+
+        const first = Math.max(total, Math.ceil((area.top - rect.top) / d.rowHeight));
+        const last = Math.min(d.rows - (this.state.adds ? 1 : 0), Math.floor((area.bottom - rect.top) / d.rowHeight));
+        if (last < first) {
+            return null;
+        }
+
+        const k = reorderBoundary(p.y, d.rowHeight, first, last);
+        const above = k - 1 >= total ? k - 1 : -1;
+        const element = above >= 0 ? this.tableRow(above) : null;
+        const level = element ? reorderLevel(Number(element.getAttribute('aria-level')), element.getAttribute('aria-expanded') === 'true') : 0;
+        const reason = above >= 0 ? (runAt(rows?.refused, above)?.reason ?? null) : null;
+        return { row: above, value, stamp: d.rowStamp, reason, pair: null, boundary: { k, level }, top: Math.max(0, this.rowTop(k, d) - (d.rowHeight / 2)) };
+    }
+
+    updateExternal() {
+        const ex = this.external;
+        if (!ex) {
+            return;
+        }
+
+        const target = this.externalTarget(ex);
+        ex.target = target;
+        this.root.classList.toggle('mussel-gantt-placing', Boolean(target) && !target.reason);
+        if (target && !target.reason) {
+            this.shapeExternal(ex, target);
+        } else {
+            ex.shadow?.remove();
+            ex.shadow = null;
+            if (target) {
+                this.clientTag(target.reason, ex.x + 12, ex.y + 12, true, 0, ex);
+            } else {
+                ex.tag?.remove();
+                ex.tag = null;
+            }
+        }
+
+        if (target?.boundary && this.part('table')) {
+            if (!ex.line) {
+                ex.line = html('div', 'mussel-gantt-reorder-line');
+                this.float().append(ex.line);
+            }
+
+            ex.line.classList.toggle('mussel-gantt-reorder-bad', Boolean(target.reason));
+            ex.line.reorder = target.boundary;
+            this.placeReorder(ex.line);
+        } else {
+            ex.line?.remove();
+            ex.line = null;
+        }
+    }
+
+    shapeExternal(ex, target) {
+        const d = this.data();
+        const hourly = this.state.hourly;
+        const carry = ex.carry;
+        const pair = target.pair ?? { day: this.calendar, time: this.timeCalendar };
+        const { amount, unit } = dropAmount(carry.duration, carry.unit, hourly, this.state.durationUnit ?? 0);
+        const range = dropRange(pair, hourly, target.value, amount, unit, ex.alt);
+        let start = range.start;
+        let finish = range.finish;
+        if (!hourly) {
+            start = Math.floor(range.start / DayMinutes);
+            finish = range.milestone ? start : Math.max(start, endDayOf(range.finish));
+        }
+
+        let shadow = ex.shadow;
+        if (!shadow?.isConnected || (shadow.milestone !== range.milestone)) {
+            shadow?.remove();
+            shadow = svg('g', range.milestone ? 'mussel-gantt-task mussel-gantt-milestone mussel-gantt-ghost' : 'mussel-gantt-task mussel-gantt-ghost');
+            shadow.milestone = range.milestone;
+            if (carry.color) {
+                shadow.style.setProperty('--mussel-gantt-c', carry.color);
+            }
+
+            shadow.append(svg('rect', range.milestone ? 'mussel-gantt-diamond' : 'mussel-gantt-rest'));
+            if (carry.name) {
+                const label = svg('text', 'mussel-gantt-label');
+                label.textContent = carry.name;
+                shadow.append(label);
+            }
+
+            this.layers.ghosts.append(shadow);
+            ex.shadow = shadow;
+        }
+
+        shadow.setAttribute('transform', `translate(0,${target.top})`);
+        const left = this.startX(start, d);
+        const shape = shadow.firstChild;
+        let right;
+        if (range.milestone) {
+            const center = left + (hourly ? 0 : d.dayWidth / 2);
+            shape.setAttribute('transform', `translate(${center},${d.rowHeight / 2}) rotate(45)`);
+            right = center + (d.rowHeight * this.barHeight / 2);
+        } else {
+            right = this.finishX(finish, d);
+            shape.setAttribute('x', left);
+            shape.setAttribute('width', Math.max(0, right - left));
+        }
+
+        const label = shadow.querySelector('.mussel-gantt-label');
+        label?.setAttribute('x', right + 6);
+        label?.setAttribute('y', d.rowHeight / 2);
+        const text = this.rangeText(start, finish, range.milestone, { calendars: pair }, 'move', ex.alt, hourly ? null : [range.start, range.finish]);
+        this.tag(text, left, target.top + (d.rowHeight * (1 - this.barHeight) / 2), false, 0, ex);
+    }
+
+    leaveExternal() {
+        const ex = this.external;
+        if (!ex) {
+            return;
+        }
+
+        this.external = null;
+        cancelAnimationFrame(ex.frame);
+        ex.shadow?.remove();
+        ex.line?.remove();
+        ex.tag?.remove();
+        this.root.classList.remove('mussel-gantt-receiving', 'mussel-gantt-placing');
+    }
+
+    loseExternal() {
+        const carry = this.external?.carry;
+        this.leaveExternal();
+        carry?.source.lost(this);
+    }
+
+    refreshExternal() {
+        if (!this.external) {
+            return;
+        }
+
+        if (this.accepts()) {
+            this.updateExternal();
+        } else {
+            this.loseExternal();
+        }
+    }
+
+    dropExternal() {
+        const ex = this.external;
+        if (!ex) {
+            return false;
+        }
+
+        this.updateExternal();
+        const { target, shadow, line, carry } = ex;
+        ex.shadow = null;
+        ex.line = null;
+        this.leaveExternal();
+        const point = { x: ex.x, y: ex.y };
+        if (!target || target.reason) {
+            shadow?.remove();
+            line?.remove();
+            this.showReason(target?.reason, point);
+            return false;
+        }
+
+        if (this.isEditing()) {
+            this.commitEdit(null, true);
+        }
+
+        this.focus();
+        const entry = this.entry(line ? [shadow, line] : [shadow], [], point);
+        this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitDropAsync', carry.value, carry.name, carry.color, carry.duration, carry.unit, target.value, ex.alt, target.row, target.stamp, this.rejections, this.selectionPayload()));
+        return true;
+    }
+
     entry(ghosts, hidden, point) {
         return { ghosts, hidden, point, version: null };
     }
@@ -4399,6 +4742,7 @@ class GanttView {
         if (!this.preview) {
             this.cancelDrag();
             this.cancelLinking();
+            this.loseExternal();
             this.closeMenu();
             if (this.isEditing()) {
                 this.finishEdit();
@@ -6717,5 +7061,261 @@ class GanttView {
             this.setLive(name, `${width}px`, [this.scroller], `${width}px`);
             this.call('SetColumnWidthAsync', cell.dataset.col, width);
         });
+    }
+}
+
+function viewAt(x, y) {
+    const root = document.elementFromPoint(x, y)?.closest('.mussel-gantt');
+    const view = root ? views.get(root) : null;
+    return view?.accepts() ? view : null;
+}
+
+function returnGhost(ghost, source, from) {
+    const rect = source.isConnected ? source.getBoundingClientRect() : null;
+    if (!rect || (rect.width === 0) || (rect.height === 0) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        ghost.remove();
+        return;
+    }
+
+    ghost.hidden = false;
+    const x = rect.left + (rect.width / 2) - from.x;
+    const y = rect.top + (rect.height / 2) - from.y;
+    const animation = ghost.animate([{ translate: '0 0' }, { translate: `${x}px ${y}px` }], { duration: ReturnDuration, easing: 'ease-out' });
+    const remove = () => ghost.remove();
+    animation.onfinish = remove;
+    animation.oncancel = remove;
+}
+
+class DragSource {
+    constructor(element) {
+        this.element = element;
+        this.carry = null;
+        this.stop = null;
+        this.armed = false;
+        this.onDown = e => this.down(e);
+        this.onTouchMove = e => {
+            if (this.armed) {
+                e.preventDefault();
+            }
+        };
+        element.addEventListener('pointerdown', this.onDown);
+        element.addEventListener('touchmove', this.onTouchMove, { passive: false });
+        element.setAttribute('data-attached', '');
+    }
+
+    down(event) {
+        if (event.button !== 0) {
+            return;
+        }
+
+        const touch = event.pointerType === 'touch';
+        if (!touch) {
+            event.preventDefault();
+        }
+
+        const start = { x: event.clientX, y: event.clientY };
+        let dragging = false;
+        let armed = !touch;
+        const timer = touch
+            ? setTimeout(() => {
+                armed = true;
+                this.armed = true;
+                this.element.setAttribute('data-armed', '');
+            }, LongPress)
+            : 0;
+        const block = e => {
+            if (armed) {
+                e.preventDefault();
+            }
+        };
+        const end = () => {
+            clearTimeout(timer);
+            this.armed = false;
+            this.element.removeAttribute('data-armed');
+            if (this.stop === end) {
+                this.stop = null;
+            }
+
+            window.removeEventListener('pointerdown', second, true);
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', up);
+            window.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('keydown', key, true);
+            window.removeEventListener('blur', cancel);
+            window.removeEventListener('contextmenu', block, true);
+        };
+        const cancel = e => {
+            if ((e?.pointerId !== undefined) && (e.pointerId !== event.pointerId)) {
+                return;
+            }
+
+            if (dragging) {
+                this.cancel(true);
+            }
+
+            end();
+        };
+        const move = e => {
+            if (e.pointerId !== event.pointerId) {
+                return;
+            }
+
+            if ((e.buttons & 1) === 0) {
+                cancel();
+                return;
+            }
+
+            if (!dragging) {
+                const distance = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+                if (!armed) {
+                    if (distance >= TouchSlop) {
+                        end();
+                    }
+
+                    return;
+                }
+
+                if (distance < (touch ? TouchSlop : DragThreshold)) {
+                    return;
+                }
+
+                dragging = true;
+                this.lift();
+            }
+
+            this.move(e.clientX, e.clientY, e.altKey);
+        };
+        const up = e => {
+            if (e.pointerId !== event.pointerId) {
+                return;
+            }
+
+            if (dragging) {
+                this.drop(e.clientX, e.clientY, e.altKey);
+            }
+
+            end();
+        };
+        const key = e => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                cancel();
+            }
+        };
+        const second = e => {
+            if ((e.pointerType === 'touch') && (e.pointerId !== event.pointerId)) {
+                cancel();
+            }
+        };
+        this.stop = end;
+        window.addEventListener('pointerdown', second, true);
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', cancel);
+        window.addEventListener('keydown', key, true);
+        window.addEventListener('blur', cancel);
+        if (touch) {
+            window.addEventListener('contextmenu', block, true);
+        }
+    }
+
+    lift() {
+        const data = this.element.dataset;
+        const duration = data.musselDuration === undefined ? null : Number(data.musselDuration);
+        const unit = data.musselUnit === undefined ? null : Number(data.musselUnit);
+        const name = data.musselName ?? null;
+        this.carry = {
+            source: this,
+            view: null,
+            value: data.musselValue ?? null,
+            name,
+            color: data.musselColor ?? null,
+            duration: Number.isFinite(duration) ? duration : null,
+            unit: [0, 1, 2].includes(unit) ? unit : null,
+            ghost: name ? this.ghost(name, data.musselColor) : null,
+            x: 0,
+            y: 0
+        };
+    }
+
+    ghost(name, color) {
+        const ghost = html('div', 'mussel-gantt-drag-ghost', name);
+        ghost.setAttribute('aria-hidden', 'true');
+        const style = getComputedStyle(this.element);
+        for (const property of GhostNames) {
+            ghost.style.setProperty(property, style.getPropertyValue(property));
+        }
+
+        ghost.style.setProperty('--mussel-gantt-drag-color', color ?? '');
+        document.body.append(ghost);
+        return ghost;
+    }
+
+    move(x, y, alt) {
+        const c = this.carry;
+        c.x = x;
+        c.y = y;
+        const view = viewAt(x, y);
+        if (view !== c.view) {
+            c.view?.leaveExternal();
+            c.view = view;
+            view?.enterExternal(c);
+        }
+
+        const placed = c.view?.moveExternal(x, y, alt) ?? false;
+        if (c.ghost) {
+            c.ghost.style.left = `${x}px`;
+            c.ghost.style.top = `${y}px`;
+            c.ghost.hidden = placed;
+        }
+    }
+
+    drop(x, y, alt) {
+        this.move(x, y, alt);
+        const c = this.carry;
+        this.carry = null;
+        const placed = c.view?.dropExternal() ?? false;
+        if (c.ghost) {
+            if (placed) {
+                c.ghost.remove();
+            } else {
+                returnGhost(c.ghost, this.element, c);
+            }
+        }
+    }
+
+    cancel(back) {
+        const c = this.carry;
+        if (!c) {
+            return;
+        }
+
+        this.carry = null;
+        c.view?.leaveExternal();
+        if (c.ghost) {
+            if (back) {
+                returnGhost(c.ghost, this.element, c);
+            } else {
+                c.ghost.remove();
+            }
+        }
+    }
+
+    lost(view) {
+        if (this.carry?.view === view) {
+            this.carry.view = null;
+            if (this.carry.ghost) {
+                this.carry.ghost.hidden = false;
+            }
+        }
+    }
+
+    dispose() {
+        this.cancel(false);
+        this.stop?.();
+        this.element.removeEventListener('pointerdown', this.onDown);
+        this.element.removeEventListener('touchmove', this.onTouchMove, { passive: false });
+        this.element.removeAttribute('data-attached');
     }
 }

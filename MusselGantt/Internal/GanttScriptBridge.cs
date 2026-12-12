@@ -73,6 +73,13 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         ScriptJson.ToElement(await Run(() => view.CommitAddTaskAsync(start, finish, calendarDays, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
+    public JsonElement ExternalRows(int rowStamp) => ScriptJson.ToElement(view.IsDisposed ? MusselGanttView.NoExternal : view.ExternalRows(rowStamp));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitDropAsync(string? value, string? name, string? color, double? duration, int? unit, long start, bool calendarDays, int row, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitDropAsync(new ScriptDropItem(value, name, color, duration, unit is >= 0 and <= 2 ? (GanttDurationUnit)unit : null), start, calendarDays, row, rowStamp, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
     public async Task<JsonElement> CommitConnectAsync(string predecessorId, string successorId, int type, long startVersion, int rejectionsSeen, JsonElement? selection) =>
         ScriptJson.ToElement(await Run(() => view.CommitConnectAsync(predecessorId, successorId, (GanttDependencyType)type, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
