@@ -145,7 +145,7 @@ public sealed class CorrectorTests : BunitContext
             return context.After with { Notes = "checked" };
         }));
 
-        await Run(view, x => x.CommitAddTaskAsync(Nov(16).DayNumber, Nov(18).DayNumber, false, 0, null));
+        await Run(view, x => x.CommitAddTaskAsync(new(Nov(16).DayNumber, Nov(18).DayNumber, false), 0, null));
         await Commit(view, null, "Name", "Typed");
         await Select(view, "c");
         await Execute(view, GanttCommands.InsertTask);

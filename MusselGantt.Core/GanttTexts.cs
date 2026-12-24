@@ -26,7 +26,7 @@ public sealed record GanttTexts
         Issues = new Dictionary<GanttIssueKind, string>
         {
             [GanttIssueKind.DuplicateId] = "The ID '{0}' is duplicated.",
-            [GanttIssueKind.InvalidParent] = "The parent '{1}' of the task '{0}' is missing or would create a cycle, so the task was moved to the top level.",
+            [GanttIssueKind.InvalidParent] = "The parent '{1}' of the task '{0}' doesn't exist or would create a cycle, so the task was moved to the top level.",
             [GanttIssueKind.MilestoneWithChildren] = "The milestone '{0}' has subtasks, so it was changed to a regular task.",
             [GanttIssueKind.MissingDates] = "The dates of the task '{0}' can't be read, so the task was skipped.",
             [GanttIssueKind.InvalidFinish] = "The finish of the task '{0}' is incorrect, so it was set to the start.",
@@ -36,13 +36,13 @@ public sealed record GanttTexts
             [GanttIssueKind.GroupSuccessor] = "The dependency from '{0}' to the group '{1}' isn't an FS or SS dependency, so it was skipped.",
             [GanttIssueKind.Cycle] = "The dependency from '{0}' to '{1}' is circular, so it was skipped.",
             [GanttIssueKind.LagOutOfRange] = "The lag of the dependency from '{0}' to '{1}' was out of range, so it was set to the limit.",
-            [GanttIssueKind.InvalidAssignment] = "The assignment of resource '{1}' to task '{0}' is invalid or duplicated, so it was skipped.",
+            [GanttIssueKind.InvalidAssignment] = "The resource '{1}' doesn't exist or has already been assigned to task '{0}', so the assignment was skipped.",
             [GanttIssueKind.InvalidCalendar] = "The calendar '{0}' doesn't exist or is incorrect, so it was corrected or the project calendar was used.",
             [GanttIssueKind.InvalidColor] = "The color '{0}' is incorrect, so it was ignored.",
             [GanttIssueKind.UnreadableData] = "The data of the task '{0}' can't be read as the specified type.",
             [GanttIssueKind.InvalidDeadline] = "The deadline of the task '{0}' can't be read, so it was ignored.",
             [GanttIssueKind.InvalidConstraint] = "The constraint of the task '{0}' can't be read, so it was ignored.",
-            [GanttIssueKind.InvalidResourceParent] = "The parent '{1}' of the resource '{0}' is missing or would create a cycle, so the resource was moved to the top level.",
+            [GanttIssueKind.InvalidResourceParent] = "The parent '{1}' of the resource '{0}' doesn't exist or would create a cycle, so the resource was moved to the top level.",
             [GanttIssueKind.InvalidUnits] = "The assignment units or max units of the resource '{0}' are incorrect, so 100% was used."
         },
         Columns = new Dictionary<GanttColumnKind, string>

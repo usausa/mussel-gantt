@@ -54,6 +54,32 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ABarMovesInTheStepsChosenOnThePage(string mode)
+    {
+        var sample = await OpenAsync(mode);
+        var hour = await sample.NumberAsync("day-width") / 24;
+        var version = await sample.VersionAsync();
+        var shape = await sample.ShapeAsync("backup");
+        var x = shape[0] + (shape[2] / 2);
+        var y = (float)(shape[1] + (shape[3] / 2));
+        var step = sample.Page.Locator("[data-action=snap] .mud-toggle-item", new() { HasText = "30 分" });
+
+        await step.ClickAsync();
+        await Expect(step).ToHaveClassAsync(new Regex("mud-toggle-item-selected"));
+        await sample.Mouse.MoveAsync((float)x, y);
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync((float)(x + hour), y, new() { Steps = 5 });
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-id='move']")).ToHaveCountAsync(1);
+        await sample.Mouse.MoveAsync((float)(x + (1.6 * hour)), y, new() { Steps = 5 });
+        await sample.Mouse.UpAsync();
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal(["10:30", "13:30"], await TimesAsync(sample, "backup"));
+        Assert.Equal(["13:30", "16:30"], await TimesAsync(sample, "move"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TypingATimeMovesTheTaskAndTheNightShiftCountsOnItsOwnCalendar(string mode)
     {
         var sample = await OpenAsync(mode);
@@ -140,6 +166,23 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
         await Expect(sample.Cell("night", "Duration")).ToHaveTextAsync("4時間");
         await ExpectTagAsync(sample, "night", "4時間");
+    }
+
+    [Fact]
+    public async Task TheTagShowsTheDurationOfTheAnswer()
+    {
+        var sample = await OpenAsync("server");
+        var shape = await sample.ShapeAsync("backup");
+        var (x, y) = ((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)));
+        await sample.PatchAnswersAsync("DragTaskAsync", "x => ({ ...x, dates: { ...x.dates, duration: 9 } })");
+
+        await sample.Mouse.MoveAsync(x, y);
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(x + (float)(await sample.NumberAsync("day-width") / 24), y);
+
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync(new Regex(" 9時間$"));
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
     }
 
     private static async Task ExpectTagAsync(SamplePage sample, string id, string duration, bool oneDay = false)

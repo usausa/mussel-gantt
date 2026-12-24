@@ -193,11 +193,26 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
             """,
             names);
 
+    public Task PatchAnswersAsync(string name, string change) =>
+        page.EvaluateAsync(
+            $$"""
+            name => {
+                const proto = DotNet.DotNetObject.prototype;
+                const invoke = proto.invokeMethodAsync;
+                const change = {{change}};
+                proto.invokeMethodAsync = function (called, ...args) {
+                    const answer = invoke.call(this, called, ...args);
+                    return called === name ? answer.then(x => change(x, args)) : answer;
+                };
+            }
+            """,
+            name);
+
     public Task WaitForHeldAsync(int count) =>
         page.WaitForFunctionAsync("count => window.held.length === count", count, new() { Timeout = 10_000 });
 
     public Task ReleaseAnswerAsync() =>
-        page.EvaluateAsync("() => { window.held.shift()(); return new Promise(resolve => setTimeout(resolve, 0)); }");
+        page.EvaluateAsync("async () => { await window.held.shift()(); await new Promise(resolve => setTimeout(resolve, 0)); }");
 
     public Task WaitForAnswerAsync(string name) =>
         page.WaitForFunctionAsync("name => window.answers.some(x => x.name === name)", name, new() { Timeout = 10_000 });

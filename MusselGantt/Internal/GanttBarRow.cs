@@ -65,48 +65,8 @@ internal sealed class GanttBarRow : ComponentBase
         renderedLane = Lane;
         renderedSlot = Slot;
         var data = Data;
-        var classes = new StringBuilder("mussel-gantt-task");
-        if (data.Group)
-        {
-            classes.Append(" mussel-gantt-group");
-        }
-
-        if (data.Manual)
-        {
-            classes.Append(" mussel-gantt-manual");
-        }
-
-        if (data.Violated)
-        {
-            classes.Append(" mussel-gantt-bad");
-        }
-
-        if (data.Shape == BarShape.Diamond)
-        {
-            classes.Append(data.Filled ? " mussel-gantt-milestone mussel-gantt-filled" : " mussel-gantt-milestone");
-        }
-        else if (data.Shape == BarShape.Dot)
-        {
-            classes.Append(" mussel-gantt-dot");
-        }
-
-        if (Dimmed)
-        {
-            classes.Append(" mussel-gantt-off-path");
-        }
-
-        if (data.Tentative)
-        {
-            classes.Append(" mussel-gantt-tentative");
-        }
-
-        if (data.Classes.Length > 0)
-        {
-            classes.Append(' ').Append(data.Classes);
-        }
-
         builder.OpenElement(0, "g");
-        builder.AddAttribute(1, "class", classes.ToString());
+        builder.AddAttribute(1, "class", ClassesOf(data, Dimmed));
         if (data.Id.Length > 0)
         {
             builder.AddAttribute(2, "data-id", data.Id);
@@ -195,6 +155,51 @@ internal sealed class GanttBarRow : ComponentBase
         }
 
         builder.CloseElement();
+    }
+
+    public static string ClassesOf(BarRowData data, bool dimmed)
+    {
+        var classes = new StringBuilder("mussel-gantt-task");
+        if (data.Group)
+        {
+            classes.Append(" mussel-gantt-group");
+        }
+
+        if (data.Manual)
+        {
+            classes.Append(" mussel-gantt-manual");
+        }
+
+        if (data.Violated)
+        {
+            classes.Append(" mussel-gantt-bad");
+        }
+
+        if (data.Shape == BarShape.Diamond)
+        {
+            classes.Append(data.Filled ? " mussel-gantt-milestone mussel-gantt-filled" : " mussel-gantt-milestone");
+        }
+        else if (data.Shape == BarShape.Dot)
+        {
+            classes.Append(" mussel-gantt-dot");
+        }
+
+        if (dimmed)
+        {
+            classes.Append(" mussel-gantt-off-path");
+        }
+
+        if (data.Tentative)
+        {
+            classes.Append(" mussel-gantt-tentative");
+        }
+
+        if (data.Classes.Length > 0)
+        {
+            classes.Append(' ').Append(data.Classes);
+        }
+
+        return classes.ToString();
     }
 
     private void AddConstraint(RenderTreeBuilder builder, double x, ConstraintSide side, bool bad)

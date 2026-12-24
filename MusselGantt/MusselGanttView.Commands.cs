@@ -479,7 +479,7 @@ public sealed partial class MusselGanttView
                             editor.SetDates(id, task.Start, finish);
                         }
                     }
-                }, correction: operation);
+                }, correction: operation, taskIds: roots);
             },
             async changes =>
             {
@@ -616,18 +616,11 @@ public sealed partial class MusselGanttView
         GanttReason? refusal = null;
         await WriteCoreAsync(() =>
         {
-            var source = Gantt.Snapshot;
-            try
+            var planned = Plan(null, editor => editor.AddTask(task, anchor?.Id), correction: GanttOperation.Command);
+            refusal = planned.Rejection;
+            if (refusal is null)
             {
-                Gantt.Write(null, GanttChangeOrigin.User, editor =>
-                {
-                    editor.AddTask(task, anchor?.Id);
-                    Correct(editor, GanttOperation.Command, source);
-                });
-            }
-            catch (GanttException ex) when (ex.Reason is not null)
-            {
-                refusal = ex.Reason;
+                Gantt.Apply(planned.Preview!, null, GanttChangeOrigin.User);
             }
         }).ConfigureAwait(true);
         if (refusal is not null)

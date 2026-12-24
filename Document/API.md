@@ -15,7 +15,8 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `CommitMode` | `GanttCommitMode` | `Optimistic` | `Optimistic` shows the result without waiting for C#; `Wait` shows it as pending until the answer |
 | `ValidationMode` | `GanttValidationMode` | `Stay` | A refused cell with `Wait`: `Stay` keeps the editor open with the reason, `Revert` goes back to the old value and moves. With `Optimistic` both go back to the old value |
 | `TaskPermissions` | `Func<GanttTask, GanttTaskPermissions>?` | `null` | What can change on each task: the flags `Dates` (with the task calendar and ignore resource calendars), `Progress`, `Dependencies`, `Other` (name, resources with their units, mode, notes and deadline) and `Constraints` (the constraint type and date), or `All` and `None`. `null` allows everything |
-| `TaskCorrector` | `Func<GanttTaskCorrectionContext, GanttTask>?` | `null` | Corrects each task an operation changes directly, before pushes and roll-ups. It gets `Operation`, `Before` (`null` for a new task), `After`, `Snapshot` and `Value` (the `Value` of the drag source for `Drop`), and returns the task to use, made with `with`. A changed `Id` or `ParentId` refuses the operation, and the corrected dates and progress of groups are not used |
+| `TaskCorrector` | `Func<GanttTaskCorrectionContext, GanttTask>?` | `null` | Corrects each task an operation changes directly, before pushes and roll-ups. It gets `Operation`, `Before` (`null` for a new task), `After`, `Snapshot` and `Value` (the `Value` of the drag source for `Drop`), and returns the task to use, made with `with`. A changed `Id` or `ParentId` refuses the operation, and the corrected dates and progress of groups are not used. Also called during the drags of bars, new tasks and drag sources, for each place they are taken to. A new task has a temporary ID until the release |
+| `TaskValidator` | `Func<GanttTaskValidationContext, string?>?` | `null` | Checks what an operation that calls `TaskCorrector` will write, after pushes and roll-ups. It gets `Operation`, `TaskIds` (the tasks the operation changes directly), `Changes` (`GanttChangedEventArgs`), `Snapshot` (before the change) and `Value` (the `Value` of the drag source for `Drop`). A text it returns refuses the operation with that reason (`GanttReasonKind.App`), and `null` lets it pass. Also called during a drag, as `TaskCorrector` is |
 | `FillHandleEnabled` | `bool` | `true` | The fill handle at the bottom right of the selected cells |
 | `DropEnabled` | `bool` | `true` | Takes a `MusselGanttDragSource` dropped on the timeline as a new task (MusselGanttDragSource) |
 | `Layout` | `GanttLayout` | `Both` | `Both`, `Table` or `Timeline` |
@@ -32,10 +33,11 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `TaskFilter` | `Func<GanttTask, bool>?` | `null` | The tasks to show: the ones it returns `true` for, with their ancestors. Applied when another function is passed, by `ReapplyFilter` and on loading, so tasks added or changed after that stay shown |
 | `Precision` | `GanttPrecision` | `Day` | `Day` reads, writes, draws and snaps by days, and `Hour` by times, with the tiers of hours and 15 minutes |
 | `DurationUnit` | `GanttDurationUnit?` | `null` | The unit of durations shown: `WorkingDays`, `WorkingHours` or `WorkingMinutes`. `null` uses days in the day precision and hours in the hour precision |
+| `Snap` | `GanttSnap` | `default` | The step that dragged, drawn and dropped bars snap to: `Count` and `Unit` (`GanttSnapUnit`: `Auto`, `Minutes`, `Hours`, `Days`, `Weeks` or `Months`), such as `new(15, GanttSnapUnit.Minutes)`. `Auto`, the default, follows the zoom (Dragging bars). A count under 1 is 1, and in the day precision `Minutes` and `Hours` are steps of one day |
 | `DayWidth` | `double` | `24` | The width of one day, which is the zoom |
 | `MinDayWidth` | `double` | `0.5` | The lower zoom limit |
 | `MaxDayWidth` | `double?` | `null` | The upper zoom limit; `null` uses 64, and 3,456 in the hour precision. The width is brought within the limits, and whenever the width used differs from `DayWidth`, `DayWidthChanged` reports it |
-| `FirstDayOfWeek` | `DayOfWeek` | `Monday` | The first day of weeks in the time scale and the calendar popup |
+| `FirstDayOfWeek` | `DayOfWeek` | `Monday` | The first day of weeks in the time scale, the calendar popup and `Snap` |
 | `GridLines` | `GanttGridLines` | `Lower` | Vertical lines of the timeline at the units of the scale: `None`, `Lower`, `Upper` or `Both` |
 | `ShowToday` | `bool` | `true` | The line of today |
 | `ShowLateTasks` | `bool` | `true` | Diagonal stripes on late tasks, and a "!" with the reason in their progress cells |
@@ -97,7 +99,7 @@ When an app passes a parameter with its `...Changed` event (the `@bind` form) an
 | `Pasting`, `Pasted` | `GanttPastingEventArgs`, `GanttPastedEventArgs` | `Tasks`, for pasting copied tasks |
 | `CommitRejected` | `GanttCommitRejectedEventArgs` | `Operation` and `Reason` (`GanttReason`). Not raised when the change preview is canceled |
 
-The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules have passed, and after the change preview is confirmed when it shows. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
+The arguments of the before events (`…ing`) have `Changes`, the change about to be written (`GanttChangedEventArgs`, with pushed successors and group totals), and `Cancel` and `Reason` (`string?`) to stop it. They arrive after the built-in rules and `TaskValidator` have passed, and after the change preview is confirmed when it shows. The arguments of the after events (`…ed`) have `Changes`, the change that was written.  
 `GanttOperation`: `Move`, `Start`, `Finish`, `Progress`, `AddTask`, `Connect`, `Reconnect`, `EditDependency`, `Delete`, `Paste`, `Cell`, `Command`, `Reorder`, `Fill` or `Drop`.
 
 ### Members
@@ -144,7 +146,7 @@ Wraps HTML of the app, such as a row of a list, so that it can be dragged to the
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `Value` | `string?` | `null` | Passed to `TaskCorrector`, `TaskAdding` and `TaskAdded`. It is written in the DOM, so pass an ID and look the data up in the handler |
+| `Value` | `string?` | `null` | Passed to `TaskCorrector`, `TaskValidator`, `TaskAdding` and `TaskAdded`. It is written in the DOM, so pass an ID and look the data up in the handler |
 | `Name` | `string?` | `null` | The name of the task, and the text of its preview and the ghost; without it, there is no ghost |
 | `Color` | `string?` | `null` | The CSS color of the task and its preview and the ghost (`#` hex, a name, a color function or `var(--…)`); other text is left out |
 | `Duration` | `double?` | `null` | The length of the task in `DurationUnit`; `0` makes a milestone. `null`, negative and non-finite values take one working day, or one working hour in the hour precision |
@@ -378,7 +380,7 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `Reasons` | The text for each `GanttReasonKind`, filled with its arguments |
 | `Issues`, `Violations`, `ConstraintViolations` | Format strings for each `GanttIssueKind`, for each end of a dependency violation, and for each type of a constraint violation (`{0}` the date, `{1}` the name of the type) |
 | `LateReasons`, `LateFormat` | The name of each `GanttLateReason`, and the format that adds the working days late to it (`{0} ({1})`) |
-| `BaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish {2})`: the dates and the finish variance), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
+| `BaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish variance {2})`: the dates and the finish variance), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
 | `Commands`, `Columns`, `DependencyTypes`, `Modes`, `ConstraintTypes` | Display names by command name, by column kind, by dependency type, by mode and by constraint type |
 | `TotalRowName`, `UnassignedRowName` | The names of the total row and of the unassigned row of the resource view |
 | `WorkingDayUnit`, `CalendarDayUnit`, `WorkingHourUnit`, `WorkingMinuteUnit` | The units of durations and lags, written and read |
@@ -387,7 +389,7 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `DateForms`, `Eras`, `EraFirstYear`, `Readings`, `DateReadings` | How the table reads dates, in the same shape as the language data of MusselSheet: the forms of a date (`yyyy年M月d日`, `ggge年M月d日` and so on), the eras, the text of an era's first year, and the characters read as others in every value and in dates |
 | `DateWithDayFormat`, `YearFormat`, `YearMonthFormat`, `MonthFormat`, `QuarterFormat`, `WeekFormat`, `HourFormat`, `MinuteFormat`, `DateTimeFormat` | Dates in the table and the time scale. `HourFormat` and `MinuteFormat` get the number and its two digits (`{0}`, `{1}`), and `DateTimeFormat` the date with the day of the week and the time (`{0} {1}`) |
 | `DependencyTitle`, `PredecessorLabel`, `SuccessorLabel`, `TypeLabel`, `LagLabel`, `DeleteText`, `OkText`, `CancelText` | The dependency dialog |
-| `ChangePreviewFormat`, `NewViolationsFormat`, `ConfirmText` | The change preview: the count of tasks that move (`{0} task(s) will move.`), the count of new violations (`{0} new violation(s).`) and the confirm button. The cancel button uses `CancelText` |
+| `ChangePreviewFormat`, `NewViolationsFormat`, `ConfirmText` | The change preview: the count of tasks to be rescheduled (`Tasks to be rescheduled: {0}`), the count of new violations (`New violations: {0}`) and the confirm button. The cancel button uses `CancelText` |
 | `ShowColumnFormat`, `TodayText`, `UnreadCellsFormat`, `PushedTasksFormat`, `CellInputLabel` | The column menu, the calendar popup, the count of cells a paste could not read, the count of pushed tasks read aloud, and the name of the cell editor |
 
 `GanttEra(Name, ShortName, Initial, Start)` is an era, and `FirstYear` its number for the start year (1 by default). In a form, `ggg`, `gg` and `g` are the name, short name and initial of an era, and `e` and `ee` the year of the era. `EraFirstYear` is the text read as the first year of an era (`元`). `GanttCharacterMap(from, to)` pairs characters by position and takes ranges such as `a-z`; a single character in `to` takes all of `from`.  

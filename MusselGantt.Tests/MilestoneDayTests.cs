@@ -88,7 +88,7 @@ public sealed class MilestoneDayTests : BunitContext
         var gantt = AroundTheClock(MilestoneAt("m", At(Nov(11), 0)));
         var view = RenderView(gantt, GanttPrecision.Day, 24);
 
-        var dropped = await view.InvokeAsync(() => view.Instance.CommitDropAsync(new ScriptDropItem("w1", "Work", null, 0, null), Nov(12).DayNumber, false, 0, Stamp(view), 0, null));
+        var dropped = await view.InvokeAsync(() => view.Instance.CommitDropAsync(new(new ScriptDropItem("w1", "Work", null, 0, null), Nov(12).DayNumber, false, 0, Stamp(view)), 0, null));
 
         Assert.True(dropped.Accepted, dropped.Reason);
         Assert.Equal((GanttTaskKind.Milestone, At(Nov(13), 0)), (gantt.Find(dropped.Id!)!.Kind, gantt.Find(dropped.Id!)!.Start));

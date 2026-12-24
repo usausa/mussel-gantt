@@ -5,6 +5,8 @@ const KeyZoomStep = 1.25;
 const DragThreshold = 4;
 const TouchSlop = 8;
 const LongPress = 400;
+const LateMoveWait = 100;
+const RestDelay = 200;
 const EdgeZone = 40;
 const EdgeStep = 16;
 const MaxFillRows = 1000;
@@ -48,6 +50,7 @@ const TouchConnectorRadius = 12;
 const LinkHit = 5;
 const TouchLinkHit = 12;
 const BarRatio = 0.6;
+const LineOut = 12;
 const CoarseDayWidth = 6;
 const UnixDay = 719162;
 const DayMilliseconds = 86400000;
@@ -65,6 +68,12 @@ const Permission = { dates: 1, progress: 2, dependencies: 4, other: 8, constrain
 const ElementKind = { bar: 0, row: 1, dependency: 2, background: 3 };
 const LinkTypeNames = ['FS', 'SS', 'FF', 'SF'];
 const ReturnDuration = 200;
+const SnapUnit = { minutes: 1, hours: 2, days: 3, weeks: 4, months: 5 };
+const Shape = { bar: 0, dot: 1, diamond: 2 };
+const TotalKey = 'total';
+const NoAnswer = { ghosts: [], links: [], task: null, dates: null, reason: null };
+const HoldTolerance = 0.05;
+const LabelGap = 6;
 const GhostNames = ['--mussel-gantt-task-color', '--mussel-gantt-font', '--mussel-font-family'];
 const views = new Map();
 
@@ -572,14 +581,17 @@ export function shiftDays(calendar, minutes, count, end, calendarDays) {
         return value;
     }
 
-    let day = Math.floor(value / DayMinutes) - (end && (value % DayMinutes === 0) ? 1 : 0);
-    const offset = value - (day * DayMinutes);
-    const direction = count > 0 ? 1 : -1;
-    for (let i = 0; !calendar.isWorking(day) && (i < SearchLimit); i++) {
-        day += direction;
+    const day = Math.floor(value / DayMinutes) - (end && (value % DayMinutes === 0) ? 1 : 0);
+    return (workingDay(calendar, day, count > 0 ? 1 : -1) * DayMinutes) + (value - (day * DayMinutes));
+}
+
+function workingDay(calendar, day, direction) {
+    let current = day;
+    for (let i = 0; !calendar.isWorking(current) && (i < SearchLimit); i++) {
+        current += direction;
     }
 
-    return (day * DayMinutes) + offset;
+    return current;
 }
 
 export function moveTimes(calendar, task, target, calendarDays) {
@@ -633,15 +645,104 @@ export function finishTimes(calendar, task, target, calendarDays, unit) {
     return { start: task.start, finish: Math.max(finish, Math.min(first, task.finish)) };
 }
 
-export function newTimes(calendar, anchor, cell, unit, calendarDays) {
-    const size = unit || DayMinutes;
-    let start = Math.min(anchor, cell);
-    let finish = Math.max(anchor, cell) + size;
+export function snapCell(value, snap, hourly) {
+    if (snap.unit < SnapUnit.days) {
+        const size = snap.unit === SnapUnit.hours ? snap.count * 60 : snap.count;
+        const day = Math.floor(value / DayMinutes) * DayMinutes;
+        const start = day + (Math.floor((value - day) / size) * size);
+        return { start, finish: Math.min(start + size, day + DayMinutes) };
+    }
+
+    const scale = hourly ? DayMinutes : 1;
+    const { start, finish } = snapDays(Math.floor(value / scale), snap);
+    return { start: start * scale, finish: finish * scale };
+}
+
+function snapDays(day, snap) {
+    if (snap.unit === SnapUnit.months) {
+        const { y, m } = dateParts(day);
+        const month = Math.floor((((y - 1) * 12) + m - 1) / snap.count) * snap.count;
+        return { start: dayNumber(1, month + 1, 1), finish: dayNumber(1, month + snap.count + 1, 1) };
+    }
+
+    const weeks = snap.unit === SnapUnit.weeks;
+    const size = weeks ? snap.count * 7 : snap.count;
+    const origin = weeks ? -((8 - snap.weekStart) % 7) : 0;
+    const start = origin + (Math.floor((day - origin) / size) * size);
+    return { start, finish: start + size };
+}
+
+function snapBoundary(value, snap, hourly) {
+    const cell = snapCell(value, snap, hourly);
+    return value - cell.start < cell.finish - value ? cell.start : cell.finish;
+}
+
+export function snapBar(calendars, task, zone, delta, snap, hourly, calendarDays) {
+    if (zone === 'move') {
+        return snapMove(calendars, task, snapBoundary(task.start + delta, snap, hourly), snap, hourly, calendarDays);
+    }
+
+    if (zone === 'start') {
+        const last = snapCell(hourly ? Math.ceil(task.finish) - 1 : task.finish, snap, hourly).start;
+        const target = Math.min(snapBoundary(task.start + delta, snap, hourly), last);
+        if (!hourly) {
+            return startDates(calendars.day, task, target, calendarDays);
+        }
+
+        const start = calendarDays ? target : calendars.time.snap(target, 'start');
+        return { start: start < task.finish ? start : task.start, finish: task.finish };
+    }
+
+    const first = snapCell(task.start, snap, hourly).finish;
+    const target = Math.max(snapBoundary((hourly ? task.finish : task.finish + 1) + delta, snap, hourly), first);
+    if (!hourly) {
+        return finishDates(calendars.day, task, target - 1, calendarDays);
+    }
+
+    const finish = calendarDays ? target : calendars.time.snap(target, 'finish');
+    return { start: task.start, finish: finish > task.start ? finish : task.finish };
+}
+
+function snapMove(calendars, task, target, snap, hourly, calendarDays) {
+    const calendar = hourly ? calendars.time : calendars.day;
+    const scale = hourly ? DayMinutes : 1;
+    const byDay = (snap.unit >= SnapUnit.days) && !calendarDays && (target !== task.start);
+    const start = byDay ? firstWorkingDay(calendar, target / scale, snap, target > task.start) * scale : target;
+    return hourly ? moveTimes(calendar, task, start, calendarDays) : moveDates(calendar, task, start - task.start, calendarDays);
+}
+
+function firstWorkingDay(calendar, boundary, snap, later) {
+    for (let cell = snapDays(boundary, snap); Math.abs(cell.start - boundary) < SearchLimit; cell = snapDays(later ? cell.finish : cell.start - 1, snap)) {
+        for (let day = cell.start; day < cell.finish; day++) {
+            if (calendar.isWorking(day)) {
+                return day;
+            }
+        }
+    }
+
+    return boundary;
+}
+
+export function newDates(calendar, anchor, cell, calendarDays) {
+    const start = Math.min(anchor.start, cell.start);
+    const finish = Math.max(anchor.finish, cell.finish) - 1;
+    if (calendarDays) {
+        return { start, finish };
+    }
+
+    const first = calendar.next(start);
+    return { start: first, finish: Math.max(first, calendar.previous(finish)) };
+}
+
+export function newTimes(calendar, anchor, cell, calendarDays) {
+    let start = Math.min(anchor.start, cell.start);
+    let finish = Math.max(anchor.finish, cell.finish);
     if (!calendarDays) {
         start = calendar.snap(start, 'start');
         finish = calendar.snap(finish, 'finish');
         if (finish <= start) {
-            finish = unit > 0 ? calendar.at(calendar.work(start) + unit, 'finish') : calendar.addDays(start, 1, 'finish');
+            const unit = anchor.finish - anchor.start;
+            finish = unit < DayMinutes ? calendar.at(calendar.work(start) + unit, 'finish') : calendar.addDays(start, 1, 'finish');
         }
     }
 
@@ -1195,6 +1296,79 @@ export function reorderLevel(level, expanded) {
 
 export function shadowKey(task) {
     return `${task.id}|${task.row}|${task.lane ?? 0}`;
+}
+
+export function dragKey(task, start, finish, row, zone, alt) {
+    if ((start === task.start) && (finish === task.finish) && (row === task.row)) {
+        return null;
+    }
+
+    return `${zone === 'finish' ? finish : start} ${row} ${alt ? 1 : 0}`;
+}
+
+function shiftBetween(from, to) {
+    const scale = Math.abs(from.dayWidth - to.dayWidth) < 0.01 ? 1 : to.dayWidth / from.dayWidth;
+    const shift = (from.origin - to.origin) * to.dayWidth;
+    return x => (x * scale) + shift;
+}
+
+export function shiftPlace(place, from, to) {
+    const at = shiftBetween(from, to);
+    return { ...place, left: at(place.left), right: at(place.right), done: at(place.done) };
+}
+
+export function shapeOf(task, start, finish, singleDayBars) {
+    const dot = !task.group && !singleDayBars && (start === finish);
+    return task.milestone ? Shape.diamond : dot ? Shape.dot : Shape.bar;
+}
+
+export function placeEdges(place, hourly, dayWidth) {
+    if (place.shape === Shape.bar) {
+        return [place.left, place.right];
+    }
+
+    const center = (place.left + place.right) / 2;
+    const half = hourly ? 0 : dayWidth / 2;
+    return [center - half, center + half];
+}
+
+export function doneEdge(place) {
+    return place.shape === Shape.dot ? place.left + ((place.right - place.left) * place.progress / 100) : place.done;
+}
+
+export function isHeld(held, asked) {
+    return Boolean(held) && ((asked - held.at) * held.side < 0);
+}
+
+export function nextHold(held, asked, given, shown) {
+    const gap = given - asked;
+    if (Math.abs(gap) >= HoldTolerance) {
+        return { ...shown, side: Math.sign(gap), at: given };
+    }
+
+    return isHeld(held, asked) ? null : held;
+}
+
+export function shiftLink(link, from, to) {
+    const at = shiftBetween(from, to);
+    return { ...link, fromX: at(link.fromX), toX: at(link.toX) };
+}
+
+export function routeLink(x1, y1, exitRight, x2, y2, enterLeft, rowHeight) {
+    const at = value => Math.round(value * 100) / 100;
+    const exit = exitRight ? x1 + LineOut : x1 - LineOut;
+    const entry = enterLeft ? x2 - LineOut : x2 + LineOut;
+    let middle = exitRight ? Math.max(exit, entry) : Math.min(exit, entry);
+    if (exitRight === enterLeft) {
+        middle = (exitRight ? exit <= entry : entry <= exit) ? exit : null;
+    }
+
+    if (middle !== null) {
+        return `M${at(x1)} ${at(y1)}H${at(middle)}V${at(y2)}H${at(x2)}`;
+    }
+
+    const boundary = y2 > y1 ? y2 - (rowHeight / 2) : y2 + (rowHeight / 2);
+    return `M${at(x1)} ${at(y1)}H${at(exit)}V${at(boundary)}H${at(entry)}V${at(y2)}H${at(x2)}`;
 }
 
 export function runAt(runs, row) {
@@ -1921,6 +2095,27 @@ function html(name, className, text) {
     return element;
 }
 
+function ghostParts(shape) {
+    if (shape === Shape.diamond) {
+        return [svg('rect', 'mussel-gantt-diamond')];
+    }
+
+    const name = shape === Shape.dot ? 'circle' : 'rect';
+    return ['rest', 'done', 'frame'].map(x => svg(name, `mussel-gantt-${x}`));
+}
+
+function dragMark(place) {
+    if (!place.still) {
+        return 'mussel-gantt-dragging';
+    }
+
+    return place.classes.includes('mussel-gantt-bad') ? 'mussel-gantt-dragging-bad' : 'mussel-gantt-dragging-good';
+}
+
+function isRefused(answer) {
+    return typeof answer?.reason === 'string';
+}
+
 function linkKey(predecessor, successor) {
     return `${predecessor}\n${successor}`;
 }
@@ -2371,7 +2566,7 @@ class GanttView {
             const anchor = zoom.anchor + (zoom.origin - d.origin);
             this.scroller.scrollLeft = (anchor * d.dayWidth) - zoom.offset;
         } else if (d.origin !== this.origin) {
-            this.scroller.scrollLeft += (this.origin - d.origin) * d.dayWidth;
+            this.slide((this.origin - d.origin) * d.dayWidth);
         }
 
         this.origin = d.origin;
@@ -2391,6 +2586,9 @@ class GanttView {
         this.settlePending();
         if (this.drag?.kind === 'bar') {
             this.shadowMoved(this.drag);
+            this.followDrag(this.drag);
+        } else if (this.drag?.kind === 'new') {
+            this.moveAgain();
         }
 
         this.placeReorders();
@@ -2404,6 +2602,25 @@ class GanttView {
         this.request();
         if (this.drag?.kind === 'fill') {
             this.placeFillFrame(this.drag);
+        }
+    }
+
+    slide(dx) {
+        this.scroller.scrollLeft += dx;
+        if (this.press) {
+            this.press.start.x += dx;
+            this.press.scroll.left += dx;
+        }
+
+        const from = (this.linking ?? this.drag)?.from;
+        if (from) {
+            from.x += dx;
+        }
+
+        for (const ghost of this.pending.flatMap(x => x.ghosts)) {
+            if (ghost instanceof SVGElement) {
+                ghost.style.translate = `${(parseFloat(ghost.style.translate) || 0) + dx}px`;
+            }
         }
     }
 
@@ -2636,7 +2853,7 @@ class GanttView {
             return;
         }
 
-        for (const name of ['links', 'targets', 'ghosts', 'temp', 'handles']) {
+        for (const name of ['links', 'targets', 'lines', 'ghosts', 'temp', 'handles']) {
             const layer = svg('g', `mussel-gantt-layer-${name}`);
             overlay.append(layer);
             this.layers[name] = layer;
@@ -2685,7 +2902,7 @@ class GanttView {
 
     geometry(task) {
         const d = this.data();
-        const top = this.rowTop(task.row, d) + ((task.lane ?? 0) * d.rowHeight);
+        const top = this.topOf(task, d);
         const middle = top + (d.rowHeight / 2);
         if (task.milestone || task.dot) {
             const center = this.startX(task.start, d) + (this.state.hourly ? 0 : d.dayWidth / 2);
@@ -2719,6 +2936,23 @@ class GanttView {
 
     timeUnit(d = this.data()) {
         return timeStep(d.dayWidth, this.textSize, this.options.hourBandLimits);
+    }
+
+    snap() {
+        const { snapUnit, snapCount, weekStart } = this.state;
+        return snapUnit > 0 ? { unit: snapUnit, count: snapCount, weekStart } : null;
+    }
+
+    spanAt(x, d = this.data()) {
+        const value = this.valueAt(x, d);
+        const snap = this.snap();
+        if (snap) {
+            return snapCell(value, snap, this.state.hourly);
+        }
+
+        const size = this.state.hourly ? (this.timeUnit(d) || DayMinutes) : 1;
+        const start = Math.floor(value / size) * size;
+        return { start, finish: start + size };
     }
 
     rowAt(y) {
@@ -3152,6 +3386,11 @@ class GanttView {
             const copy = svg('path', 'mussel-gantt-link-selected');
             copy.setAttribute('d', path.getAttribute('d'));
             layers.links.append(copy);
+            if (path.classList.contains('mussel-gantt-dragging')) {
+                copy.classList.add('mussel-gantt-dragging');
+                continue;
+            }
+
             if ((this.selection.links.size === 1) && !this.state.readOnly) {
                 const points = pathPoints(path.getAttribute('d') ?? '');
                 for (const [point, id] of [[points[0], predecessor], [points[points.length - 1], successor]]) {
@@ -3504,7 +3743,12 @@ class GanttView {
         target.addEventListener('pointercancel', up);
         target.addEventListener('lostpointercapture', up);
         if (touch) {
-            this.press.timer = setTimeout(() => this.longPress(), LongPress);
+            const press = this.press;
+            press.timer = afterLongPress(() => {
+                if (this.press === press) {
+                    this.longPress();
+                }
+            });
         }
     }
 
@@ -3692,6 +3936,11 @@ class GanttView {
         return this.clientTag(text, client.x, client.y, bad, count, holder);
     }
 
+    barTag(text, left, top, bad, count, holder = this.drag) {
+        const client = this.clientOf(left, top);
+        return this.clientTag(text, Math.max(client.x, this.timelineArea().left), client.y, bad, count, holder);
+    }
+
     clientTag(text, x, y, bad, count, holder = this.drag) {
         let tag = holder?.tag;
         if (!tag) {
@@ -3710,9 +3959,13 @@ class GanttView {
         }
 
         tag.classList.toggle('mussel-gantt-tag-bad', Boolean(bad));
-        tag.style.left = `${Math.round(x)}px`;
         tag.style.top = `${Math.round(y)}px`;
+        this.fitLeft(tag, x);
         return tag;
+    }
+
+    fitLeft(element, left) {
+        element.style.left = `${Math.round(Math.max(0, Math.min(left, window.innerWidth - element.offsetWidth)))}px`;
     }
 
     float() {
@@ -3723,7 +3976,7 @@ class GanttView {
         return formatDate(day, this.texts);
     }
 
-    rangeText(start, finish, milestone, task, zone, alt, times = null) {
+    rangeText(start, finish, milestone, task, zone, alt, times, duration) {
         if (this.state.hourly) {
             if (milestone || (start === finish)) {
                 return formatDateTime(start, milestone, this.texts);
@@ -3732,7 +3985,7 @@ class GanttView {
             const calendar = task ? this.timeCalendarOf(task) : this.timeCalendar;
             const unit = this.state.durationUnit ?? 1;
             const value = unit === 0 ? calendar.days(finish) - calendar.days(start) : (calendar.work(finish) - calendar.work(start)) / (unit === 1 ? 60 : 1);
-            return `${formatDateTime(start, false, this.texts)} – ${formatDateTime(finish, true, this.texts)}  ${formatDuration(value, unit, this.texts)}`;
+            return `${formatDateTime(start, false, this.texts)} – ${formatDateTime(finish, true, this.texts)}  ${formatDuration(duration ?? value, unit, this.texts)}`;
         }
 
         if (milestone) {
@@ -3743,52 +3996,81 @@ class GanttView {
         const [first, last] = times ?? dayRangeTimes(calendar, task, start, finish, zone, alt);
         const unit = this.state.durationUnit ?? 0;
         const value = unit === 0 ? calendar.days(last) - calendar.days(first) : (calendar.work(last) - calendar.work(first)) / (unit === 1 ? 60 : 1);
-        return `${this.dateText(start)} – ${this.dateText(finish)}  ${formatDuration(value, unit, this.texts)}`;
+        return `${this.dateText(start)} – ${this.dateText(finish)}  ${formatDuration(duration ?? value, unit, this.texts)}`;
     }
 
     ghostOf(task) {
         const original = task.element;
+        const done = original.querySelector('.mussel-gantt-done');
+        task.done = Number(done?.getAttribute('width') ?? 0) / (Number(original.querySelector('.mussel-gantt-rest')?.getAttribute('width')) || 1);
         const ghost = original.cloneNode(true);
-        ghost.querySelector('title')?.remove();
-        ghost.querySelector('.mussel-gantt-label')?.remove();
-        for (const late of ghost.querySelectorAll('.mussel-gantt-hatch, .mussel-gantt-late, .mussel-gantt-diamond-late, .mussel-gantt-critical-mark, .mussel-gantt-slack-dashes, .mussel-gantt-slack, .mussel-gantt-slack-end, .mussel-gantt-deadline')) {
-            late.remove();
+        for (const part of [...ghost.children]) {
+            if (!part.classList.contains('mussel-gantt-constraint')) {
+                part.remove();
+            }
         }
+
         ghost.classList.add('mussel-gantt-ghost');
         ghost.classList.remove(Selected, 'mussel-gantt-off-path');
+        task.classes = ghost.getAttribute('class');
         this.layers.ghosts.append(ghost);
         original.classList.add('mussel-gantt-dragging');
         return ghost;
     }
 
-    shapeGhost(ghost, task, start, finish, progress, zone = 'move', alt = false, times = null) {
-        const d = this.data();
-        const rowY = this.rowTop(task.row, d) + ((task.lane ?? 0) * d.rowHeight);
-        if (task.milestone || task.dot || task.group) {
-            ghost.setAttribute('transform', `translate(${this.startX(start, d) - this.startX(task.start, d)},${rowY})`);
-            return;
+    topOf(item, d) {
+        return item.top ?? (this.rowTop(item.row, d) + ((item.lane ?? 0) * d.rowHeight));
+    }
+
+    placeOf(task, start, finish, progress, zone, alt, times, d) {
+        const shape = shapeOf(task, start, finish, this.state.singleDayBars);
+        if (shape !== Shape.bar) {
+            const center = this.startX(start, d) + (this.state.hourly ? 0 : d.dayWidth / 2);
+            const half = d.rowHeight * this.barHeight / 2;
+            return { shape, left: center - half, right: center + half, done: 0, progress };
         }
 
-        ghost.setAttribute('transform', `translate(0,${rowY})`);
         const left = this.startX(start, d);
-        const right = this.finishX(finish, d);
+        if (task.group) {
+            const width = this.finishX(task.finish, d) - this.startX(task.start, d);
+            return { shape, left, right: left + width, done: left + (width * task.done), progress };
+        }
+
         const moved = (start !== task.start) || (finish !== task.finish);
         const span = times ?? (!this.state.hourly && task.times && moved ? dayRangeTimes(this.timeCalendarOf(task), task, start, finish, zone, alt) : task.times);
-        const done = this.progressX({ ...task, start, finish }, progress, span);
-        for (const rect of ghost.querySelectorAll('.mussel-gantt-rest, .mussel-gantt-frame')) {
-            rect.setAttribute('x', left);
-            rect.setAttribute('width', Math.max(0, right - left));
+        return { shape, left, right: this.finishX(finish, d), done: this.progressX({ ...task, start, finish }, progress, span), progress };
+    }
+
+    placeGhost(ghost, place, top, d = this.data()) {
+        if (ghost.dataset.shape !== String(place.shape)) {
+            ghost.dataset.shape = place.shape;
+            for (const part of [...ghost.children]) {
+                if (!part.matches('.mussel-gantt-constraint, .mussel-gantt-label')) {
+                    part.remove();
+                }
+            }
+
+            ghost.prepend(...ghostParts(place.shape));
         }
 
-        let doneRect = ghost.querySelector('.mussel-gantt-done');
-        if (!doneRect && (progress > 0)) {
-            doneRect = svg('rect', 'mussel-gantt-done');
-            ghost.querySelector('.mussel-gantt-rest')?.after(doneRect);
-        }
-
-        if (doneRect) {
-            doneRect.setAttribute('x', left);
-            doneRect.setAttribute('width', Math.max(0, done - left));
+        ghost.setAttribute('transform', `translate(0,${top})`);
+        const center = (place.left + place.right) / 2;
+        for (const part of ghost.children) {
+            const done = part.classList.contains('mussel-gantt-done');
+            if (part.localName === 'circle') {
+                part.setAttribute('cx', center);
+                if (done) {
+                    part.style.clipPath = `inset(0 ${100 - place.progress}% 0 0)`;
+                }
+            } else if (part.classList.contains('mussel-gantt-diamond')) {
+                part.setAttribute('transform', `translate(${center},${d.rowHeight / 2}) rotate(45)`);
+            } else if (part.localName === 'rect') {
+                part.setAttribute('x', place.left);
+                part.setAttribute('width', Math.max(0, (done ? place.done : place.right) - place.left));
+            } else if (part.localName === 'text') {
+                part.setAttribute('x', place.right + LabelGap);
+                part.setAttribute('y', d.rowHeight / 2);
+            }
         }
     }
 
@@ -3796,13 +4078,28 @@ class GanttView {
         this.setHovered(null);
         const ghost = this.ghostOf(task);
         task.key = shadowKey(task);
-        this.drag = { kind: 'bar', zone, task, ghost, press, start: task.start, finish: task.finish, progress: task.progress, moved: false, others: [], copies: [], count: 1, steps: 0, refused: null, row: task.row, lane: task.lane ?? 0 };
+        this.drag = {
+            kind: 'bar',
+            zone,
+            task,
+            ghost,
+            press,
+            start: task.start,
+            finish: task.finish,
+            progress: task.progress,
+            placed: task,
+            moved: false,
+            steps: 0,
+            row: task.row,
+            lane: task.lane ?? 0,
+            ...this.asking()
+        };
         if (this.state.byResource && (zone === 'move')) {
             this.drag.drops = this.loadDrops(task, press.rowStamp);
         }
 
-        if ((zone === 'move') && (task.group || this.isSelected(task.id, task.row))) {
-            this.drag.targets = this.loadMove(task.id);
+        if (zone !== 'progress') {
+            this.drag.targets = this.loadMove(task.id, zone);
         }
 
         this.shadowMoved(this.drag);
@@ -3811,13 +4108,27 @@ class GanttView {
         this.moveDrag(e);
     }
 
+    asking() {
+        return {
+            dates: null,
+            others: [],
+            copies: [],
+            pushed: new Map(),
+            links: new Map(),
+            lines: null,
+            count: 1,
+            refused: null,
+            ask: { key: null, shown: NoAnswer, answers: new Map(), context: this.dragContext(), busy: false, heavy: false, timer: 0 }
+        };
+    }
+
     loadDrops(task, rowStamp) {
         const holder = { value: null };
         this.dotnet.invokeMethodAsync('DropRows', task.id, task.row, rowStamp)
             .then(value => {
                 holder.value = value?.marks ? { marks: value.marks, calendars: value.calendars, definitions: value.definitions.map(calendarPair) } : null;
-                if ((this.drag?.drops === holder) && this.pointer) {
-                    this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
+                if (this.drag?.drops === holder) {
+                    this.moveAgain();
                 }
             })
             .catch(() => { });
@@ -3849,9 +4160,9 @@ class GanttView {
         return index >= 0 ? drops.definitions[index] : null;
     }
 
-    loadMove(id) {
+    loadMove(id, zone) {
         const holder = { value: null };
-        this.dotnet.invokeMethodAsync('MoveTargets', id, this.selectionPayload())
+        this.dotnet.invokeMethodAsync('MoveTargets', zone, id, this.selectionPayload())
             .then(value => {
                 holder.value = value;
                 const drag = this.drag;
@@ -3868,38 +4179,46 @@ class GanttView {
                     this.shadowMoved(drag);
                 }
 
-                if (this.pointer) {
-                    this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
-                }
+                this.moveAgain();
             })
             .catch(() => { });
         return holder;
     }
 
+    drawnBars() {
+        const bars = new Map();
+        for (const bar of this.root.querySelectorAll('.mussel-gantt-bars .mussel-gantt-task')) {
+            const { id, row, lane } = bar.dataset;
+            bars.set(id === undefined ? TotalKey : shadowKey({ id, row: Number(row), lane: Number(lane ?? 0) }), bar);
+        }
+
+        return bars;
+    }
+
     shadowMoved(drag) {
-        const value = drag.targets?.value;
-        if (drag.refused || (!value && !this.state.byResource)) {
+        if (drag.refused) {
             return;
         }
 
+        const value = drag.targets?.value;
         const ids = value?.ids ? new Set(value.ids) : null;
         const known = new Map([drag.task, ...drag.others, ...drag.copies].map(x => [x.key, x]));
-        for (const bar of this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-task[data-id]')) {
+        for (const [key, bar] of this.drawnBars()) {
             const id = bar.dataset.id;
-            const shadow = known.get(shadowKey({ id, row: Number(bar.dataset.row), lane: Number(bar.dataset.lane ?? 0) }));
+            const shadow = known.get(key);
             if (shadow) {
-                if (shadow.element !== bar) {
-                    shadow.element = bar;
-                    bar.classList.add('mussel-gantt-dragging');
-                }
+                shadow.element = bar;
+                bar.classList.add('mussel-gantt-dragging');
+            } else if (id === undefined) {
+                continue;
             } else if (this.state.byResource && (id === drag.task.id)) {
-                const copy = this.shadowOf(bar);
-                drag.copies.push(copy);
-                this.shapeGhost(copy.ghost, copy, drag.start, drag.finish, drag.progress, drag.zone, Boolean(drag.alt));
+                this.dropPushed(drag, key);
+                drag.copies.push(this.shadowOf(bar));
             } else if (value && (ids ? ids.has(id) : runAt(value.rows, Number(bar.dataset.row)))) {
+                this.dropPushed(drag, key);
                 const other = this.shadowOf(bar);
                 drag.others.push(other);
-                this.shapeShadow(drag, other);
+                other.asked = this.askedOf(drag, other);
             }
         }
     }
@@ -3911,17 +4230,17 @@ class GanttView {
         return shadow;
     }
 
-    shapeShadow(drag, other) {
+    askedOf(drag, other) {
+        const d = this.data();
         const alt = Boolean(drag.alt);
         if (this.state.hourly) {
             const moved = shiftTimes(this.timeCalendarOf(other), other, drag.steps, drag.start - drag.task.start, alt);
-            this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress, 'move', alt);
-            return;
+            return this.placeOf(other, moved.start, moved.finish, other.progress, 'move', alt, null, d);
         }
 
         const moved = shiftDates(this.dayCalendarOf(other), other, drag.steps, drag.start - drag.task.start, alt);
         const times = other.times && !alt ? shiftRangeTimes(this.timeCalendarOf(other), other.times, drag.steps) : null;
-        this.shapeGhost(other.ghost, other, moved.start, moved.finish, other.progress, 'move', alt, times);
+        return this.placeOf(other, moved.start, moved.finish, other.progress, 'move', alt, times, d);
     }
 
     dropShadows(drag) {
@@ -3934,6 +4253,389 @@ class GanttView {
 
         drag.others = [];
         drag.copies = [];
+        for (const key of [...(drag.pushed?.keys() ?? [])]) {
+            this.dropPushed(drag, key);
+        }
+
+        for (const key of [...(drag.links?.keys() ?? [])]) {
+            this.dropLine(drag, key);
+        }
+
+        drag.lines?.remove();
+        drag.lines = null;
+    }
+
+    dragContext() {
+        const d = this.data();
+        return [d.version, d.rowStamp, d.origin, d.dayWidth, d.window.first, d.window.last].join(' ');
+    }
+
+    followDrag(drag, key = drag.ask.key) {
+        const ask = drag.ask;
+        if (drag.refused) {
+            return;
+        }
+
+        const context = this.dragContext();
+        if (context !== ask.context) {
+            const shown = ask.shown;
+            ask.context = context;
+            ask.answers.clear();
+            ask.shown = null;
+            for (const own of [drag.task, ...drag.others]) {
+                own.held = null;
+            }
+
+            this.showAnswer(drag, shown.rowStamp === this.data().rowStamp ? shown : NoAnswer);
+        }
+
+        ask.key = key;
+        const answer = this.answerAt(drag);
+        if (answer) {
+            this.holdShadows(drag, answer);
+            this.showAnswer(drag, answer);
+        }
+
+        this.askDrag(drag);
+        this.placeShadows(drag);
+    }
+
+    answerAt(drag) {
+        const { key, answers } = drag.ask;
+        return key === null ? NoAnswer : answers.get(key);
+    }
+
+    askDrag(drag) {
+        const ask = drag.ask;
+        clearTimeout(ask.timer);
+        if ((ask.key === null) || ask.answers.has(ask.key)) {
+            return;
+        }
+
+        if (!ask.heavy) {
+            this.sendDrag(drag);
+            return;
+        }
+
+        for (const { ghost } of drag.pushed.values()) {
+            ghost?.setAttribute('data-pending', '');
+        }
+
+        drag.lines?.setAttribute('data-pending', '');
+        ask.timer = setTimeout(() => this.sendDrag(drag), RestDelay);
+    }
+
+    isDragged(drag) {
+        return (this.drag === drag) || (this.external === drag);
+    }
+
+    sendDrag(drag) {
+        const ask = drag.ask;
+        if (ask.busy || !this.isDragged(drag)) {
+            return;
+        }
+
+        const { key, context } = ask;
+        const asked = new Map([drag.task, ...drag.others].map(x => [x, x.asked]));
+        ask.busy = true;
+        this.dotnet.invokeMethodAsync(...this.questionOf(drag))
+            .then(answer => this.dragAnswered(drag, key, context, { ...answer, asked }), () => this.dragAnswered(drag, key, context, null));
+    }
+
+    questionOf(drag) {
+        const { kind, task, press } = drag;
+        const alt = Boolean(drag.alt);
+        if (kind === 'new') {
+            return ['DragAddTaskAsync', drag.start, drag.finish, alt];
+        }
+
+        if (kind === 'drop') {
+            return ['DragDropAsync', ...this.droppedItem(drag)];
+        }
+
+        const rows = drag.row === task.row ? [-1, -1] : [task.row, drag.row];
+        return ['DragTaskAsync', drag.zone, task.id, this.dragValue(drag), alt, press.version, ...rows, press.rowStamp, this.selectionPayload()];
+    }
+
+    dragValue(drag) {
+        return drag.zone === 'progress' ? drag.progress : drag.zone === 'finish' ? drag.finish : drag.start;
+    }
+
+    dragAnswered(drag, key, context, answer) {
+        const ask = drag.ask;
+        ask.busy = false;
+        if (!this.isDragged(drag) || drag.refused) {
+            return;
+        }
+
+        if (context === ask.context) {
+            if (answer && (answer.rowStamp !== this.data().rowStamp)) {
+                return;
+            }
+
+            const known = answer ?? NoAnswer;
+            ask.heavy ||= Boolean(known.heavy);
+            ask.answers.set(key, known);
+            if (drag.ghost) {
+                this.holdShadows(drag, known);
+                this.showAnswer(drag, this.answerAt(drag) ?? known);
+                this.placeShadows(drag);
+            }
+        }
+
+        this.askDrag(drag);
+    }
+
+    answeredPlaces(drag, answer) {
+        const places = new Map();
+        if (!answer?.task) {
+            return places;
+        }
+
+        const d = this.data();
+        const ghosts = new Map(answer.ghosts.map(x => [shadowKey(x), x]));
+        places.set(drag.task, shiftPlace(answer.task, answer, d));
+        for (const other of drag.others) {
+            const ghost = ghosts.get(other.key);
+            if (ghost) {
+                places.set(other, shiftPlace(ghost, answer, d));
+            } else if (other.element.isConnected) {
+                places.set(other, this.placeOf(other, other.start, other.finish, other.progress, 'move', false, null, d));
+            }
+        }
+
+        return places;
+    }
+
+    edgesOf(drag, place) {
+        if (drag.zone === 'progress') {
+            return [place.progress];
+        }
+
+        const [left, right] = placeEdges(place, this.state.hourly, this.data().dayWidth);
+        return drag.kind === 'new' ? [left, right] : [drag.zone === 'finish' ? right : left];
+    }
+
+    holdShadows(drag, answer) {
+        for (const [own, place] of this.answeredPlaces(drag, answer)) {
+            const asked = answer.asked.get(own);
+            if (asked) {
+                const given = this.edgesOf(drag, place);
+                own.held = this.edgesOf(drag, asked).map((x, i) => nextHold(own.held?.[i] ?? null, x, given[i], { place, dates: answer.dates }));
+            }
+        }
+    }
+
+    expectedOf(drag, own) {
+        const { asked } = own;
+        const [first, last = first] = this.edgesOf(drag, asked).map((x, i) => (isHeld(own.held?.[i], x) ? own.held[i] : null));
+        if (first?.place === last?.place) {
+            return first ?? { place: asked, dates: drag.dates };
+        }
+
+        const left = first?.place.left ?? asked.left;
+        const right = last?.place.right ?? asked.right;
+        return right > left
+            ? { place: { ...asked, shape: Shape.bar, left, right, done: left }, dates: this.newSpan(first?.dates.start ?? drag.start, last?.dates.finish ?? drag.finish) }
+            : { place: asked, dates: drag.dates };
+    }
+
+    placeShadows(drag) {
+        const task = drag.task;
+        const answer = this.answerAt(drag);
+        const places = this.answeredPlaces(drag, answer);
+        const expected = new Map([task, ...drag.others].map(x => [x, answer ? { place: x.asked, dates: drag.dates } : this.expectedOf(drag, x)]));
+        for (const [own, { place }] of expected) {
+            own.place = places.get(own) ?? place;
+        }
+
+        this.placeShadow(drag, task, drag.ghost, task.place, drag.placed);
+        for (const copy of drag.copies) {
+            this.placeShadow(drag, copy, copy.ghost, task.place, copy);
+        }
+
+        for (const other of drag.others) {
+            this.placeShadow(drag, other, other.ghost, other.place, other);
+        }
+
+        this.routeLines(drag);
+        this.fadePushed(drag);
+        this.tagDrag(drag, answer?.dates ?? expected.get(task).dates);
+    }
+
+    placeShadow(drag, shadow, ghost, place, at) {
+        if (place.classes) {
+            ghost.setAttribute('class', `${place.classes} mussel-gantt-ghost`);
+        } else if ((drag.ask.key === null) || (ghost.dataset.shape !== String(place.shape))) {
+            ghost.setAttribute('class', shadow.classes);
+            ghost.classList.toggle('mussel-gantt-dot', place.shape === Shape.dot);
+        }
+
+        const d = this.data();
+        this.placeGhost(ghost, place, this.topOf(at, d), d);
+    }
+
+    tagDrag(drag, dates) {
+        const { place } = drag.task;
+        const progress = drag.zone === 'progress';
+        const { reason } = drag.ask.shown;
+        const refused = isRefused(drag.ask.shown);
+        const text = progress
+            ? `${place.progress}%`
+            : this.rangeText(dates.start, dates.finish, place.shape === Shape.diamond, drag.placed, drag.zone, Boolean(drag.alt), dates.times, dates.duration);
+        this.root.classList.toggle('mussel-gantt-refusing', refused);
+        if (drag.kind === 'drop') {
+            this.root.classList.toggle('mussel-gantt-placing', !refused);
+            drag.line?.classList.toggle('mussel-gantt-reorder-bad', refused);
+        }
+
+        this.barTag((refused && reason) || text, progress ? doneEdge(place) : place.left, this.geometry(drag.placed).top, refused, refused ? 0 : drag.count, drag);
+    }
+
+    showAnswer(drag, answer) {
+        const d = this.data();
+        if (answer === this.answerAt(drag)) {
+            for (const { ghost } of drag.pushed.values()) {
+                ghost?.removeAttribute('data-pending');
+            }
+
+            drag.lines?.removeAttribute('data-pending');
+        }
+
+        if (answer === drag.ask.shown) {
+            return;
+        }
+
+        drag.ask.shown = answer;
+        const places = new Map(answer.ghosts.map(x => [x.id ? shadowKey(x) : TotalKey, shiftPlace(x, answer, d)]));
+        for (const own of [drag.task, ...drag.copies, ...drag.others]) {
+            places.delete(own.key);
+        }
+
+        for (const key of [...drag.pushed.keys()]) {
+            if (!places.has(key)) {
+                this.dropPushed(drag, key);
+            }
+        }
+
+        for (const [key, place] of places) {
+            const mark = dragMark(place);
+            if (drag.pushed.get(key)?.mark !== mark) {
+                this.dropPushed(drag, key);
+                drag.pushed.set(key, { ghost: place.still ? null : this.pushedGhost(place), element: null, mark });
+            }
+
+            const { ghost } = drag.pushed.get(key);
+            if (ghost) {
+                ghost.setAttribute('class', `${place.classes} mussel-gantt-ghost`);
+                this.placeGhost(ghost, place, this.topOf(place, d), d);
+            }
+        }
+
+        this.showLines(drag, new Map(answer.links.map(x => [linkKey(x.from, x.to), shiftLink(x, answer, d)])));
+    }
+
+    pushedGhost(place) {
+        const ghost = svg('g');
+        if (place.id) {
+            ghost.dataset.id = place.id;
+        }
+
+        if (place.color) {
+            ghost.style.setProperty('--mussel-gantt-c', place.color);
+        }
+
+        this.layers.ghosts.prepend(ghost);
+        return ghost;
+    }
+
+    fadePushed(drag) {
+        if (drag.pushed.size > 0) {
+            const bars = this.drawnBars();
+            for (const [key, item] of drag.pushed) {
+                item.element = bars.get(key) ?? null;
+                item.element?.classList.add(item.mark);
+            }
+        }
+
+        if (drag.links.size > 0) {
+            const paths = new Map(this.links().map(x => [linkKey(x.dataset.from, x.dataset.to), x]));
+            for (const [key, item] of drag.links) {
+                item.element = paths.get(key) ?? null;
+                item.element?.classList.add('mussel-gantt-dragging');
+            }
+        }
+
+        if (this.selection.links.size > 0) {
+            this.drawOverlay();
+        }
+    }
+
+    dropPushed(drag, key) {
+        const item = drag.pushed.get(key);
+        if (item) {
+            item.ghost?.remove();
+            item.element?.classList.remove(item.mark);
+            drag.pushed.delete(key);
+        }
+    }
+
+    showLines(drag, links) {
+        for (const key of [...drag.links.keys()]) {
+            if (!links.has(key)) {
+                this.dropLine(drag, key);
+            }
+        }
+
+        if (links.size === 0) {
+            return;
+        }
+
+        if (!drag.lines) {
+            drag.lines = svg('g', 'mussel-gantt-ghost-links');
+            this.layers.lines.append(drag.lines);
+        }
+
+        const [plain, bad] = this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-arrow');
+        for (const [key, link] of links) {
+            const line = drag.links.get(key)?.line ?? svg('path');
+            line.dataset.from = link.from;
+            line.dataset.to = link.to;
+            line.setAttribute('class', link.bad ? 'mussel-gantt-link mussel-gantt-link-bad' : 'mussel-gantt-link');
+            line.setAttribute('marker-end', `url(#${(link.bad ? bad : plain).id})`);
+            drag.lines.append(line);
+            drag.links.set(key, { line, link, element: null });
+        }
+    }
+
+    routeLines(drag) {
+        if (drag.links.size === 0) {
+            return;
+        }
+
+        const d = this.data();
+        const places = new Map([drag.task, ...drag.others].map(x => [x.id, x.place]));
+        const middle = row => this.rowTop(row, d) + (d.rowHeight / 2);
+        for (const { line, link } of drag.links.values()) {
+            const from = places.get(link.from);
+            const to = places.get(link.to);
+            const x1 = from ? (link.exitRight ? from.right : from.left) : link.fromX;
+            const x2 = to ? (link.enterLeft ? to.left : to.right) : link.toX;
+            line.setAttribute('d', routeLink(x1, middle(link.fromRow), link.exitRight, x2, middle(link.toRow), link.enterLeft, d.rowHeight));
+        }
+    }
+
+    dropLine(drag, key) {
+        const { line, element } = drag.links.get(key);
+        line.remove();
+        element?.classList.remove('mussel-gantt-dragging');
+        drag.links.delete(key);
+    }
+
+    moveAgain() {
+        if (this.drag && this.pointer) {
+            this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
+        }
     }
 
     moveDrag(e) {
@@ -3991,17 +4693,16 @@ class GanttView {
                 : this.state.hourly ? timeProgressAt(this.timeCalendarOf(task), task, this.valueAt(p.x, d))
                     : task.times ? dayProgressAt(this.timeCalendarOf(task), task, task.times, d.origin + (p.x / d.dayWidth)) : progressAt(this.dayCalendarOf(task), task, d.origin + (p.x / d.dayWidth));
             drag.progress = progress;
-            this.shapeGhost(drag.ghost, task, task.start, task.finish, progress);
-            for (const copy of drag.copies) {
-                this.shapeGhost(copy.ghost, copy, task.start, task.finish, progress);
-            }
-
-            const g2 = this.geometry(task);
-            this.tag(`${progress}%`, this.doneX({ ...task, progress }, g2), g2.top, false);
+            task.asked = this.placeOf(task, task.start, task.finish, progress, 'move', false, null, d);
+            this.followDrag(drag, progress === task.progress ? null : String(progress));
             return;
         }
 
-        if (this.state.hourly) {
+        const snap = this.snap();
+        if (snap) {
+            const calendars = { day: this.dayCalendarOf(task), time: this.timeCalendarOf(task) };
+            result = snapBar(calendars, task, drag.zone, this.state.hourly ? days * DayMinutes : days, snap, this.state.hourly, alt);
+        } else if (this.state.hourly) {
             result = this.timeResult(drag, dx, alt, d);
         } else if (drag.zone === 'move') {
             const delta = d.dayWidth < CoarseDayWidth ? Math.round(days / 7) * 7 : Math.round(days);
@@ -4028,20 +4729,17 @@ class GanttView {
             times = this.state.hourly ? null : recounted;
         }
 
-        this.shapeGhost(drag.ghost, placed, result.start, result.finish, task.progress, drag.zone, alt, times);
-        for (const copy of drag.copies) {
-            this.shapeGhost(copy.ghost, { ...copy, calendars }, result.start, result.finish, task.progress, drag.zone, alt, times);
-        }
-
+        drag.placed = placed;
+        drag.dates = { start: result.start, finish: result.finish, times };
+        task.asked = this.placeOf(placed, result.start, result.finish, task.progress, drag.zone, alt, times, d);
         if (drag.zone === 'move') {
             drag.steps = this.state.hourly ? this.timeCalendar.work(drag.start) - this.timeCalendar.work(task.start) : workingSteps(this.calendar, task.start, drag.start);
             for (const other of drag.others) {
-                this.shapeShadow(drag, other);
+                other.asked = this.askedOf(drag, other);
             }
         }
 
-        const g = this.geometry({ ...placed, start: result.start, finish: result.finish });
-        this.tag(this.rangeText(result.start, result.finish, task.milestone, placed, drag.zone, alt, times), g.left, g.top, false, drag.count);
+        this.followDrag(drag, dragKey(task, drag.start, drag.finish, drag.row, drag.zone, alt));
     }
 
     timeResult(drag, dx, alt, d) {
@@ -4089,6 +4787,7 @@ class GanttView {
     finishDrag() {
         const drag = this.drag;
         this.drag = null;
+        clearTimeout(drag?.ask?.timer);
         this.root.classList.remove('mussel-gantt-dragging-root', 'mussel-gantt-reordering', 'mussel-gantt-refusing');
         drag?.tag?.remove();
         drag?.frame?.remove();
@@ -4132,6 +4831,13 @@ class GanttView {
             return;
         }
 
+        const answer = this.answerAt(drag);
+        if (isRefused(answer)) {
+            this.dropShadows(drag);
+            this.showReason(answer.reason, point);
+            return;
+        }
+
         const reassigned = drag.row !== task.row;
         const changed = drag.zone === 'progress' ? drag.progress !== task.progress : (drag.start !== task.start) || (drag.finish !== task.finish) || reassigned;
         if (!changed) {
@@ -4139,9 +4845,8 @@ class GanttView {
             return;
         }
 
-        const value = drag.zone === 'progress' ? drag.progress : drag.zone === 'finish' ? drag.finish : drag.start;
-        const shadows = [...drag.others, ...drag.copies];
-        const entry = this.entry([drag.ghost, ...shadows.map(x => x.ghost)], [task.element, ...shadows.map(x => x.element)], point);
+        const value = this.dragValue(drag);
+        const entry = this.shadowEntry(drag, point);
         if (reassigned) {
             this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitReassignAsync', task.id, value, Boolean(drag.alt), drag.press.version, task.row, drag.row, drag.press.rowStamp, this.rejections, this.selectionPayload()));
             return;
@@ -4150,58 +4855,52 @@ class GanttView {
         this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitTaskAsync', drag.zone, task.id, value, Boolean(drag.alt), drag.press.version, this.rejections, this.selectionPayload()));
     }
 
+    shadowEntry(drag, point) {
+        const pushed = [...drag.pushed.values()];
+        const shadows = [{ ghost: drag.ghost, element: drag.task.element }, ...drag.others, ...drag.copies, ...pushed.filter(x => x.ghost)];
+        const ghosts = [...shadows.map(x => x.ghost), drag.lines].filter(Boolean);
+        const entry = this.entry(ghosts, [...shadows, ...drag.links.values()].map(x => x.element).filter(Boolean), point);
+        entry.marked = pushed.filter(x => !x.ghost && x.element);
+        return entry;
+    }
+
     beginNewTask(row, press, e) {
-        const d = this.data();
-        const size = this.timeUnit(d) || DayMinutes;
-        const day = this.state.hourly ? Math.floor(this.valueAt(press.start.x, d) / size) * size : Math.floor(d.origin + (press.start.x / d.dayWidth));
-        const ghost = svg('g', 'mussel-gantt-task mussel-gantt-ghost');
-        ghost.setAttribute('transform', `translate(0,${this.rowTop(row, d)})`);
-        ghost.append(svg('rect', 'mussel-gantt-rest'));
+        const ghost = svg('g');
         this.layers.ghosts.append(ghost);
-        this.drag = { kind: 'new', row, day, start: day, finish: day, ghost, press };
+        const task = { id: null, row, classes: 'mussel-gantt-task mussel-gantt-ghost' };
+        this.drag = { kind: 'new', zone: 'new', task, placed: task, ghost, cell: this.spanAt(press.start.x), start: 0, finish: 0, press, ...this.asking() };
         this.root.classList.add('mussel-gantt-dragging-root');
         this.moveDrag(e);
     }
 
     moveNewTask(drag, p, alt) {
         const d = this.data();
-        if (this.state.hourly) {
-            const unit = this.timeUnit(d);
-            const size = unit || DayMinutes;
-            const times = newTimes(this.timeCalendar, drag.day, Math.floor(this.valueAt(p.x, d) / size) * size, unit, alt);
-            drag.start = times.start;
-            drag.finish = times.finish;
-            const left = this.startX(times.start, d);
-            drag.ghost.firstChild.setAttribute('x', left);
-            drag.ghost.firstChild.setAttribute('width', Math.max(0, this.startX(times.finish, d) - left));
-            this.tag(this.rangeText(times.start, times.finish, false), left, this.rowTop(drag.row, d) + (d.rowHeight * (1 - this.barHeight) / 2), false);
-            return;
-        }
-
-        const day = Math.floor(d.origin + (p.x / d.dayWidth));
-        let start = Math.min(drag.day, day);
-        let finish = Math.max(drag.day, day);
-        if (!alt) {
-            start = this.calendar.next(start);
-            finish = this.calendar.previous(finish);
-            if (finish < start) {
-                finish = start;
-            }
-        }
-
+        const task = drag.task;
+        const cell = this.spanAt(p.x, d);
+        const { start, finish } = this.state.hourly ? newTimes(this.timeCalendar, drag.cell, cell, alt) : newDates(this.calendar, drag.cell, cell, alt);
         drag.start = start;
         drag.finish = finish;
-        const rect = drag.ghost.firstChild;
-        const left = (start - d.origin) * d.dayWidth;
-        rect.setAttribute('x', left);
-        rect.setAttribute('width', (finish + 1 - start) * d.dayWidth);
-        this.tag(this.rangeText(start, finish, false), left, this.rowTop(drag.row, d) + (d.rowHeight * (1 - this.barHeight) / 2), false);
+        drag.dates = this.newSpan(start, finish);
+        task.row = d.rows - 1;
+        task.asked = this.placeOf(task, start, finish, 0, 'move', alt, drag.dates.times, d);
+        this.followDrag(drag, `${start} ${finish} ${alt ? 1 : 0}`);
+    }
+
+    newSpan(start, finish) {
+        return { start, finish, times: this.state.hourly ? null : dayRangeTimes(this.timeCalendar, null, start, finish) };
     }
 
     endNewTask(drag, e) {
         this.finishDrag();
-        const entry = this.entry([drag.ghost], [], { x: e.clientX, y: e.clientY });
-        this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitAddTaskAsync', drag.start, drag.finish, Boolean(drag.alt), this.rejections, this.selectionPayload()));
+        const point = { x: e.clientX, y: e.clientY };
+        const answer = this.answerAt(drag);
+        if (isRefused(answer)) {
+            this.dropShadows(drag);
+            this.showReason(answer.reason, point);
+            return;
+        }
+
+        this.commit(this.shadowEntry(drag, point), () => this.dotnet.invokeMethodAsync('CommitAddTaskAsync', drag.start, drag.finish, Boolean(drag.alt), this.rejections, this.selectionPayload()));
     }
 
     loadTargets(fixedId, fixedIsPredecessor, replacing) {
@@ -4258,7 +4957,7 @@ class GanttView {
             key: [hit.predecessor, hit.successor],
             type: hit.type,
             path,
-            from: from ?? press.start,
+            from: from ?? { ...press.start },
             press,
             targets: this.loadTargets(fixedId, hit.moving === 'successor', [hit.predecessor, hit.successor]),
             version: this.data().version,
@@ -4745,10 +5444,7 @@ class GanttView {
 
                 this.scroller.scrollLeft += this.edgeStep.dx;
                 this.scroller.scrollTop += this.edgeStep.dy;
-                if (this.pointer) {
-                    this.moveDrag({ clientX: this.pointer.x, clientY: this.pointer.y, altKey: this.pointer.alt });
-                }
-
+                this.moveAgain();
                 this.edgeFrame = requestAnimationFrame(tick);
             };
             this.edgeFrame = requestAnimationFrame(tick);
@@ -4782,7 +5478,7 @@ class GanttView {
     enterExternal(carry) {
         this.setHovered(null);
         this.setCursor('');
-        this.external = { carry, x: 0, y: 0, alt: false, aims: edgeAims(), target: null, shadow: null, line: null, tag: null, rows: null, step: null, frame: 0 };
+        this.external = { kind: 'drop', zone: 'move', carry, x: 0, y: 0, alt: false, aims: edgeAims(), target: null, task: { id: null }, placed: null, ghost: null, line: null, tag: null, rows: null, step: null, frame: 0, ...this.asking() };
         this.root.classList.add('mussel-gantt-receiving');
     }
 
@@ -4867,8 +5563,7 @@ class GanttView {
         }
 
         const rows = this.externalRows(ex, d.rowStamp);
-        const size = this.state.hourly ? (this.timeUnit(d) || DayMinutes) : 1;
-        const value = Math.floor(this.valueAt(p.x, d) / size) * size;
+        const value = this.spanAt(p.x, d).start;
         if (this.state.byResource) {
             const units = unitTop(d.tops, row + 1) - unitTop(d.tops, row);
             const lane = Math.max(0, Math.min(units - 1, Math.floor((p.y - this.rowTop(row, d)) / d.rowHeight)));
@@ -4898,20 +5593,6 @@ class GanttView {
 
         const target = this.externalTarget(ex);
         ex.target = target;
-        this.root.classList.toggle('mussel-gantt-placing', Boolean(target) && !target.reason);
-        if (target && !target.reason) {
-            this.shapeExternal(ex, target);
-        } else {
-            ex.shadow?.remove();
-            ex.shadow = null;
-            if (target) {
-                this.clientTag(target.reason, ex.x + 12, ex.y + 12, true, 0, ex);
-            } else {
-                ex.tag?.remove();
-                ex.tag = null;
-            }
-        }
-
         if (target?.boundary && this.part('table')) {
             if (!ex.line) {
                 ex.line = html('div', 'mussel-gantt-reorder-line');
@@ -4925,12 +5606,30 @@ class GanttView {
             ex.line?.remove();
             ex.line = null;
         }
+
+        if (target && !target.reason) {
+            this.shapeExternal(ex, target);
+            return;
+        }
+
+        this.dropShadows(ex);
+        ex.ghost = null;
+        clearTimeout(ex.ask.timer);
+        ex.ask.key = null;
+        ex.ask.shown = NoAnswer;
+        this.root.classList.remove('mussel-gantt-placing', 'mussel-gantt-refusing');
+        if (target) {
+            this.clientTag(target.reason, ex.x + 12, ex.y + 12, true, 0, ex);
+        } else {
+            ex.tag?.remove();
+            ex.tag = null;
+        }
     }
 
     shapeExternal(ex, target) {
         const d = this.data();
         const hourly = this.state.hourly;
-        const carry = ex.carry;
+        const { carry, task } = ex;
         const pair = target.pair ?? { day: this.calendar, time: this.timeCalendar };
         const { amount, unit } = dropAmount(carry.duration, carry.unit, hourly, this.state.durationUnit ?? 0);
         const range = dropRange(pair, hourly, target.value, amount, unit, ex.alt);
@@ -4941,45 +5640,37 @@ class GanttView {
             finish = range.milestone ? start : Math.max(start, endDayOf(range.finish));
         }
 
-        let shadow = ex.shadow;
-        if (!shadow?.isConnected || (shadow.milestone !== range.milestone)) {
-            shadow?.remove();
-            shadow = svg('g', range.milestone ? 'mussel-gantt-task mussel-gantt-milestone mussel-gantt-ghost' : 'mussel-gantt-task mussel-gantt-ghost');
-            shadow.milestone = range.milestone;
+        if (!ex.ghost?.isConnected) {
+            ex.ghost = svg('g');
             if (carry.color) {
-                shadow.style.setProperty('--mussel-gantt-c', carry.color);
+                ex.ghost.style.setProperty('--mussel-gantt-c', carry.color);
             }
 
-            shadow.append(svg('rect', range.milestone ? 'mussel-gantt-diamond' : 'mussel-gantt-rest'));
             if (carry.name) {
                 const label = svg('text', 'mussel-gantt-label');
                 label.textContent = carry.name;
-                shadow.append(label);
+                ex.ghost.append(label);
             }
 
-            this.layers.ghosts.append(shadow);
-            ex.shadow = shadow;
+            this.layers.ghosts.append(ex.ghost);
         }
 
-        shadow.setAttribute('transform', `translate(0,${target.top})`);
-        const left = this.startX(start, d);
-        const shape = shadow.firstChild;
-        let right;
-        if (range.milestone) {
-            const center = left + (hourly ? 0 : d.dayWidth / 2);
-            shape.setAttribute('transform', `translate(${center},${d.rowHeight / 2}) rotate(45)`);
-            right = center + (d.rowHeight * this.barHeight / 2);
-        } else {
-            right = this.finishX(finish, d);
-            shape.setAttribute('x', left);
-            shape.setAttribute('width', Math.max(0, right - left));
-        }
+        task.milestone = range.milestone;
+        task.classes = range.milestone ? 'mussel-gantt-task mussel-gantt-milestone mussel-gantt-ghost' : 'mussel-gantt-task mussel-gantt-ghost';
+        task.calendars = pair;
+        task.top = target.top;
+        ex.placed = task;
+        ex.dates = { start, finish, times: hourly ? null : [range.start, range.finish] };
+        task.asked = this.placeOf(task, start, finish, 0, 'move', ex.alt, ex.dates.times, d);
+        this.followDrag(ex, `${target.value} ${target.row} ${ex.alt ? 1 : 0}`);
+    }
 
-        const label = shadow.querySelector('.mussel-gantt-label');
-        label?.setAttribute('x', right + 6);
-        label?.setAttribute('y', d.rowHeight / 2);
-        const text = this.rangeText(start, finish, range.milestone, { calendars: pair }, 'move', ex.alt, hourly ? null : [range.start, range.finish]);
-        this.tag(text, left, target.top + (d.rowHeight * (1 - this.barHeight) / 2), false, 0, ex);
+    finishExternal(ex) {
+        this.external = null;
+        cancelAnimationFrame(ex.frame);
+        clearTimeout(ex.ask.timer);
+        ex.tag?.remove();
+        this.root.classList.remove('mussel-gantt-receiving', 'mussel-gantt-placing', 'mussel-gantt-refusing');
     }
 
     leaveExternal() {
@@ -4988,12 +5679,9 @@ class GanttView {
             return;
         }
 
-        this.external = null;
-        cancelAnimationFrame(ex.frame);
-        ex.shadow?.remove();
+        this.finishExternal(ex);
+        this.dropShadows(ex);
         ex.line?.remove();
-        ex.tag?.remove();
-        this.root.classList.remove('mussel-gantt-receiving', 'mussel-gantt-placing');
     }
 
     loseExternal() {
@@ -5021,30 +5709,37 @@ class GanttView {
         }
 
         this.updateExternal();
-        const { target, shadow, line, carry } = ex;
-        ex.shadow = null;
-        ex.line = null;
-        this.leaveExternal();
+        const { target, line } = ex;
+        const answer = this.answerAt(ex);
         const point = { x: ex.x, y: ex.y };
-        if (!target || target.reason) {
-            shadow?.remove();
-            line?.remove();
-            this.showReason(target?.reason, point);
+        if (!target || target.reason || isRefused(answer)) {
+            this.leaveExternal();
+            this.showReason(target?.reason ?? answer.reason, point);
             return false;
         }
 
+        this.finishExternal(ex);
         if (this.isEditing()) {
             this.commitEdit(null, true);
         }
 
         this.focus();
-        const entry = this.entry(line ? [shadow, line] : [shadow], [], point);
-        this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitDropAsync', carry.value, carry.name, carry.color, carry.duration, carry.unit, target.value, ex.alt, target.row, target.stamp, this.rejections, this.selectionPayload()));
+        const entry = this.shadowEntry(ex, point);
+        if (line) {
+            entry.ghosts.push(line);
+        }
+
+        this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitDropAsync', ...this.droppedItem(ex), this.rejections, this.selectionPayload()));
         return true;
     }
 
+    droppedItem(ex) {
+        const { carry, target } = ex;
+        return [carry.value, carry.name, carry.color, carry.duration, carry.unit, target.value, ex.alt, target.row, target.stamp];
+    }
+
     entry(ghosts, hidden, point) {
-        return { ghosts, hidden, point, version: null };
+        return { ghosts, hidden, marked: [], point, version: null };
     }
 
     commit(entry, call) {
@@ -5116,6 +5811,10 @@ class GanttView {
         for (const element of entry.hidden) {
             element.classList.remove('mussel-gantt-dragging');
         }
+
+        for (const { element, mark } of entry.marked) {
+            element.classList.remove(mark);
+        }
     }
 
     settlePending() {
@@ -5137,6 +5836,10 @@ class GanttView {
                     element.classList.add('mussel-gantt-dragging');
                 }
             }
+
+            for (const { element, mark } of entry.marked) {
+                element.classList.add(mark);
+            }
         }
     }
 
@@ -5151,6 +5854,7 @@ class GanttView {
         }
 
         this.settlePending();
+        this.drawOverlay();
     }
 
     showPreview(lines) {
@@ -5290,9 +5994,9 @@ class GanttView {
 
         const reason = html('div', 'mussel-gantt-reason', text);
         const at = point ?? this.reasonPoint();
-        reason.style.left = `${Math.round(at.x)}px`;
-        reason.style.top = `${Math.round(at.y)}px`;
         this.float().append(reason);
+        this.fitLeft(reason, at.x);
+        reason.style.top = `${Math.round(Math.max(0, Math.min(at.y, window.innerHeight - reason.offsetHeight)))}px`;
         this.reason = { element: reason, timer: sticky ? 0 : setTimeout(() => this.hideReason(), ReasonDuration) };
     }
 
@@ -5729,7 +6433,7 @@ class GanttView {
         const box = element.getBoundingClientRect();
         const left = x + box.width > window.innerWidth ? x - box.width : x;
         const top = y + box.height > window.innerHeight ? y - box.height : y;
-        element.style.left = `${Math.round(Math.max(0, Math.min(left, window.innerWidth - box.width)))}px`;
+        this.fitLeft(element, left);
         element.style.top = `${Math.round(Math.max(0, Math.min(top, window.innerHeight - box.height)))}px`;
         if (byKey) {
             this.highlightMenu(nextMenuIndex(entries, -1, 1));
@@ -7008,7 +7712,7 @@ class GanttView {
 
         const height = element.offsetHeight;
         const below = rect.bottom + height <= window.innerHeight;
-        element.style.left = `${Math.round(Math.max(0, Math.min(rect.left, window.innerWidth - element.offsetWidth)))}px`;
+        this.fitLeft(element, rect.left);
         element.style.top = `${Math.round(below ? rect.bottom : Math.max(0, rect.top - height))}px`;
     }
 
@@ -7532,6 +8236,10 @@ function returnGhost(ghost, source, from) {
     animation.oncancel = remove;
 }
 
+function afterLongPress(run) {
+    return setTimeout(() => setTimeout(run, LateMoveWait), LongPress - LateMoveWait);
+}
+
 function markPen(e) {
     if (e.pointerType === 'pen') {
         e.currentTarget.toggleAttribute('data-pen', e.type === 'pointerenter');
@@ -7572,11 +8280,13 @@ class DragSource {
         let armed = !touch;
         this.armed = armed;
         const timer = touch
-            ? setTimeout(() => {
-                armed = true;
-                this.armed = true;
-                this.element.setAttribute('data-armed', '');
-            }, LongPress)
+            ? afterLongPress(() => {
+                if (this.stop === end) {
+                    armed = true;
+                    this.armed = true;
+                    this.element.setAttribute('data-armed', '');
+                }
+            })
             : 0;
         const block = e => e.preventDefault();
         const end = () => {

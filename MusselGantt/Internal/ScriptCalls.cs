@@ -110,9 +110,15 @@ internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool D
 
     public int DurationUnit { get; init; }
 
+    public int SnapCount { get; init; }
+
+    public int SnapUnit { get; init; }
+
     public bool ByResource { get; init; }
 
     public bool Drops { get; init; }
+
+    public bool SingleDayBars { get; init; }
 }
 
 internal sealed record ScriptInitial(ScriptState State, ScriptCalendar Calendar, IReadOnlyDictionary<string, ScriptCalendar> TaskCalendars, IReadOnlyList<string> Resources, IReadOnlyList<string> CalendarNames, ScriptTexts Texts, IReadOnlyList<ScriptCommand> Commands);
@@ -212,6 +218,50 @@ internal sealed record ScriptMove(int Count, string? Reason, IReadOnlyList<Scrip
     public IReadOnlyList<string>? Ids { get; init; }
 }
 
+internal sealed record DragRequest(GanttOperation Operation, string Id, long Value, bool CalendarDays, long StartVersion, int FromRow = -1, int ToRow = -1, int RowStamp = -1);
+
+internal sealed record NewTaskRequest(long Start, long Finish, bool CalendarDays);
+
+internal sealed record DropRequest(ScriptDropItem Item, long Start, bool CalendarDays, int Row, int RowStamp);
+
+internal sealed record ScriptGhost(string Id, BarShape Shape, string Classes, double Left, double Right, double Done)
+{
+    public int Row { get; init; }
+
+    public int Lane { get; init; }
+
+    public int Progress { get; init; }
+
+    public bool Still { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Color { get; init; }
+}
+
+internal sealed record ScriptGhostLink(string From, string To, int FromRow, int ToRow, double FromX, double ToX)
+{
+    public bool ExitRight { get; init; }
+
+    public bool EnterLeft { get; init; }
+
+    public bool Bad { get; init; }
+}
+
+internal sealed record ScriptDates(long Start, long Finish, IReadOnlyList<long> Times, double Duration);
+
+internal sealed record ScriptDrag(int Origin, double DayWidth, int RowStamp, IReadOnlyList<ScriptGhost> Ghosts)
+{
+    public ScriptGhost? Task { get; init; }
+
+    public ScriptDates? Dates { get; init; }
+
+    public IReadOnlyList<ScriptGhostLink> Links { get; init; } = [];
+
+    public string? Reason { get; init; }
+
+    public bool Heavy { get; init; }
+}
+
 internal sealed record ScriptDrops(string Marks, IReadOnlyList<int> Calendars, IReadOnlyList<ScriptCalendar> Definitions);
 
 internal sealed record ScriptExternal(IReadOnlyList<ScriptRefusal> Refused, IReadOnlyList<int> Calendars, IReadOnlyList<ScriptCalendar> Definitions);
@@ -248,6 +298,7 @@ internal sealed record ScriptExportOptions
 [JsonSerializable(typeof(ScriptTargets))]
 [JsonSerializable(typeof(ScriptReorder))]
 [JsonSerializable(typeof(ScriptMove))]
+[JsonSerializable(typeof(ScriptDrag))]
 [JsonSerializable(typeof(ScriptDrops))]
 [JsonSerializable(typeof(ScriptExternal))]
 [JsonSerializable(typeof(ScriptDependency))]
@@ -280,6 +331,8 @@ internal static class ScriptJson
     public static JsonElement ToElement(ScriptReorder value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptReorder);
 
     public static JsonElement ToElement(ScriptMove value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptMove);
+
+    public static JsonElement ToElement(ScriptDrag value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDrag);
 
     public static JsonElement ToElement(ScriptDrops value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptDrops);
 

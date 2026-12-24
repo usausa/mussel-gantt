@@ -370,7 +370,7 @@ public sealed class ResourceViewTests : BunitContext
     {
         var view = RenderView(Staffed());
 
-        var move = view.Instance.MoveTargets("b", new GanttSelection { TaskIds = ["a", "b"] });
+        var move = view.Instance.MoveTargets(GanttOperation.Move, "b", new GanttSelection { TaskIds = ["a", "b"] });
 
         Assert.Equal((2, null), (move.Count, move.Reason));
         Assert.Equal(["a", "b"], move.Ids);
@@ -483,7 +483,7 @@ public sealed class ResourceViewTests : BunitContext
         var gantt = Staffed();
         var view = RenderView(gantt);
 
-        var added = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(Nov(9).DayNumber, Nov(10).DayNumber, false, 0, null));
+        var added = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(new(Nov(9).DayNumber, Nov(10).DayNumber, false), 0, null));
         var pasted = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(2, "Name", [["x"], ["y"], ["z"]], Stamp(view), added.Rejections, null));
 
         Assert.False(added.Accepted);

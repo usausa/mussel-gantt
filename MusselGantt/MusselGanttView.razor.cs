@@ -250,6 +250,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public GanttDurationUnit? DurationUnit { get; set; }
 
     [Parameter]
+    public GanttSnap Snap { get; set; }
+
+    [Parameter]
     public double DayWidth { get; set; } = StandardDayWidth;
 
     [Parameter]
@@ -379,6 +382,13 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     internal TimePlace Place => new(Axis, Hourly);
 
     internal GanttDurationUnit ShownDurationUnit => DurationUnit ?? (Hourly ? GanttDurationUnit.WorkingHours : GanttDurationUnit.WorkingDays);
+
+    internal GanttSnap ShownSnap => Snap.Unit switch
+    {
+        GanttSnapUnit.Auto => default,
+        GanttSnapUnit.Minutes or GanttSnapUnit.Hours when !Hourly => new GanttSnap(1, GanttSnapUnit.Days),
+        _ => Snap with { Count = Math.Max(1, Snap.Count) }
+    };
 
     internal int FirstRow => Math.Clamp(firstRow, 0, Math.Max(0, layout.Count - 1));
 
@@ -932,12 +942,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private string DurationText(double days, TimeSpan time)
     {
         var unit = ShownDurationUnit;
-        var value = unit switch
-        {
-            GanttDurationUnit.WorkingHours => Math.Round(time.TotalHours, 2),
-            GanttDurationUnit.WorkingMinutes => Math.Round(time.TotalMinutes, 2),
-            _ => days
-        };
+        var value = DurationValue(days, time);
         if (!durationTexts.TryGetValue((unit, value), out var text))
         {
             text = TextFormats.Duration(value, unit, language);
@@ -946,6 +951,13 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
         return text;
     }
+
+    private double DurationValue(double days, TimeSpan time) => ShownDurationUnit switch
+    {
+        GanttDurationUnit.WorkingHours => Math.Round(time.TotalHours, 2),
+        GanttDurationUnit.WorkingMinutes => Math.Round(time.TotalMinutes, 2),
+        _ => days
+    };
 
     private string DateTimeText(DateTime time, bool end) => Hourly ? TextFormats.DateTimeWithDay(time, end, language) : DateText(end ? Dates.EndDay(time) : Dates.Day(time));
 

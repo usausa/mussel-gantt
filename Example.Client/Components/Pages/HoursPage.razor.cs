@@ -6,6 +6,8 @@ public sealed partial class HoursPage
 {
     private readonly Gantt gantt = SampleSchedules.Hours(DateOnly.FromDateTime(DateTime.Today));
 
+    private GanttSnap snap;
+
     [SupplyParameterFromQuery(Name = "precision")]
     public string? PrecisionName { get; set; }
 

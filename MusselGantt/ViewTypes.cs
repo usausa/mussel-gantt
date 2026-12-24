@@ -36,6 +36,16 @@ public enum GanttPrecision
     Hour
 }
 
+public enum GanttSnapUnit
+{
+    Auto,
+    Minutes,
+    Hours,
+    Days,
+    Weeks,
+    Months
+}
+
 public enum GanttViewMode
 {
     Tasks,
@@ -43,6 +53,8 @@ public enum GanttViewMode
 }
 
 public readonly record struct GanttTimeRange(DateTime Start, DateTime End);
+
+public readonly record struct GanttSnap(int Count, GanttSnapUnit Unit);
 
 public readonly record struct GanttScrollPosition(DateTime Date, double Top);
 
@@ -141,6 +153,28 @@ public sealed class GanttTaskCorrectionContext
     public GanttTask? Before { get; }
 
     public GanttTask After { get; }
+
+    public GanttSnapshot Snapshot { get; }
+
+    public string? Value { get; }
+}
+
+public sealed class GanttTaskValidationContext
+{
+    internal GanttTaskValidationContext(GanttOperation operation, IReadOnlyList<string> taskIds, GanttChangedEventArgs changes, GanttSnapshot snapshot, string? value)
+    {
+        Operation = operation;
+        TaskIds = taskIds;
+        Changes = changes;
+        Snapshot = snapshot;
+        Value = value;
+    }
+
+    public GanttOperation Operation { get; }
+
+    public IReadOnlyList<string> TaskIds { get; }
+
+    public GanttChangedEventArgs Changes { get; }
 
     public GanttSnapshot Snapshot { get; }
 

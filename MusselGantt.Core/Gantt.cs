@@ -289,6 +289,8 @@ public sealed class Gantt
 
     internal string NewTaskId() => binding?.NewTaskId() ?? GanttIds.Create();
 
+    internal string TemporaryTaskId() => binding?.TemporaryTaskId() ?? GanttIds.Create();
+
     internal string NewResourceId() => binding?.NewResourceId() ?? GanttIds.Create();
 
     internal void Unbind(BindingHub hub)

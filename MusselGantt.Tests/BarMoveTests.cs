@@ -221,6 +221,35 @@ public sealed class BarMoveTests : BunitContext
         Assert.Equal((Nov(4), Nov(5)), DatesOf(gantt, "c"));
     }
 
+    [Fact]
+    public void ADragThatCanGoNowhereIsRefusedWhenItBegins()
+    {
+        const string constraint = "This task's date is fixed by its constraint.";
+        const string mode = "The start date can't be changed because the task mode is As Soon As Possible.";
+        var gantt = Create(
+            [
+                Task("p", Nov(2), Nov(3)),
+                Task("g", Nov(4), Nov(4)),
+                Task("s", Nov(4), Nov(5), "g") with { Mode = GanttTaskMode.AsSoonAsPossible },
+                Task("c", Nov(9), Nov(10)) with { Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, F(Nov(10))) },
+                Task("z", Nov(12), Nov(13))
+            ],
+            [Link("p", "s")]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.TaskPermissions, static x => x.Id == "z" ? GanttTaskPermissions.Progress : GanttTaskPermissions.All));
+
+        Assert.Equal([mode, mode, null], Reasons("s"));
+        Assert.Equal([constraint, null, constraint], Reasons("c"));
+        Assert.Equal(["This task can't be changed.", "This task can't be changed.", "This task can't be changed."], Reasons("z"));
+        Assert.Equal([null, null, null], Reasons("p"));
+        Assert.Equal(["The schedule has changed. Try again.", "The schedule has changed. Try again.", "The schedule has changed. Try again."], Reasons("none"));
+        Assert.Equal(mode, Reasons("g")[0]);
+        Assert.Null(Reasons("p", "p", "g")[0]);
+        Assert.Equal([constraint, null, null], Reasons("p", "p", "c"));
+
+        string?[] Reasons(string id, params string[] selected) =>
+            [.. new[] { GanttOperation.Move, GanttOperation.Start, GanttOperation.Finish }.Select(x => view.Instance.MoveTargets(x, id, new GanttSelection { TaskIds = selected }).Reason)];
+    }
+
     private static Gantt Plan()
     {
         var gantt = Create(
@@ -239,7 +268,7 @@ public sealed class BarMoveTests : BunitContext
     }
 
     private static Task<ScriptMove> Targets(IRenderedComponent<MusselGanttView> view, string id, params string[] selected) =>
-        view.InvokeAsync(() => view.Instance.MoveTargets(id, new GanttSelection { TaskIds = selected }));
+        view.InvokeAsync(() => view.Instance.MoveTargets(GanttOperation.Move, id, new GanttSelection { TaskIds = selected }));
 
     private static Task<ScriptCommitResult> Move(IRenderedComponent<MusselGanttView> view, string id, DateOnly date, string[] selected, bool calendarDays = false, long? version = null, int seen = 0) =>
         view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Move, id, date.DayNumber, calendarDays, version ?? view.Instance.Gantt.Snapshot.Version, seen, new GanttSelection { TaskIds = selected }));

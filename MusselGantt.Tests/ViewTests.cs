@@ -180,6 +180,17 @@ public sealed class ViewTests : BunitContext
         Assert.Equal("24", bars.Find(".mussel-gantt-task[data-id='one'] rect.mussel-gantt-rest").GetAttribute("width"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheScriptKnowsWhetherOneDayTasksAreBars(bool bars)
+    {
+        RenderView(Sample(), parameters => parameters.Add(static p => p.SingleDayBars, bars));
+
+        var state = ((JsonElement)module.Invocations["attach"][0].Arguments[3]!).GetProperty("state");
+        Assert.Equal(bars, state.GetProperty("singleDayBars").GetBoolean());
+    }
+
     [Fact]
     public void LabelsAndTooltipsDescribeTheTask()
     {

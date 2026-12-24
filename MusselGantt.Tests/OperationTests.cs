@@ -207,7 +207,7 @@ public sealed class OperationTests : BunitContext
         GanttTask? added = null;
         var view = RenderView(gantt, parameters => parameters.Add(static p => p.TaskAdded, e => added = e.Task));
 
-        var result = await Run(view, x => x.CommitAddTaskAsync(Nov(14).DayNumber, Nov(18).DayNumber, false, 0, null));
+        var result = await Run(view, x => x.CommitAddTaskAsync(new(Nov(14).DayNumber, Nov(18).DayNumber, false), 0, null));
 
         var task = gantt.Find(result.Id!)!;
         Assert.Equal((Nov(16), Nov(18), string.Empty, GanttTaskMode.Auto), (DaysOf(gantt, task).Start, DaysOf(gantt, task).Finish, task.Name, task.Mode));
@@ -221,7 +221,7 @@ public sealed class OperationTests : BunitContext
         var gantt = Create([Task("x", Nov(2), Nov(3)), Task("g", Nov(4), Nov(4)), Task("a", Nov(4), Nov(5), "g")]);
         var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedIds, ["g"]));
 
-        var result = await Run(view, x => x.CommitAddTaskAsync(Nov(16).DayNumber, Nov(18).DayNumber, false, 0, null));
+        var result = await Run(view, x => x.CommitAddTaskAsync(new(Nov(16).DayNumber, Nov(18).DayNumber, false), 0, null));
 
         Assert.Null(gantt.Find(result.Id!)!.ParentId);
     }

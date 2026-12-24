@@ -185,8 +185,14 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var x = await TimelineXAsync(sample);
         var check = await SamplePage.RectAsync(sample.Row("check"));
 
-        await LiftAsync(sample, Source(sample, "社内説明会"), x, (float)(check[1] + check[3] - 4));
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost.mussel-gantt-milestone .mussel-gantt-diamond")).ToHaveCountAsync(1);
+        var diamond = sample.Page.Locator(".mussel-gantt-ghost.mussel-gantt-milestone .mussel-gantt-diamond");
+        await sample.HoldAnswersAsync("DragDropAsync");
+
+        await LiftAsync(sample, Source(sample, "社内説明会"), x, (float)(check[1] + check[3] - 4), 1);
+        await sample.WaitForHeldAsync(1);
+        await Expect(diamond).ToHaveCountAsync(1);
+        await sample.ReleaseAnswerAsync();
+        await Expect(diamond).ToHaveCountAsync(1);
         var tag = (await sample.Page.Locator(".mussel-gantt-tag").TextContentAsync() ?? string.Empty).Trim();
         Assert.DoesNotContain("–", tag, StringComparison.Ordinal);
         var version = await sample.VersionAsync();
@@ -236,6 +242,57 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
         await Expect(sample.Page.Locator(".mussel-gantt-table .mussel-gantt-row[data-resource='suzuki']").Filter(new() { HasText = "要件のヒアリング" })).ToHaveCountAsync(1);
         await Expect(source).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task AFingerMovedWhileThePageIsFrozenDoesNotLiftATask()
+    {
+        var sample = await OpenAsync(string.Empty, "server", true);
+
+        var armed = await Source(sample, "要件のヒアリング").EvaluateAsync<bool>(
+            """
+            async (element) => {
+                const box = element.getBoundingClientRect();
+                const send = (type, dy) => element.dispatchEvent(new PointerEvent(type, { clientX: box.left + (box.width / 2), clientY: box.top + (box.height / 2) + dy, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, buttons: 1, bubbles: true, cancelable: true }));
+                const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
+                send('pointerdown', 0);
+                const end = performance.now() + 500;
+                while (performance.now() < end);
+                await wait(20);
+                send('pointermove', 40);
+                await wait(200);
+                const armed = element.hasAttribute('data-armed');
+                send('pointercancel', 40);
+                return armed;
+            }
+            """);
+
+        Assert.False(armed);
+    }
+
+    [Fact]
+    public async Task APressRightAfterAShortOneWaitsForItsOwnLongPress()
+    {
+        var sample = await OpenAsync(string.Empty, "server", true);
+
+        var armed = await Source(sample, "要件のヒアリング").EvaluateAsync<bool>(
+            """
+            async (element) => {
+                const box = element.getBoundingClientRect();
+                const send = (type, pointerId) => element.dispatchEvent(new PointerEvent(type, { clientX: box.left + (box.width / 2), clientY: box.top + (box.height / 2), pointerId, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerdown' ? 1 : 0, bubbles: true, cancelable: true }));
+                const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
+                send('pointerdown', 7);
+                await wait(350);
+                send('pointerup', 7);
+                send('pointerdown', 8);
+                await wait(150);
+                const armed = element.hasAttribute('data-armed');
+                send('pointercancel', 8);
+                return armed;
+            }
+            """);
+
+        Assert.False(armed);
     }
 
     [Fact]
@@ -317,6 +374,216 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         Assert.Equal("auto", await source.EvaluateAsync<string>(pans));
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ADropIsShownWhereItsAnswerPutsItAndARefusedPlaceKeepsTheSource(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await ShowTasksAsync(sample);
+        var x = await TimelineXAsync(sample);
+        var api = await SamplePage.RectAsync(sample.Row("api"));
+        var y = (float)(api[1] + api[3] - 4);
+        var width = (float)await sample.NumberAsync("day-width");
+        var rows = await sample.Rows.CountAsync();
+        var tag = sample.Page.Locator(".mussel-gantt-tag");
+        var line = sample.Page.Locator(".mussel-gantt-reorder-line");
+        var rest = Shadow(sample).Locator(".mussel-gantt-rest");
+        await sample.PatchAnswersAsync(
+            "DragDropAsync",
+            """
+            (x, args) => {
+                window.first ??= args[5];
+                const shift = 2 * x.dayWidth;
+                const { task, dates } = x;
+                return args[5] > window.first
+                    ? { ...x, task: null, dates: null, ghosts: [], links: [], reason: 'Closed' }
+                    : { ...x, task: { ...task, left: task.left + shift, right: task.right + shift, done: task.done + shift }, dates: { ...dates, start: dates.start + 2, finish: dates.finish + 2, duration: 9 } };
+            }
+            """);
+        await sample.HoldAnswersAsync("DragDropAsync");
+
+        await LiftAsync(sample, Source(sample, "テスト準備"), x, y, 1);
+        await sample.WaitForHeldAsync(1);
+        var asked = await SamplePage.RectAsync(rest);
+        await sample.ReleaseAnswerAsync();
+        var given = await SamplePage.RectAsync(rest);
+        Assert.Equal([asked[0] + (2 * width), asked[2]], [given[0], given[2]], (a, b) => Math.Abs(a - b) < 1);
+        await Expect(tag).ToHaveTextAsync(new Regex("9日$"));
+        Assert.Equal(given[0], (await SamplePage.RectAsync(tag))[0], 1.0);
+        var label = await SamplePage.RectAsync(Shadow(sample).Locator(".mussel-gantt-label"));
+        Assert.Equal(given[0] + given[2] + 6, label[0], 1.0);
+        Assert.Equal(given[1] + (given[3] / 2), label[1] + (label[3] / 2), 3.0);
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-placing"));
+
+        await sample.Mouse.MoveAsync(x + width, y);
+        await sample.WaitForHeldAsync(1);
+        await sample.ReleaseAnswerAsync();
+        await Expect(tag).ToHaveTextAsync("Closed");
+        await Expect(tag).ToHaveClassAsync(new Regex("mussel-gantt-tag-bad"));
+        await Expect(line).ToHaveClassAsync(new Regex("mussel-gantt-reorder-bad"));
+        await Expect(Shadow(sample).Locator(".mussel-gantt-frame")).ToHaveCSSAsync("stroke", await tag.EvaluateAsync<string>("e => getComputedStyle(e).color"));
+        Assert.Equal("not-allowed", await CursorAsync(sample.Page, x + width, y));
+        await sample.Mouse.UpAsync();
+
+        await Expect(sample.Reason).ToHaveTextAsync("Closed");
+        await Expect(Shadow(sample)).ToHaveCountAsync(0);
+        await Expect(line).ToHaveCountAsync(0);
+        await Expect(Source(sample, "テスト準備")).ToHaveCountAsync(1);
+        await Expect(sample.Rows).ToHaveCountAsync(rows);
+        await Expect(sample.Root).Not.ToHaveClassAsync(new Regex("mussel-gantt-(receiving|placing|refusing)"));
+        Assert.Equal(0, await sample.AnswerCountAsync("CommitDropAsync"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheTotalRowShowsHowFarADropExtendsTheProject(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var person = await SamplePage.RectAsync(Person(sample, "aoki"));
+        var version = await sample.VersionAsync();
+        var shadow = sample.Page.Locator(".mussel-gantt-ghost.mussel-gantt-group .mussel-gantt-rest");
+        var bar = sample.Page.Locator(".mussel-gantt-bars .mussel-gantt-group:not([data-id]) .mussel-gantt-rest");
+        var before = await SamplePage.RectAsync(bar);
+
+        await LiftAsync(sample, Source(sample, "性能調整"), await RightAsync(sample) - 60, Y(person), 1);
+        await Expect(shadow).ToHaveCountAsync(1);
+        var total = await SamplePage.RectAsync(shadow);
+        await sample.Mouse.UpAsync();
+        await sample.WaitForSettledAsync(version);
+
+        var after = await SamplePage.RectAsync(bar);
+        Assert.True(after[2] > before[2]);
+        Assert.Equal(after, total, (a, b) => Math.Abs(a - b) < 1);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ALateAnswerShowsNothingForATaskThatIsNoLongerOverTheTimeline(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var person = await SamplePage.RectAsync(Person(sample, "aoki"));
+        var x = await RightAsync(sample) - 60;
+        var width = (float)await sample.NumberAsync("day-width");
+        var shadows = sample.Page.Locator(".mussel-gantt-ghost");
+        await sample.HoldAnswersAsync("DragDropAsync");
+
+        await LiftAsync(sample, Source(sample, "性能調整"), x, Y(person), 1);
+        await sample.WaitForHeldAsync(1);
+        await sample.Mouse.MoveAsync(X(person), Y(person));
+        await Expect(shadows).ToHaveCountAsync(0);
+        await sample.ReleaseAnswerAsync();
+        Assert.Equal((0, 0), (await shadows.CountAsync(), await sample.Page.Locator(".mussel-gantt-tag").CountAsync()));
+        await sample.Mouse.MoveAsync(x, Y(person));
+        await Expect(shadows).ToHaveCountAsync(2);
+        Assert.Equal(1, await sample.AnswerCountAsync("DragDropAsync"));
+
+        await sample.Mouse.MoveAsync(x - width, Y(person));
+        await sample.WaitForHeldAsync(1);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.ReleaseAnswerAsync();
+        Assert.Equal(0, await shadows.CountAsync());
+        await sample.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task ATaskBroughtBackToItsPlaceShowsTheAnswerItHad()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        await ShowTasksAsync(sample);
+        var api = await SamplePage.RectAsync(sample.Row("api"));
+        var x = await RightAsync(sample) - 60;
+        var y = (float)(api[1] + api[3] - 4);
+        var shadows = sample.Page.Locator(".mussel-gantt-ghost");
+        var lines = sample.Page.Locator(".mussel-gantt-ghost-links path");
+        await sample.PatchAnswersAsync("DragDropAsync", "x => ({ ...x, links: [{ from: 'api', to: 'data', fromRow: 1, toRow: 2, fromX: 0, toX: 100, exitRight: true, enterLeft: true }] })");
+        await sample.HoldAnswersAsync();
+
+        await LiftAsync(sample, Source(sample, "性能調整"), x, y, 1);
+        await Expect(lines).ToHaveCountAsync(1);
+        var count = await shadows.CountAsync();
+        Assert.True(count > 1);
+        await sample.Mouse.MoveAsync(X(api), y);
+        await Expect(shadows).ToHaveCountAsync(0);
+        await Expect(lines).ToHaveCountAsync(0);
+
+        await sample.Mouse.MoveAsync(x, y);
+        await Expect(shadows).ToHaveCountAsync(count);
+        await Expect(lines).ToHaveCountAsync(1);
+        Assert.Equal(1, await sample.AnswerCountAsync("DragDropAsync"));
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task WithAltADropStaysOnADayOff()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var person = await SamplePage.RectAsync(Person(sample, "aoki"));
+        var chart = (await SamplePage.RectAsync(sample.Body))[0];
+        var width = await sample.NumberAsync("day-width");
+        var origin = (int)await sample.NumberAsync("origin");
+        var day = origin + (int)Math.Floor((await TimelineXAsync(sample) - chart) / width);
+        var saturday = day + ((12 - (day % 7)) % 7);
+        var rest = Shadow(sample).Locator(".mussel-gantt-rest");
+        await sample.HoldAnswersAsync("DragDropAsync");
+
+        await sample.Keyboard.DownAsync("Alt");
+        await LiftAsync(sample, Source(sample, "性能調整"), (float)(chart + ((saturday - origin + 0.5) * width)), Y(person), 1);
+        await sample.WaitForHeldAsync(1);
+        var asked = await SamplePage.RectAsync(rest);
+        await sample.ReleaseAnswerAsync();
+
+        Assert.Equal(chart + ((saturday - origin) * width), asked[0], 1.0);
+        Assert.Equal(asked, await SamplePage.RectAsync(rest), (a, b) => Math.Abs(a - b) < 1);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task BeforeTheAnswerTheTagCountsTheDaysOfTheCalendarOfThePerson()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var person = await SamplePage.RectAsync(Person(sample, "aoki"));
+        await sample.PatchAnswersAsync("ExternalRows", "x => ({ ...x, calendars: x.calendars.map(() => 0), definitions: [{ off: [0, 3, 6] }] })");
+        await sample.HoldAnswersAsync("DragDropAsync");
+
+        await LiftAsync(sample, Source(sample, "性能調整"), await TimelineXAsync(sample), Y(person));
+        await sample.WaitForHeldAsync(1);
+
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync(new Regex(" 5日$"));
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+    }
+
+    [Fact]
+    public async Task ATaskTakenAwayFromTheTimelineIsNoLongerAskedAbout()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var person = await SamplePage.RectAsync(Person(sample, "aoki"));
+        var x = await RightAsync(sample) - 60;
+        var width = (float)await sample.NumberAsync("day-width");
+        var errors = new List<string>();
+        sample.Page.PageError += (_, e) => errors.Add(e);
+        await sample.PatchAnswersAsync("DragDropAsync", "x => ({ ...x, heavy: true })");
+        await sample.HoldAnswersAsync("DragDropAsync");
+
+        await LiftAsync(sample, Source(sample, "性能調整"), x, Y(person), 1);
+        await sample.WaitForHeldAsync(1);
+        await sample.Mouse.MoveAsync(x - width, Y(person));
+        await sample.Mouse.MoveAsync(X(person), Y(person));
+        await sample.ReleaseAnswerAsync();
+        await sample.Page.WaitForTimeoutAsync(300);
+        Assert.Equal(1, await sample.AnswerCountAsync("DragDropAsync"));
+
+        await sample.Mouse.MoveAsync(x - (2 * width), Y(person));
+        await sample.Mouse.MoveAsync(X(person), Y(person));
+        await sample.Page.WaitForTimeoutAsync(300);
+        Assert.Equal(1, await sample.AnswerCountAsync("DragDropAsync"));
+        Assert.Empty(errors);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+    }
+
     [Fact]
     public async Task TheTimelineScrollsForATaskOnlyAfterItHasBeenAwayFromTheEdges()
     {
@@ -333,7 +600,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await page.Mouse.MoveAsync(edge, Y(person), new() { Steps = 10 });
         await page.WaitForTimeoutAsync(500);
         Assert.Equal(before, (await sample.ScrollAsync())[0]);
-        await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        await Expect(Shadow(sample)).ToHaveCountAsync(1);
 
         await page.Mouse.MoveAsync(x, Y(person), new() { Steps = 4 });
         await page.Mouse.MoveAsync(edge, Y(person), new() { Steps = 4 });
@@ -363,7 +630,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await page.Mouse.MoveAsync(left + 20, Y(person));
         await page.WaitForTimeoutAsync(300);
         Assert.Equal(before, (await sample.ScrollAsync())[0]);
-        await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        await Expect(Shadow(sample)).ToHaveCountAsync(1);
 
         await page.Mouse.MoveAsync(left + 14, Y(person));
         await page.WaitForFunctionAsync("(left) => document.querySelector('.mussel-gantt-scroller').scrollLeft < left", before);
@@ -393,7 +660,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await SlideAsync(sample, (near.X, above), near);
         await page.WaitForTimeoutAsync(300);
         Assert.Equal(before, (await sample.ScrollAsync())[0]);
-        await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        await Expect(Shadow(sample)).ToHaveCountAsync(1);
 
         await sample.TouchAsync("touchMove", (near.X + 6, near.Y));
         await page.WaitForTimeoutAsync(300);
@@ -419,6 +686,8 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
     private static ILocator Ghost(SamplePage sample) => sample.Page.Locator(".mussel-gantt-drag-ghost");
 
+    private static ILocator Shadow(SamplePage sample) => sample.Page.Locator(".mussel-gantt-ghost:has(.mussel-gantt-label)");
+
     private static ILocator Person(SamplePage sample, string resource) =>
         sample.Page.Locator($".mussel-gantt-table .mussel-gantt-row.mussel-gantt-resource[data-resource='{resource}']");
 
@@ -436,12 +705,15 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(sample.Page.Locator(".mussel-gantt-table .mussel-gantt-row.mussel-gantt-resource")).ToHaveCountAsync(0).ConfigureAwait(true);
     }
 
-    private static async Task LiftAsync(SamplePage sample, ILocator source, float x, float y)
+    private static Task<float> RightAsync(SamplePage sample) =>
+        sample.Page.EvaluateAsync<float>("() => { const s = document.querySelector('.mussel-gantt-scroller'); return s.getBoundingClientRect().left + s.clientWidth; }");
+
+    private static async Task LiftAsync(SamplePage sample, ILocator source, float x, float y, int steps = 10)
     {
         var box = await SamplePage.RectAsync(source).ConfigureAwait(true);
         await sample.Mouse.MoveAsync(X(box), Y(box)).ConfigureAwait(true);
         await sample.Mouse.DownAsync().ConfigureAwait(true);
-        await sample.Mouse.MoveAsync(x, y, new() { Steps = 10 }).ConfigureAwait(true);
+        await sample.Mouse.MoveAsync(x, y, new() { Steps = steps }).ConfigureAwait(true);
     }
 
     private static async Task RecordFlightsAsync(IPage page) =>

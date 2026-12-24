@@ -10,9 +10,13 @@ public sealed partial class BindingPage : IDisposable
 
     private readonly GanttBinding<WorkPlan> binding;
 
+    private readonly IReadOnlyList<GanttMarker> markers;
+
     private int temporary;
 
     private bool monday;
+
+    private bool limited;
 
     private bool snap;
 
@@ -35,11 +39,14 @@ public sealed partial class BindingPage : IDisposable
                 r.Id(static x => x.Id).Name(static x => x.Name);
             })
             .Assignments(static x => x.Assignments, static a => a.Task(static x => x.ItemId).Resource(static x => x.WorkerId)));
+        markers = [new GanttMarker { Start = plan.Due, Text = "納期" }];
         gantt.ClearHistory();
         gantt.Changed += OnChanged;
     }
 
     private Func<GanttTaskCorrectionContext, GanttTask>? Corrector => monday ? ToMonday : null;
+
+    private Func<GanttTaskValidationContext, string?>? Validator => limited ? KeepDue : null;
 
     public void Dispose()
     {
@@ -64,6 +71,18 @@ public sealed partial class BindingPage : IDisposable
         var days = snapshot.CountWorkingDays(DateOnly.FromDateTime(task.Start), DateOnly.FromDateTime(task.Finish));
         var finish = task.Kind == GanttTaskKind.Milestone ? start : snapshot.AddWorkingDays(DateOnly.FromDateTime(start), days - 1).ToDateTime(TimeOnly.FromDateTime(task.Finish));
         return task with { Start = start, Finish = finish };
+    }
+
+    private string? KeepDue(GanttTaskValidationContext context)
+    {
+        var (before, after) = (context.Changes.Before, context.Changes.After);
+        var late = after.Tasks.FirstOrDefault(x => (x.Finish > plan.Due) && !after.HasChildren(x.Id) && (x.Finish > (before.Find(x.Id)?.Finish ?? plan.Due)));
+        return late switch
+        {
+            null => null,
+            { Name: "" } => "納期を過ぎます",
+            _ => $"「{late.Name}」が納期を過ぎます"
+        };
     }
 
     private static double Snap(double width) => Math.Round(width / 20) * 20;

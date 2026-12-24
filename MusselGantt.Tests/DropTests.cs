@@ -247,7 +247,7 @@ public sealed class DropTests : BunitContext
             .Add(static p => p.TaskAdded, e => events.Add((e.Operation, e.Value))));
 
         var dropped = await Drop(view, 0, Nov(12).DayNumber);
-        var drawn = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(Nov(16).DayNumber, Nov(18).DayNumber, false, 0, null));
+        var drawn = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(new(Nov(16).DayNumber, Nov(18).DayNumber, false), 0, null));
 
         (GanttOperation, string?, bool)[] corrected = [(GanttOperation.Drop, "w1", true), (GanttOperation.AddTask, null, true)];
         (GanttOperation, string?)[] raised = [(GanttOperation.Drop, "w1"), (GanttOperation.Drop, "w1"), (GanttOperation.AddTask, null), (GanttOperation.AddTask, null)];
@@ -353,7 +353,7 @@ public sealed class DropTests : BunitContext
     private static ScriptDropItem Item(double? duration, GanttDurationUnit? unit = null) => new("w1", "Work", "#eb6834", duration, unit);
 
     private static Task<ScriptCommitResult> Drop(IRenderedComponent<MusselGanttView> view, int row, long start, ScriptDropItem? item = null, bool calendarDays = false, int? stamp = null, int seen = 0) =>
-        view.InvokeAsync(() => view.Instance.CommitDropAsync(item ?? Item(3), start, calendarDays, row, stamp ?? Stamp(view), seen, null));
+        view.InvokeAsync(() => view.Instance.CommitDropAsync(new(item ?? Item(3), start, calendarDays, row, stamp ?? Stamp(view)), seen, null));
 
     private static async Task<GanttTask> Dropped(IRenderedComponent<MusselGanttView> view, ScriptDropItem item, long start, bool calendarDays = false)
     {

@@ -41,6 +41,24 @@ internal static class TaskPaths
         };
     }
 
+    public static bool[] Following(GanttSnapshot snapshot, List<int> leaves)
+    {
+        var reached = Walk(snapshot, leaves, new bool[snapshot.Tasks.Length], [], true);
+        return [.. Enumerable.Range(0, snapshot.Tasks.Length).Select(x => reached[2 * x])];
+    }
+
+    public static IEnumerable<int> Leaves(GanttSnapshot snapshot, int row)
+    {
+        var end = row + snapshot.SizeAt(row);
+        for (var i = row; i < end; i++)
+        {
+            if (snapshot.SizeAt(i) == 1)
+            {
+                yield return i;
+            }
+        }
+    }
+
     private static ImmutableArray<GanttTask> Tasks(GanttSnapshot snapshot, Func<int, bool> include)
     {
         var builder = ImmutableArray.CreateBuilder<GanttTask>();
@@ -118,18 +136,6 @@ internal static class TaskPaths
         for (var child = row + 1; child < end; child += snapshot.SizeAt(child))
         {
             yield return child;
-        }
-    }
-
-    private static IEnumerable<int> Leaves(GanttSnapshot snapshot, int row)
-    {
-        var end = row + snapshot.SizeAt(row);
-        for (var i = row; i < end; i++)
-        {
-            if (snapshot.SizeAt(i) == 1)
-            {
-                yield return i;
-            }
         }
     }
 

@@ -302,7 +302,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await sample.Mouse.MoveAsync((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)));
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync((float)(shape[0] + (shape[2] / 2) + 120), (float)(shape[1] + (shape[3] / 2)), new() { Steps = 8 });
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-id='data']")).ToHaveCountAsync(1);
         await sample.Keyboard.PressAsync("Escape");
         await sample.Mouse.UpAsync();
 
@@ -376,7 +376,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + (7 * width), shape[1] + (shape[3] / 2));
 
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending]")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending][data-id='data']")).ToHaveCountAsync(1);
         await sample.WaitForSettledAsync(version);
         Assert.Equal(NextWorkingDay(start + 7), await sample.DayAsync("data", "start"));
     }

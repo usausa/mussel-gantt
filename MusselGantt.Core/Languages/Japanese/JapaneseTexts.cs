@@ -35,7 +35,7 @@ public static class JapaneseTexts
             [GanttIssueKind.Cycle] = "「{0}」から「{1}」への依存が循環するため、除外しました",
             [GanttIssueKind.LagOutOfRange] = "「{0}」から「{1}」への依存のラグが範囲外のため、上限または下限の値にしました",
             [GanttIssueKind.InvalidAssignment] = "タスク「{0}」のリソース「{1}」が存在しないか、重複して割り当てられているため、割り当てを除外しました",
-            [GanttIssueKind.InvalidCalendar] = "カレンダー「{0}」が不正な場合は修正し、存在しない場合はプロジェクトのカレンダーを使用しました",
+            [GanttIssueKind.InvalidCalendar] = "カレンダー「{0}」が存在しないか、不正です",
             [GanttIssueKind.InvalidColor] = "色「{0}」が不正なため、無視しました",
             [GanttIssueKind.UnreadableData] = "タスク「{0}」のデータを指定された型として読み込めません",
             [GanttIssueKind.InvalidDeadline] = "タスク「{0}」の期限を読み取れないため、期限を無視しました",

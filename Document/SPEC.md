@@ -44,6 +44,7 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Commit | Writing the result of an operation to the model, with events before and after |
 | Change preview | Stopping a commit to draw what it moves in place, until the user confirms or cancels it |
 | Corrector | A function of the app that corrects a task an operation changed, before pushes are computed |
+| Validator | A function of the app that checks what an operation will write, and refuses it with a reason |
 | Fill handle | The small square at the bottom right of the selected cells. Dragging it up or down fills the cells it passes |
 | Drag source (`MusselGanttDragSource`) | HTML of the app, such as a row of a list, that can be dragged to the timeline to add a task |
 | Binding | Connecting the model to lists of the app's own objects. Changes are written to the objects, and changes of the objects are taken in |
@@ -85,8 +86,8 @@ The view takes its size from its parent element. The splitter between the table 
 | Item | Content |
 |---|---|
 | Render modes | Works the same in Interactive Server, WebAssembly and Auto. While prerendering, the view only draws, and it takes operations once JS is attached. What it shows until then follows MusselDiagram |
-| Handled in the browser | Pointer and keys, the preview while dragging, snapping to working time, showing the candidates of a new dependency and whether they can be linked, shifting the table columns sideways, the text of a cell being edited (IME) |
-| Handled in C# | The model, commits, scheduling, reading input (dates, durations, predecessors), rendering |
+| Handled in the browser | Pointer and keys, the shadow of the grabbed bar while dragging, snapping to working time, showing the candidates of a new dependency and whether they can be linked, shifting the table columns sideways, the text of a cell being edited (IME) |
+| Handled in C# | The model, commits, scheduling (what a drag would push included), reading input (dates, durations, predecessors), rendering |
 | Static assets | Two: the ES module `MusselGantt.js`, with no external libraries, and `MusselGantt.css` |
 | Target .NET | net11.0 and net10.0 (as MusselDiagram and MusselSheet). Trimming and Native AOT are supported |
 
@@ -279,7 +280,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 | Upper bound | `StartNoLaterThan`, `FinishNoLaterThan` | The start (the finish) is on the date or earlier. A push stops at the date, and the dependency that asks for more stays as a violation |
 | Fixed | `MustStartOn`, `MustFinishOn` | The start (the finish) is on the date. A push does not move the task, and the dependency stays as a violation |
 
-- A constraint wins over dependencies. Successors further on are pushed from the actual dates. An app that wants to refuse such commits refuses them in the before event
+- A constraint wins over dependencies. Successors further on are pushed from the actual dates. An app that wants to refuse such commits refuses them in the validator or the before event
 - A write that puts a moving task before a lower bound or after an upper bound (a drag, input, or a write of the app) is held at the date. A write that moves the fixed end of a task with a fixed constraint (a move, changing that end, Alt+← and Alt+→) is refused (`FixedByConstraint`). The other end can be written
 - A task that starts as soon as possible refuses writes that move its start while it has a lower bound (a dependency or a lower constraint): a move, the start side, Alt+← and Alt+→, and the start cell (`FixedByMode`). The finish side can be written. To start it later, give it a later `StartNoEarlierThan` or a lag
 - Setting or changing a constraint, and adding a task with one, are writes: automatic and as soon as possible tasks move to meet it (a later lower bound moves the task later, and a task after an upper bound comes back). The date of a constraint changes only through the constraint columns and the API
@@ -634,7 +635,7 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 
 - By default the range is from the start to the finish of all the tasks (today without tasks), plus one year before and one year after. The range follows the tasks, and when it grows to the left, the visible days stay where they are
 - When a parameter of the view sets the range, only that range is drawn. Bars reaching outside it are cut at its edges
-- The range does not change during a drag (Dragging bars)
+- A drag does not change the range before the release (Dragging bars)
 
 ### Non-working days and hours
 
@@ -753,6 +754,9 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - With the mouse and the pen, a drag starts after pressing and moving 4 px. On touch, it starts by moving after a long press (400 ms), and moving 8 px before that pans. A long press released without moving is a tap
 - Esc, a lost pointer capture and a lost focus return to idle without changing the model
 - During a drag, no keys other than Esc and the modifier keys are taken
+- A drag that can go nowhere is refused at the start: no shadow shows, the pointer shows the "not allowed" shape with the reason beside it, and the reason shows on release. The drags below are refused
+  - A moved task or one of its descendants has its dates turned off
+  - The drag moves the fixed end of a task with a fixed constraint, or the start of a task that starts as soon as possible with a lower bound on its start (Constraints in Scheduling). A task whose finish is bound (an FF or SF dependency, a finish constraint), and one that follows another moved task, are judged at each place instead (Preview). Added in 2.4.0
 
 ### Snapping
 
@@ -763,6 +767,14 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - In the hour precision, positions snap to the units of the lower tier (15 minutes or an hour), then to working time: a start in non-working time goes to the next start of working time, and a finish to the previous end, as C# does, so the bar stays still while the pointer is in non-working time. At tiers coarser than days, the move goes by calendar days keeping the times, to the working day in the direction of the move. The ends stay at least one unit apart (one working day at tiers coarser than days). Added in 2.0.0
 - While Alt is held, nothing snaps to working time, and dates fall on calendar days (elapsed time in the hour precision). Moving keeps the number of calendar days (Alt stops snapping, as in MusselDiagram)
 - Below 6 pixels per day (the month and quarter tiers), the amount moved is rounded to steps of 7 days before snapping
+- The `Snap` parameter of the view replaces these units with one step that is the same at every zoom: a count of minutes, hours, days, weeks or months. Added in 2.4.0
+  - Minutes and hours count from 0:00 of each day, and the last step of a day ends at 24:00. Days, weeks and months count from January 1 of year 1: weeks start on `FirstDayOfWeek` and months on the 1st, so 3 months are the quarters
+  - Moving: the start goes to the nearest boundary, then to the first working day of the step that begins there. A step without a working day is skipped in the direction of the move. With minutes and hours, the start goes to the next working time
+  - The start end goes to the nearest boundary, then to the next working time, and the finish end to the nearest boundary, then to the previous working time. The start end goes no further than the start of the step that holds the finish, and the finish end no further back than the end of the step that holds the start
+  - While Alt is held, the boundaries stay and only the snapping to working time stops
+  - A task drawn on the empty row covers the steps it touched, and a task dropped from outside starts from the step under the pointer
+  - In the day precision, `Minutes` and `Hours` are steps of one day
+  - Alt+← and Alt+→, the progress, the table and the fill handle do not use it
 - Progress moves in steps of 1%. The position on the bar is counted in working days and turned into a ratio (the reverse of Progress in Drawing bars). It does not change over non-working time
 - A task drawn on the empty row covers the working time of the cells it touched, or one unit when all of them are non-working
 
@@ -770,19 +782,26 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 
 - Dragging the middle of a selected bar moves all the selected tasks, and a bar that is not selected moves alone. A group moves once with its descendants. The ends and the progress handle change only their bar
 - The grabbed bar snaps as when it moves alone, and the others move by the working days (working time in the hour precision) between its old and new start, counted by the project calendar, each keeping its duration by its own calendar. While Alt is held, they all move by the same calendar days
-- When a moved task or one of its descendants has its dates turned off, the drag is refused at the start, also for the bar of one group: no shadow shows, the pointer shows the "not allowed" shape with the reason beside it, and the reason shows on release
+- When one of the moved tasks cannot be moved, the drag of all of them is refused at the start (Starting and canceling)
 
 ### Preview
 
-- Every moved bar in the drawn rows fades, and a shadow of its new shape shows. The shadows stay until the rendering of the answer to the commit arrives. Pushed successors and group roll-ups are drawn with the answer to the commit
-- A label above the grabbed bar shows the new start, finish and duration in the unit of the duration column (the % for progress), after the count when several tasks move. Dates are in the same format as in the table, written by JS with the formats and the calendar it received from the view
-- The time range does not change during a drag (Timeline)
+- Every moved bar in the drawn rows fades, and a shadow of its new shape shows. A task drawn on the empty row shows as a shadow too. The shadows stay until the rendering of the answer to the commit arrives
+- The other bars that the commit would move get the same shadows: pushed successors, and the groups and the total row whose range changes. C# computes them as the commit does, without writing (Scheduling). A bar that stays gets the frame of a violation, or loses it, when the drop would make or solve one. The critical path, the slack and the marks of late tasks are not drawn on shadows. Added in 2.4.0
+- The dependency lines of the bars that move fade, and lines with the same route join their shadows, in the color of a violation when the drop would leave the dependency broken. The highlight of a selected line fades with it, and its handles hide
+- JS asks when the snapped place or the progress changes. While an answer is on its way, only the last place is asked next, and the shadows of pushed bars stay where the last answer put them
+- After an answer that takes C# more than 16 ms, the rest of that drag asks only when the pointer rests for 0.2 seconds. Until then the shadows of pushed bars and the lines show as waiting (60%, dashed)
+- When the commit would stop a date at a bound, or the corrector of the app changes the dates or the progress, the shadow and the label of the dragged bar or the new task take the place, the dates and the progress of the answer. Moving farther in that direction leaves them there, without waiting for an answer. Added in 2.4.0
+- At a place the commit would refuse, by a rule or by the validator of the app (Validating), the shadows of the dragged bars or the new task get the frame of a violation, the shadows of pushed bars and the lines disappear, the label shows the reason in the color of a violation instead of the dates or the progress, and the pointer shows the "not allowed" shape. A release there writes nothing, and the reason shows at the release point. Added in 2.4.0
+- Until the answer for a place arrives, the result of the last answer stays, and the commit checks the place again on release
+- A label above the grabbed bar shows the new start, finish and duration in the unit of the duration column (the % for progress), after the count when several tasks move. Dates are in the same format as in the table, written by JS with the formats and the calendar it received from the view. The label stays inside the visible timeline
+- A drag does not change the time range before the release (Timeline). When another change moves the beginning of the range, the visible days, the dragged bar, a line being drawn and the shadows waiting for their commit stay where they are
 - Within 40 px of the left or right edge of the timeline, the time scrolls once the pointer has been farther from that edge, or has moved 4 px (8 px on touch) toward it since it came near it (since the press for a drag that starts near it). The top and bottom edges count apart from the left and right ones, and the count starts over where the drag does not scroll, so a drag that starts near an edge and moves away does not scroll. On touch, only after the finger has moved
 
 ### Commit
 
 - On release, the kind of operation (move, start, finish, progress, new task) and its values go to C# once. C# checks them again with the same rules and computes the pushes (Scheduling)
-- A drag past a constraint date stops at the date. A drag of the fixed end of a task with a fixed constraint, or of the start of a task that starts as soon as possible with a lower bound, is refused. The bar takes its place with the answer (Constraints in Scheduling)
+- A drag past a constraint date stops at the date (Constraints in Scheduling). When the release comes before the answer of the preview, the bar takes its place with the answer of the commit
 - With the change preview on, a commit that moves other tasks or adds violations is drawn in place before it is written (Commit and validation)
 - When neither the dates nor the progress changed, nothing is sent
 - What shows while the answer is awaited, and on rejection, is in Commit and validation
@@ -797,7 +816,7 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - A click or a tap on a bar selects its task (Selection, commands and keys)
 - A double-click on a bar runs the "Task information" command (Table input)
 
-Changing parents by dragging across rows, asking the app during a drag whether it is allowed, and movable ranges per task are added later, when needed. The app corrects the dates of a commit with the corrector (Commit and validation).
+Changing parents by dragging across rows, and movable ranges per task are added later, when needed. The app corrects dates with the corrector and refuses places with the validator (Commit and validation).
 
 ## 🔗 Dependency lines
 
@@ -883,7 +902,7 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 - The rows are the total row (when shown), the resources without a parent (also those whose parent is missing) in resource order, and the unassigned row last
 - Under a resource come the tasks assigned to it directly, then its child resources in order. Only tasks without children and milestones are listed (no groups), in the order of the task view. So a team has the tasks assigned to the team itself first, then its members
 - A task with several resources is listed under each of them. An edit in one of its rows changes all of them
-- The unassigned row (`Unassigned`, as in MS Project) always shows, also without such tasks, as a place to drop bars. The tasks without resources, and those whose resources are all missing, are listed under it. An app hides tasks with the filter
+- The unassigned row (`Unassigned Tasks`, as in MS Project) always shows, also without such tasks, as a place to drop bars. The tasks without resources, and those whose resources are all missing, are listed under it. An app hides tasks with the filter
 - A resource row shows only its name, in bold, and its cells cannot be edited. Its background in the table and its band on the timeline are the color of the resource, as light as group rows (the unassigned row uses the group color). A resource with no tasks and no children has no expand mark and draws nothing on the timeline
 - The marks, expand all, collapse all and expand to level expand and collapse the resource rows (collapse all collapses the resources with tasks or children). The collapsed resources are kept apart from the collapsed groups (`CollapsedResourceIds`, reported with `CollapsedResourceIdsChanged`), and stay when the view switches. Unknown IDs do nothing
 - The filter hides tasks under every resource, and the resource rows stay. The count of hidden tasks counts a task listed several times once
@@ -943,8 +962,9 @@ Wrapping HTML of the app, such as a row of a list of work not yet planned, in `M
 ### Preview and commit
 
 - Over a place that takes it, the copy cursor shows, with a shadow of the new task (a bar, or a diamond for a milestone, with the name and color) and the label of its start, finish and duration as when dragging bars. Within 40 px of the edges of the timeline, the time and the rows scroll on the same conditions as when dragging bars, counted again each time the pointer comes into the timeline, so passing an edge on the way in does not scroll
+- The groups and the total row that the task extends, the corrections and the refusals of the app, and a refused place show as when dragging bars (Preview in Dragging bars). At a refused place, the line between rows turns red too, and a release adds nothing and returns the ghost to the source. Added in 2.4.0
 - On release, the item, the place and the version of the rows go to C# once. The view commits the cell being edited first and takes the focus. C# places the task again with the same rules, and refuses the drop as changed when the rows have changed since the drag started
-- The task is added with the same commit as a task drawn on the empty row: the corrector, the change preview, `TaskAdding` and `TaskAdded`, and one undo step (Commit and validation). The operation is `Drop`, and the value of the drag source goes to the corrector and to both events, for the app to fill the new task and to remove the item from its list
+- The task is added with the same commit as a task drawn on the empty row: the corrector, the validator, the change preview, `TaskAdding` and `TaskAdded`, and one undo step (Commit and validation). The operation is `Drop`, and the value of the drag source goes to the corrector, the validator and both events, for the app to fill the new task and to remove the item from its list
 - The shadow stays until the answer, and the name cell of the added task gets selected. On rejection, the reason shows at the point of the release
 
 ## 🎨 Colors
@@ -1128,15 +1148,16 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 | 2 | The text is read, and the rules of the model and the per-task permissions (Dragging bars) are checked | Unreadable, against the rules, turned off |
 | 3 | The corrector of the app corrects the tasks the operation changed, and the corrected tasks pass the rules again (Correcting tasks) | A finish before the start, not allowed |
 | 4 | Pushes and group roll-ups are computed (Scheduling) | A date out of range, a date fixed by a constraint or by as soon as possible |
-| 5 | With the change preview on, when other tasks change dates or violations increase, the view draws what will be written and waits for the user (Change preview) | Canceled by the user, without a reason |
-| 6 | The before event (`…ing`). It gets what will be written (the values before and after, pushed successors and roll-ups included). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
-| 7 | The model is written. Dependent changes are in the same change | — |
-| 8 | The after event (`…ed`) and `Gantt.Changed` | — |
+| 5 | The validator of the app checks what will be written (Validating) | The reason of the app |
+| 6 | With the change preview on, when other tasks change dates or violations increase, the view draws what will be written and waits for the user (Change preview) | Canceled by the user, without a reason |
+| 7 | The before event (`…ing`). It gets what will be written (the values before and after, pushed successors and roll-ups included). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
+| 8 | The model is written. Dependent changes are in the same change | — |
+| 9 | The after event (`…ed`) and `Gantt.Changed` | — |
 
-- When the result leaves the Gantt as it was (an earlier start held at its constraint date, for example), the commit is accepted and steps 5 to 8 are skipped
+- When the result leaves the Gantt as it was (an earlier start held at its constraint date, for example), the commit is accepted and steps 5 to 9 are skipped
 - When a commit is rejected, the commits sent before JS received that answer are rejected too, without a reason (as in MusselDiagram)
-- When the Gantt changes while step 5 or 6 is awaited, steps 1 to 4 run again (the preview is drawn again)
-- Checks that wait (asking a server, for example) belong in step 6
+- When the Gantt changes while step 6 or 7 is awaited, steps 1 to 5 run again (the preview is drawn again)
+- Checks that wait (asking a server, for example) belong in step 7
 - A fill raises `Filling` before step 1 (Table input)
 
 ### Events
@@ -1167,7 +1188,16 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 - Pushes and roll-ups are computed from the corrected tasks, so the before event, what is written and the undo step all have the corrected values, and `Gantt.Changed` comes once. Since the start and the finish come back together, a corrector can move a task and keep its duration. It gets the operation and the task before, so it can correct in the direction the task moved (so that Alt+→ is not stuck)
 - A changed ID or parent refuses the operation. The corrected task passes the rules again: a finish before the start is refused as such, and other breaks (the dates of a milestone, progress out of range, a color, resources) as not allowed. The corrector is called for groups too, to correct their names and notes, but their corrected dates and progress are not used, since they come from the children
 - When the Gantt changes while the before event is awaited, the operation is computed again (Commit flow), so the corrector can be called more than once for the same task in one operation
-- The provisional display stays until the rendering of C# arrives, and a corrected task then moves to the corrected place once. Nothing is asked during a drag
+- During the drags of bars, of a task drawn on the empty row and of a drag source, it is called for each place the view asks about, and the shadows show the corrected tasks (Preview in Dragging bars). A new task has a temporary ID in these calls. The release calls it again with the ID that is written
+
+### Validating
+
+- `TaskValidator` of the view is a synchronous function. It gets the operation, the IDs of the tasks the operation changes directly, what will be written (the values before and after, pushed successors and roll-ups included), the snapshot before the change and, for a drop, the value of the drag source. A text it returns refuses the operation with that reason (`App`), and `null` lets it pass. It is the `Validator` of MusselSheet, for the whole change instead of one value. Added in 2.4.0
+- It is called for the operations that call the corrector (Correcting tasks), once for one operation, after pushes and roll-ups and before the change preview and the before event. New tasks have the IDs they will be written with (temporary ones during a drag). It is not called when the operation changes nothing
+- During the same drags as the corrector, it is called for each place the view asks about, and a refused place shows the reason (Preview in Dragging bars). The release checks again
+- An empty text refuses with the text of "Canceled" (Languages)
+- When the Gantt changes while the change preview or the before event is awaited, the operation is computed again (Commit flow), so the validator can be called more than once for one operation
+- An exception from it reaches `ErrorBoundary`, as with event handlers
 
 ### Change preview
 
@@ -1403,7 +1433,7 @@ Reading and writing the MS Project format (MSPDI), PDF and printing are added la
 ### Fewer renders and less data
 
 - Only the rows and bars of changed tasks, and their dependency lines, are drawn again. After a write, the contents of the rows, bars and lines that depend on nothing changed are kept, not made again. CSS draws the looks of selection, hover and handles, without drawing again
-- During a drag, only JS draws, and C# is not called (Dragging bars)
+- During a drag, only JS draws. C# computes the pushes when the snapped place changes, and does not render (Dragging bars)
 - From C# to JS, only changed tasks and dependencies are sent, and the calendars only when they change (the project calendar, and the calendars of the rows that differ from it)
 - Loading computes no pushes. Violations are counted when they are queried (Scheduling)
 - Rendering finds the violations of the visible rows only, and the next snapshot takes over those of the tasks that a write does not affect. All the violations are counted when `Violations` is read
@@ -1422,9 +1452,18 @@ The p95 of the frame time, measured on the large schedule of the Example at 1280
 | Wheel scrolling, 1,000 / 10,000 tasks | 2.7 / 2.7 ms | 2.7 / 2.9 ms |
 | Fast scrolling, 1,000 / 10,000 tasks | 3.2 / 2.8 ms | 2.8 / 2.7 ms |
 | Zooming, 1,000 / 10,000 tasks | 12.1 / 12.0 ms | 12.5 / 12.1 ms |
-| Dragging a bar, 1,000 / 10,000 tasks | 1.9 / 1.9 ms | 1.9 / 1.9 ms |
+| Dragging a bar, 1,000 / 10,000 tasks | 2.4 / 2.7 ms | 2.7 / 1.8 ms |
 
 The resource view and the hour precision (720 px a day) take the same time as the task view, measured side by side with 1,000 tasks.
+
+The time from a question of a drag (Preview) to its answer, median, with 1,000 / 10,000 tasks:
+
+| | Server | WebAssembly (published) | WebAssembly (published with AOT) |
+|---|---|---|---|
+| Moving a task that pushes a few others | 3 / 3 ms | 7 / 7 ms | 4 / 4 ms |
+| Moving a task that pushes almost all the others | 5 / 29 ms | 44 / 320 ms | 24 / 180 ms |
+
+The p95 of the frame time stays within 6 ms in these drags too. Drawing a task on the empty row and changing the progress take no longer than moving a task that pushes a few others. With WebAssembly the browser waits for the answer, so a drag that pushes many tasks holds it up for this time when it starts and each time the pointer rests.
 
 The longest work of the browser's main thread in the frame of a write, median / p95, with 10,000 tasks:
 
@@ -1451,6 +1490,7 @@ The code of the core, the component and JS knows no language. A language is data
 
 - Items are looked up from the culture to its parents (`ja-JP`, `ja`, the empty name). Items not set and empty items do not count, and items found nowhere are English
 - Reasons, issues and violations have a kind and arguments, and their texts are format strings filled with the arguments (as in MusselDiagram)
+- English texts and exception messages enclose names (IDs, typed values) in `' '`, and Japanese texts in `「」`
 - The app adds languages in the same form, and can replace the built-in texts
 
 ### What every language shares

@@ -36,7 +36,8 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(shape) + (float)(5 * width), Y(shape), new() { Steps = 10 });
 
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(2);
+        await Expect(Shadow(sample, "fix")).ToHaveCountAsync(1);
+        await Expect(Shadow(sample, "prepare")).ToHaveCountAsync(1);
         await Expect(sample.Page.Locator(".mussel-gantt-tag-count")).ToHaveTextAsync("2");
         var shadow = await SamplePage.RectAsync(Shadow(sample, "prepare"));
         await sample.Mouse.UpAsync();
@@ -65,7 +66,9 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(shape) + (float)(3 * width), Y(shape), new() { Steps = 10 });
 
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(3);
+        await Expect(Shadow(sample, "test")).ToHaveCountAsync(1);
+        await Expect(Shadow(sample, "accept")).ToHaveCountAsync(1);
+        await Expect(Shadow(sample, "fix")).ToHaveCountAsync(1);
         await Expect(sample.Page.Locator(".mussel-gantt-tag-count")).ToHaveCountAsync(0);
         var shadow = await SamplePage.RectAsync(Shadow(sample, "fix"));
         await sample.Mouse.UpAsync();
@@ -91,7 +94,8 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
         await sample.DragAsync(X(shape), Y(shape), X(shape) + (5 * width), Y(shape));
 
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending]")).ToHaveCountAsync(2);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending][data-id='fix']")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending][data-id='prepare']")).ToHaveCountAsync(1);
         await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
         await Expect(sample.Page.Locator(".mussel-gantt-dragging")).ToHaveCountAsync(0);
@@ -113,7 +117,8 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Mouse.MoveAsync(X(shape), Y(shape));
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(shape) + (float)(5 * width), Y(shape), new() { Steps = 10 });
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(2);
+        await Expect(Shadow(sample, "fix")).ToHaveCountAsync(1);
+        await Expect(Shadow(sample, "prepare")).ToHaveCountAsync(1);
         await sample.Keyboard.PressAsync("Escape");
         await sample.Mouse.UpAsync();
 

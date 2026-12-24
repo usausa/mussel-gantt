@@ -4,6 +4,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
+using MusselGantt.Internal;
+
 using static MusselGantt.ViewTestData;
 
 public sealed class BindingViewTests : BunitContext
@@ -97,11 +99,40 @@ public sealed class BindingViewTests : BunitContext
         }));
         var view = RenderView(gantt);
 
-        var result = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(Nov(9).DayNumber, Nov(10).DayNumber, false, 0, null));
+        var result = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(new(Nov(9).DayNumber, Nov(10).DayNumber, false), 0, null));
 
         Assert.Equal((true, "-1"), (result.Accepted, result.Id));
         Assert.Equal((-1, string.Empty), (plan.Tasks[1].Id, plan.Tasks[1].Title));
         Assert.Equal("-1", view.Instance.Selection.ActiveTaskId);
+    }
+
+    [Fact]
+    public async Task TheItemOfATaskBeingDraggedInIsMadeOnTheRelease()
+    {
+        var gantt = new Gantt();
+        var plan = new Plan { Tasks = [Item(1, Nov(2), Nov(3))] };
+        var made = 0;
+        gantt.Bind(plan, b => b.Tasks(static x => x.Tasks, t =>
+        {
+            t.Id(static x => x.Id).Name(static x => x.Title).Start(static x => x.Begin).Finish(static x => x.End);
+            t.Create = () => new PlanTask { Id = 10 + ++made };
+        }));
+        var checkedIds = new List<string>();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.TaskValidator, context =>
+        {
+            checkedIds.AddRange(context.TaskIds);
+            return null;
+        }));
+        var request = new NewTaskRequest(Nov(9).DayNumber, Nov(10).DayNumber, false);
+
+        var drawn = view.Instance.DragAddTask(request);
+        var dropped = view.Instance.DragDrop(new DropRequest(new ScriptDropItem(null, "Work", null, 2, null), Nov(9).DayNumber, false, 0, Stamp(view)));
+
+        Assert.Equal((0, null, null), (made, drawn.Reason, dropped.Reason));
+        Assert.All([drawn, dropped], static x => Assert.Equal((Nov(9).DayNumber, Nov(10).DayNumber), (x.Dates!.Start, x.Dates.Finish)));
+        var result = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(request, 0, null));
+        Assert.Equal((true, "11", 1), (result.Accepted, result.Id, made));
+        Assert.Equal(["-2147483648", "-2147483648", "11"], checkedIds);
     }
 
     [Fact]
@@ -117,7 +148,7 @@ public sealed class BindingViewTests : BunitContext
         GanttCommitRejectedEventArgs? rejected = null;
         var view = RenderView(gantt, parameters => parameters.Add(static p => p.CommitRejected, e => rejected = e));
 
-        var result = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(Nov(9).DayNumber, Nov(10).DayNumber, false, 0, null));
+        var result = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(new(Nov(9).DayNumber, Nov(10).DayNumber, false), 0, null));
         var cell = await view.InvokeAsync(() => view.Instance.CommitCellAsync(null, "Start", "11/9/2026", gantt.Snapshot.Version, result.Rejections, null));
 
         Assert.Equal((false, NotAllowed), (result.Accepted, result.Reason));

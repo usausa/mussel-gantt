@@ -527,19 +527,20 @@ public sealed partial class MusselGanttView
 
     private LinkData CreateLink(GanttLink link, int from, int to, LineInputs inputs)
     {
-        var dependency = link.Dependency;
         var half = RowHeight / 2.0;
-        var exitRight = dependency.Type is GanttDependencyType.FinishToStart or GanttDependencyType.FinishToFinish;
-        var enterLeft = dependency.Type is GanttDependencyType.FinishToStart or GanttDependencyType.StartToStart;
-        var x1 = EndX(from, exitRight);
-        var x2 = EndX(to, !enterLeft);
+        var (exitRight, enterLeft) = SidesOf(link.Dependency.Type);
+        var x1 = EndX(snapshot, from, exitRight);
+        var x2 = EndX(snapshot, to, !enterLeft);
         return new LinkData(Math.Min(x1, x2), Math.Max(x1, x2), Geometry.Route(x1, inputs.FromTop + half, exitRight, x2, inputs.ToTop + half, enterLeft, RowHeight), snapshot.IsViolated(link), inputs.Critical);
     }
 
-    private double EndX(int row, bool right)
+    private static (bool ExitRight, bool EnterLeft) SidesOf(GanttDependencyType type) =>
+        (type is GanttDependencyType.FinishToStart or GanttDependencyType.FinishToFinish, type is GanttDependencyType.FinishToStart or GanttDependencyType.StartToStart);
+
+    private double EndX(GanttSnapshot source, int row, bool right)
     {
-        var task = snapshot.Tasks[row];
-        if (IsMark(snapshot, task, row))
+        var task = source.Tasks[row];
+        if (IsMark(source, task, row))
         {
             var center = Place.Point(task);
             var half = Geometry.MarkHalf(RowHeight, barHeight);
@@ -704,28 +705,36 @@ public sealed partial class MusselGanttView
             return totalBar;
         }
 
-        var place = Place;
-        var x1 = place.Start(start);
-        var x2 = place.Finish(start, finish);
-        var progress = snapshot.Progress;
+        var shape = TotalShape(snapshot, start, finish);
         var name = Gantt.EffectiveOptions.TotalRowName(uiCulture);
         var raw = progressAsOf is { } asOf ? snapshot.GetScheduleStatus(asOf) : null;
         var status = ScheduleOf(raw);
-        var data = new BarRowData(string.Empty, BarShape.Bar, x1, x2, Geometry.DoneRight(snapshot.Work, start, progress, snapshot.Work.Days(start, finish), x1, x2, place))
+        var data = shape with
         {
-            Group = true,
-            Progress = progress,
-            Label = BarLabel(progress, string.Empty, name),
-            LabelX = x2 + LabelGap,
+            Label = BarLabel(shape.Progress, string.Empty, name),
+            LabelX = shape.Right + LabelGap,
             Tooltip = LateLine(status) is { } late ? name + "\n" + late : name,
-            StartDay = place.StartValue(start),
-            FinishDay = place.FinishValue(start, finish),
-            Classes = TaskClasses.Join(null, progress, raw?.State, false)
+            StartDay = Place.StartValue(start),
+            FinishDay = Place.FinishValue(start, finish),
+            Classes = TaskClasses.Join(null, shape.Progress, raw?.State, false)
         };
         data = Scheduled(data, status);
         totalBar = (previousTotalBar is { } previous) && previous.Equals(data) ? previous : data;
         previousTotalBar = totalBar;
         return totalBar;
+    }
+
+    private BarRowData TotalShape(GanttSnapshot source, DateTime start, DateTime finish)
+    {
+        var place = Place;
+        var left = place.Start(start);
+        var right = place.Finish(start, finish);
+        var progress = source.Progress;
+        return new BarRowData(string.Empty, BarShape.Bar, left, right, Geometry.DoneRight(source.Work, start, progress, source.Work.Days(start, finish), left, right, place))
+        {
+            Group = true,
+            Progress = progress
+        };
     }
 
     private BarRowData BarRow(int row)
@@ -826,6 +835,34 @@ public sealed partial class MusselGanttView
             Classes = ClassesOf(task, row)
         };
         return Tentative(task, Scheduled(data, status));
+    }
+
+    private BarRowData ShapeOf(GanttSnapshot source, GanttTask task, int row)
+    {
+        var place = Place;
+        BarRowData shape;
+        if (IsMark(source, task, row))
+        {
+            var center = place.Point(task);
+            var half = Geometry.MarkHalf(RowHeight, barHeight);
+            shape = new BarRowData(string.Empty, task.Kind == GanttTaskKind.Milestone ? BarShape.Diamond : BarShape.Dot, center - half, center + half, center - half)
+            {
+                Filled = task.Progress >= 100
+            };
+        }
+        else
+        {
+            var left = place.Start(task.Start);
+            var right = place.Finish(task.Start, task.Finish);
+            shape = new BarRowData(string.Empty, BarShape.Bar, left, right, Geometry.DoneRight(source.WorkAt(row), task, source.DurationAt(row), left, right, place));
+        }
+
+        return shape with
+        {
+            Group = source.SizeAt(row) > 1,
+            Manual = task.Mode == GanttTaskMode.Manual,
+            Progress = task.Progress
+        };
     }
 
     private static string? DayTimes(WorkCalendar work, GanttTask task)

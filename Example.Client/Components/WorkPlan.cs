@@ -14,10 +14,12 @@ public sealed class WorkPlan
 
     public ObservableCollection<WorkAssignment> Assignments { get; } = [];
 
+    public DateTime Due { get; private init; }
+
     public static WorkPlan Create(DateOnly today)
     {
         var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7) - 7);
-        var plan = new WorkPlan();
+        var plan = new WorkPlan { Due = monday.AddDays(25).ToDateTime(new TimeOnly(17, 0)) };
         plan.Workers.Add(new Worker { Id = 1, Name = "青木" });
         plan.Workers.Add(new Worker { Id = 2, Name = "佐藤" });
         plan.Workers.Add(new Worker { Id = 3, Name = "鈴木" });

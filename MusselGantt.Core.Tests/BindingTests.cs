@@ -146,6 +146,23 @@ public sealed class BindingTests
     }
 
     [Fact]
+    public void ATemporaryIdCanBeHeldByEveryListAndMakesNoItem()
+    {
+        var made = 0;
+        var (free, numbers, names, guids, mixed) = (new Gantt(), new Gantt(), new Gantt(), new Gantt(), new Gantt());
+        BindTasks(numbers, new Plan { Tasks = [Item(Int32.MinValue, "a", Nov(2), Nov(3))] }, () => new PlanTask { Id = ++made });
+        names.Bind(new Named(), static b => b.Tasks(static x => x.Items, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End)));
+        guids.Bind(new Guided(), static b => b.Tasks(static x => x.Items, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End)));
+        mixed.Bind(new Named(), static b => b
+            .Tasks(static x => x.Items, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End))
+            .Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From).Successor(static x => x.To)));
+
+        Assert.Equal((16, 16), (free.TemporaryTaskId().Length, names.TemporaryTaskId().Length));
+        Assert.True(Guid.TryParseExact(guids.TemporaryTaskId(), "D", out _));
+        Assert.Equal(("-2147483647", "-2147483648", 0), (numbers.TemporaryTaskId(), mixed.TemporaryTaskId(), made));
+    }
+
+    [Fact]
     public void DeletingRemovesTheItemsAndUndoPutsTheSameItemsBack()
     {
         var plan = new Plan { Tasks = [Item(1, "g", Nov(2), Nov(3)), Item(2, "a", Nov(2), Nov(3), 1), Item(3, "k", Nov(4), Nov(5))] };
@@ -618,6 +635,8 @@ public sealed class BindingTests
     private sealed class Named
     {
         public List<NamedTask> Items { get; set; } = [];
+
+        public List<PlanLink> Links { get; set; } = [];
     }
 
     private sealed class NamedTask

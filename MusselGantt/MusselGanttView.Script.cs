@@ -328,15 +328,21 @@ public sealed partial class MusselGanttView
         return calendars;
     }
 
-    private ScriptState CurrentState() =>
-        new(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline && !ByResource, ValidationMode == GanttValidationMode.Revert, (int)FirstDayOfWeek, FillHandleEnabled && !ReadOnly, !ReadOnly && Gantt.CanChangeTasks && !ByResource, ShowTotalRow)
+    private ScriptState CurrentState()
+    {
+        var snap = ShownSnap;
+        return new(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline && !ByResource, ValidationMode == GanttValidationMode.Revert, (int)FirstDayOfWeek, FillHandleEnabled && !ReadOnly, !ReadOnly && Gantt.CanChangeTasks && !ByResource, ShowTotalRow)
         {
             Hourly = Hourly,
             MaxDayWidth = ClampDayWidth(ShownMaxDayWidth),
             DurationUnit = (int)ShownDurationUnit,
+            SnapCount = snap.Count,
+            SnapUnit = (int)snap.Unit,
             ByResource = ByResource,
-            Drops = Drops
+            Drops = Drops,
+            SingleDayBars = SingleDayBars
         };
+    }
 
     private List<string> ResourceNames() => [.. snapshot.Resources.Select(static x => x.Name)];
 

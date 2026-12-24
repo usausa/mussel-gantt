@@ -157,33 +157,11 @@ public sealed partial class MusselGanttView
             return data;
         }
 
-        var before = preview.Before;
-        var row = before.RowOf(origin.Id);
-        BarRowData shape;
-        if (IsMark(before, origin, row))
-        {
-            var center = Place.Point(origin);
-            var half = Geometry.MarkHalf(RowHeight, barHeight);
-            shape = new BarRowData(string.Empty, origin.Kind == GanttTaskKind.Milestone ? BarShape.Diamond : BarShape.Dot, center - half, center + half, center - half)
-            {
-                Filled = origin.Progress >= 100
-            };
-        }
-        else
-        {
-            var x1 = Place.Start(origin.Start);
-            var x2 = Place.Finish(origin.Start, origin.Finish);
-            shape = new BarRowData(string.Empty, BarShape.Bar, x1, x2, Geometry.DoneRight(before.WorkAt(row), origin, before.DurationAt(row), x1, x2, Place));
-        }
-
         return data with
         {
             Tentative = true,
-            Origin = shape with
+            Origin = ShapeOf(preview.Before, origin, preview.Before.RowOf(origin.Id)) with
             {
-                Group = before.SizeAt(row) > 1,
-                Manual = origin.Mode == GanttTaskMode.Manual,
-                Progress = origin.Progress,
                 Color = data.Color,
                 Classes = "mussel-gantt-origin"
             }

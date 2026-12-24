@@ -77,6 +77,57 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
     }
 
+    [Fact]
+    public async Task AFingerMovedWhileThePageIsFrozenStartsNoDrag()
+    {
+        var sample = await OpenAsync("server");
+
+        var armed = await sample.Bar("data").Locator(".mussel-gantt-rest").First.EvaluateAsync<bool>(
+            """
+            async (element) => {
+                const box = element.getBoundingClientRect();
+                const send = (type, dy) => element.dispatchEvent(new PointerEvent(type, { clientX: box.left + (box.width / 2), clientY: box.top + (box.height / 2) + dy, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, buttons: 1, bubbles: true, cancelable: true }));
+                const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
+                send('pointerdown', 0);
+                const end = performance.now() + 500;
+                while (performance.now() < end);
+                await wait(20);
+                send('pointermove', 40);
+                await wait(200);
+                const armed = document.querySelector('.mussel-gantt').classList.contains('mussel-gantt-armed');
+                send('pointercancel', 40);
+                return armed;
+            }
+            """);
+
+        Assert.False(armed);
+    }
+
+    [Fact]
+    public async Task APressRightAfterAShortOneWaitsForItsOwnLongPress()
+    {
+        var sample = await OpenAsync("server");
+
+        var armed = await sample.Bar("data").Locator(".mussel-gantt-rest").First.EvaluateAsync<bool>(
+            """
+            async (element) => {
+                const box = element.getBoundingClientRect();
+                const send = (type, pointerId) => element.dispatchEvent(new PointerEvent(type, { clientX: box.left + (box.width / 2), clientY: box.top + (box.height / 2), pointerId, pointerType: 'touch', isPrimary: true, button: 0, buttons: type === 'pointerdown' ? 1 : 0, bubbles: true, cancelable: true }));
+                const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
+                send('pointerdown', 7);
+                await wait(350);
+                send('pointerup', 7);
+                send('pointerdown', 8);
+                await wait(150);
+                const armed = document.querySelector('.mussel-gantt').classList.contains('mussel-gantt-armed');
+                send('pointercancel', 8);
+                return armed;
+            }
+            """);
+
+        Assert.False(armed);
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task ATapSelectsAndAQuickSwipeDoesNotDrag(string mode)

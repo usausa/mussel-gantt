@@ -5,9 +5,9 @@ import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll, aimAxis,
-    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, indicatorSide,
+    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, indicatorSide,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
-    canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newTimes,
+    canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
     recountTimes, shiftRangeTimes, dropAmount, dropRange, parseColor, hexColor, exportPaint, exportOpacity, hatchPath, insetBox
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
@@ -16,7 +16,10 @@ const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.me
 const limits = scale.limits;
 const schedule = JSON.parse(readFileSync(new URL('./fixtures/schedule.json', import.meta.url), 'utf8'));
 const hours = JSON.parse(readFileSync(new URL('./fixtures/hours.json', import.meta.url), 'utf8'));
+const snaps = JSON.parse(readFileSync(new URL('./fixtures/snap.json', import.meta.url), 'utf8'));
+const routes = JSON.parse(readFileSync(new URL('./fixtures/route.json', import.meta.url), 'utf8'));
 const first = 739914;
+const SnapUnit = { minutes: 1, hours: 2, days: 3, weeks: 4, months: 5 };
 const at = (dayNumber, hour, minute = 0) => (dayNumber * 1440) + (hour * 60) + minute;
 const day = (y, m, d) => 739921 + Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2026, 10, 2)) / 86400000);
 
@@ -343,6 +346,78 @@ test('the run that holds a row is found in the sorted runs', () => {
     assert.equal(reason(13), null);
     assert.equal(runAt([], 0), null);
     assert.equal(runAt(undefined, 0), null);
+});
+
+test('a dragged bar asks for its shadows by the moved end, the row and the Alt key and not at its own place', () => {
+    const task = { start: 10, finish: 14, row: 3 };
+    assert.equal(dragKey(task, 10, 14, 3, 'move', false), null);
+    assert.equal(dragKey(task, 10, 14, 3, 'finish', true), null);
+    const moved = dragKey(task, 12, 16, 3, 'move', false);
+    assert.equal(dragKey(task, 12, 18, 3, 'move', false), moved);
+    assert.notEqual(dragKey(task, 13, 17, 3, 'move', false), moved);
+    assert.notEqual(dragKey(task, 12, 16, 5, 'move', false), moved);
+    assert.notEqual(dragKey(task, 12, 16, 3, 'move', true), moved);
+    assert.notEqual(dragKey(task, 10, 14, 5, 'move', false), null);
+    assert.notEqual(dragKey(task, 10, 16, 3, 'finish', false), dragKey(task, 10, 17, 3, 'finish', false));
+});
+
+test('the place of an answer follows the origin and the day width of the timeline', () => {
+    const place = { id: 'a', left: 120, right: 200, done: 150 };
+    const from = { origin: 100, dayWidth: 40 };
+    assert.deepEqual(shiftPlace(place, from, { origin: 100, dayWidth: 40 }), place);
+    assert.deepEqual(shiftPlace(place, from, { origin: 97, dayWidth: 40 }), { id: 'a', left: 240, right: 320, done: 270 });
+    assert.deepEqual(shiftPlace(place, from, { origin: 101, dayWidth: 20 }), { id: 'a', left: 40, right: 80, done: 55 });
+    assert.deepEqual(shiftPlace(place, { origin: 100, dayWidth: 40.004 }, { origin: 100, dayWidth: 40 }), place);
+    assert.deepEqual(shiftLink({ from: 'a', to: 'b', fromX: 200, toX: 240 }, from, { origin: 97, dayWidth: 40 }), { from: 'a', to: 'b', fromX: 320, toX: 360 });
+});
+
+test('a task of one day is a dot unless it is a group or the view draws a bar', () => {
+    const [bar, dot, diamond] = [0, 1, 2];
+    assert.equal(shapeOf({}, 10, 10, false), dot);
+    assert.equal(shapeOf({}, 10, 11, false), bar);
+    assert.equal(shapeOf({}, 10, 10, true), bar);
+    assert.equal(shapeOf({ group: true }, 10, 10, false), bar);
+    assert.equal(shapeOf({ milestone: true }, 10, 10, false), diamond);
+});
+
+test('a dot and a diamond have the edges of their day and in the hour view their time', () => {
+    for (const shape of [1, 2]) {
+        assert.deepEqual(placeEdges({ shape, left: 111, right: 129 }, false, 40), [100, 140]);
+        assert.deepEqual(placeEdges({ shape, left: 111, right: 129 }, false, 6), [117, 123]);
+        assert.deepEqual(placeEdges({ shape, left: 111, right: 129 }, true, 960), [120, 120]);
+    }
+
+    assert.deepEqual(placeEdges({ shape: 0, left: 111, right: 129 }, false, 40), [111, 129]);
+});
+
+test('the done part of a dot ends at its share of the dot', () => {
+    assert.equal(doneEdge({ shape: 1, left: 100, right: 120, done: 100, progress: 25 }), 105);
+    assert.equal(doneEdge({ shape: 0, left: 100, right: 180, done: 130, progress: 25 }), 130);
+});
+
+test('a bar that stops is held on the side it cannot reach', () => {
+    const right = nextHold(null, 100, 160, { dates: 'a' });
+    assert.deepEqual(right, { dates: 'a', side: 1, at: 160 });
+    assert.deepEqual([-40, 100, 159, 160, 200].map(asked => isHeld(right, asked)), [true, true, true, false, false]);
+    const left = nextHold(null, 300, 160, { dates: 'b' });
+    assert.deepEqual(left, { dates: 'b', side: -1, at: 160 });
+    assert.deepEqual([120, 160, 161, 400].map(asked => isHeld(left, asked)), [false, false, true, true]);
+    assert.equal(isHeld(null, 100), false);
+});
+
+test('the next answer moves or releases the hold only on its own side', () => {
+    const held = nextHold(null, 100, 160, { dates: 'a' });
+    assert.deepEqual(nextHold(held, 120, 140, { dates: 'b' }), { dates: 'b', side: 1, at: 140 });
+    assert.equal(nextHold(held, 120, 120.04, { dates: 'b' }), null);
+    assert.equal(nextHold(held, 200, 200, { dates: 'b' }), held);
+    assert.equal(nextHold(null, 200, 200, { dates: 'b' }), null);
+});
+
+test('the line between two shadows has the route the view draws', () => {
+    assert.equal(routes.lines.length, 144);
+    for (const [x1, y1, exitRight, x2, y2, enterLeft, rowHeight, path] of routes.lines) {
+        assert.equal(routeLink(x1, y1, exitRight, x2, y2, enterLeft, rowHeight), path, JSON.stringify([x1, y1, exitRight, x2, y2, enterLeft]));
+    }
 });
 
 test('the moved bars shift by the working days the grabbed bar moved and keep their working days', () => {
@@ -720,10 +795,121 @@ test('the ends in hours land on working time and stay one step apart', () => {
 
 test('a task drawn in hours covers the cells under the pointer on working time', () => {
     const calendar = createTimeCalendar(null);
-    assert.deepEqual(newTimes(calendar, at(first, 10), at(first, 8), 60, false), { start: at(first, 8), finish: at(first, 11) });
-    assert.deepEqual(newTimes(calendar, at(first + 5, 10), at(first + 5, 12), 60, false), { start: at(first + 7, 8), finish: at(first + 7, 9) });
-    assert.deepEqual(newTimes(calendar, at(first, 0), at(first + 1, 0), 0, false), { start: at(first, 8), finish: at(first + 1, 17) });
-    assert.deepEqual(newTimes(calendar, at(first + 5, 10), at(first + 5, 12), 60, true), { start: at(first + 5, 10), finish: at(first + 5, 13) });
+    const cell = (start, minutes) => ({ start, finish: start + minutes });
+    assert.deepEqual(newTimes(calendar, cell(at(first, 10), 60), cell(at(first, 8), 60), false), { start: at(first, 8), finish: at(first, 11) });
+    assert.deepEqual(newTimes(calendar, cell(at(first + 5, 10), 60), cell(at(first + 5, 12), 60), false), { start: at(first + 7, 8), finish: at(first + 7, 9) });
+    assert.deepEqual(newTimes(calendar, cell(at(first, 0), 1440), cell(at(first + 1, 0), 1440), false), { start: at(first, 8), finish: at(first + 1, 17) });
+    assert.deepEqual(newTimes(calendar, cell(at(first + 5, 0), 2880), cell(at(first + 5, 0), 2880), false), { start: at(first + 7, 8), finish: at(first + 7, 17) });
+    assert.deepEqual(newTimes(calendar, cell(at(first + 5, 10), 60), cell(at(first + 5, 12), 60), true), { start: at(first + 5, 10), finish: at(first + 5, 13) });
+});
+
+test('a task drawn in days covers the working days of the cells under the pointer', () => {
+    const calendar = createCalendar(null);
+    assert.deepEqual(newDates(calendar, { start: first + 2, finish: first + 3 }, { start: first, finish: first + 1 }, false), { start: first, finish: first + 2 });
+    assert.deepEqual(newDates(calendar, { start: first + 7, finish: first + 14 }, { start: first, finish: first + 7 }, false), { start: first, finish: first + 11 });
+    assert.deepEqual(newDates(calendar, { start: first + 5, finish: first + 6 }, { start: first + 6, finish: first + 7 }, false), { start: first + 7, finish: first + 7 });
+    assert.deepEqual(newDates(calendar, { start: first + 5, finish: first + 6 }, { start: first + 6, finish: first + 7 }, true), { start: first + 5, finish: first + 6 });
+});
+
+test('the cells of a snap match the calendar', () => {
+    for (const [unit, count, weekStart, hourly, value, start, finish] of snaps.cells) {
+        assert.deepEqual(snapCell(value, { unit, count, weekStart }, hourly === 1), { start, finish }, `unit ${unit} count ${count} week start ${weekStart} value ${value}`);
+    }
+});
+
+test('a bar moved with a snap starts on the nearest boundary and keeps its working days', () => {
+    const calendars = { day: createCalendar(null) };
+    const task = { start: first + 2, finish: first + 4 };
+    const move = (delta, unit, count, alt = false) => snapBar(calendars, task, 'move', delta, { unit, count, weekStart: 1 }, false, alt);
+    assert.deepEqual(move(0.4, SnapUnit.days, 1), { start: first + 2, finish: first + 4 });
+    assert.deepEqual(move(0.5, SnapUnit.days, 1), { start: first + 3, finish: first + 7 });
+    assert.deepEqual(move(3, SnapUnit.days, 1), { start: first + 7, finish: first + 9 });
+    assert.deepEqual(move(-3, SnapUnit.days, 1), { start: first - 3, finish: first + 1 });
+    assert.deepEqual(move(3, SnapUnit.days, 1, true), { start: first + 5, finish: first + 7 });
+    assert.deepEqual(move(1.4, SnapUnit.weeks, 1), { start: first, finish: first + 2 });
+    assert.deepEqual(move(1.5, SnapUnit.weeks, 1), { start: first + 7, finish: first + 9 });
+    assert.deepEqual(move(4, SnapUnit.months, 1), { start: day(2026, 11, 2), finish: day(2026, 11, 4) });
+    assert.deepEqual(move(40, SnapUnit.months, 1), { start: day(2026, 12, 1), finish: day(2026, 12, 3) });
+    assert.deepEqual(move(70, SnapUnit.months, 3), { start: day(2027, 1, 1), finish: day(2027, 1, 5) });
+});
+
+test('a bar moved with a snap starts on the first working day of the step from both sides', () => {
+    const calendars = { day: createCalendar({ off: [0, 6], days: [day(2026, 11, 23), 1] }) };
+    const move = (start, delta, unit, alt = false) => snapBar(calendars, { start, finish: start + 2 }, 'move', delta, { unit, count: 1, weekStart: 1 }, false, alt).start;
+    assert.equal(move(day(2026, 10, 1), 28, SnapUnit.months), day(2026, 11, 2));
+    assert.equal(move(day(2026, 12, 1), -28, SnapUnit.months), day(2026, 11, 2));
+    assert.equal(move(day(2026, 12, 1), -28, SnapUnit.months, true), day(2026, 11, 1));
+    assert.deepEqual([-14, -0.2, 0.2, 14].map(x => move(day(2026, 11, 2), x, SnapUnit.months)), [day(2026, 11, 2), day(2026, 11, 2), day(2026, 11, 2), day(2026, 12, 1)]);
+    assert.equal(move(day(2026, 11, 16), 7, SnapUnit.weeks), day(2026, 11, 24));
+    assert.equal(move(day(2026, 11, 30), -7, SnapUnit.weeks), day(2026, 11, 24));
+    assert.equal(move(day(2026, 11, 1), 3, SnapUnit.months), day(2026, 11, 1));
+});
+
+test('a step without a working day is skipped in the direction of the move', () => {
+    const closed = [28, 29, 30, 31, 32, 33, 34].map(x => day(2026, 12, x));
+    const calendars = { day: createCalendar({ off: [0, 6], days: closed.flatMap(x => [x, 1]) }), time: createTimeCalendar({ off: [0, 6], dayTimes: closed.flatMap(x => [x, 0]) }) };
+    const snap = { unit: SnapUnit.weeks, count: 1, weekStart: 1 };
+    const move = (start, delta) => snapBar(calendars, { start, finish: start + 2 }, 'move', delta, snap, false, false).start;
+    assert.deepEqual([-10, -7, -4, -3].map(x => move(day(2027, 1, 4), x)), [day(2026, 12, 21), day(2026, 12, 21), day(2026, 12, 21), day(2027, 1, 4)]);
+    assert.deepEqual([3, 4, 7, 10].map(x => move(day(2026, 12, 21), x)), [day(2026, 12, 21), day(2027, 1, 4), day(2027, 1, 4), day(2027, 1, 4)]);
+    const moveTime = (start, days) => snapBar(calendars, { start: at(start, 10), finish: at(start, 15) }, 'move', days * 1440, snap, true, false).start;
+    assert.equal(moveTime(day(2027, 1, 4), -7), at(day(2026, 12, 21), 8));
+    assert.equal(moveTime(day(2026, 12, 21), 7), at(day(2027, 1, 4), 8));
+});
+
+test('the search for the first working day of a step stops after ten years', () => {
+    const inner = createCalendar({ off: [0, 1, 2, 3, 4, 5, 6], days: [day(2026, 11, 2), 2] });
+    let asked = 0;
+    const isWorking = x => {
+        asked++;
+        return inner.isWorking(x);
+    };
+    snapBar({ day: { ...inner, isWorking } }, { start: day(2026, 11, 2), finish: day(2026, 11, 2) }, 'move', 400, { unit: SnapUnit.months, count: 12, weekStart: 1 }, false, false);
+    assert.ok((asked > 3650) && (asked < 4400), `${asked}`);
+});
+
+test('the ends moved with a snap take the days of whole cells and never cross', () => {
+    const calendars = { day: createCalendar(null) };
+    const task = { start: first + 2, finish: first + 10 };
+    const drag = (zone, delta, alt = false) => snapBar(calendars, task, zone, delta, { unit: SnapUnit.weeks, count: 1, weekStart: 1 }, false, alt);
+    assert.deepEqual(drag('start', -1), { start: first, finish: first + 10 });
+    assert.deepEqual(drag('start', -9), { start: first - 7, finish: first + 10 });
+    assert.deepEqual(drag('start', 30), { start: first + 7, finish: first + 10 });
+    assert.deepEqual(drag('finish', 1), { start: first + 2, finish: first + 11 });
+    assert.deepEqual(drag('finish', 1, true), { start: first + 2, finish: first + 13 });
+    assert.deepEqual(drag('finish', 9), { start: first + 2, finish: first + 18 });
+    assert.deepEqual(drag('finish', -30), { start: first + 2, finish: first + 4 });
+    assert.deepEqual(snapBar(calendars, task, 'start', 30, { unit: SnapUnit.days, count: 1, weekStart: 1 }, false, false), { start: first + 10, finish: first + 10 });
+    assert.deepEqual(snapBar(calendars, task, 'finish', -30, { unit: SnapUnit.days, count: 1, weekStart: 1 }, false, false), { start: first + 2, finish: first + 2 });
+});
+
+test('a bar moved in hours with a snap lands on working time after the boundary', () => {
+    const calendars = { time: createTimeCalendar(null) };
+    const task = { start: at(first, 10), finish: at(first, 15) };
+    const move = (minutes, unit, count, alt = false) => snapBar(calendars, task, 'move', minutes, { unit, count, weekStart: 1 }, true, alt);
+    assert.deepEqual(move(20, SnapUnit.minutes, 30), { start: at(first, 10, 30), finish: at(first, 15, 30) });
+    assert.deepEqual(move(14, SnapUnit.minutes, 30), { start: at(first, 10), finish: at(first, 15) });
+    assert.deepEqual(move(120, SnapUnit.hours, 4), { start: at(first, 13), finish: at(first, 17) });
+    assert.deepEqual(move(120, SnapUnit.hours, 4, true), { start: at(first, 12), finish: at(first, 17) });
+    assert.deepEqual(move(1440, SnapUnit.days, 1), { start: at(first + 1, 8), finish: at(first + 1, 12) });
+    assert.deepEqual(move(5 * 1440, SnapUnit.days, 1), { start: at(first + 7, 8), finish: at(first + 7, 12) });
+    assert.deepEqual(move(-1440, SnapUnit.days, 1), { start: at(first - 3, 8), finish: at(first - 3, 12) });
+    assert.deepEqual(move(7 * 1440, SnapUnit.weeks, 1), { start: at(first + 7, 8), finish: at(first + 7, 12) });
+});
+
+test('the ends moved in hours with a snap stay on working time and never cross', () => {
+    const calendars = { time: createTimeCalendar(null) };
+    const task = { start: at(first, 10), finish: at(first, 15) };
+    const drag = (zone, minutes, unit, count, alt = false) => snapBar(calendars, task, zone, minutes, { unit, count, weekStart: 1 }, true, alt);
+    assert.deepEqual(drag('start', 95, SnapUnit.hours, 1), { start: at(first, 13), finish: task.finish });
+    assert.deepEqual(drag('start', 95, SnapUnit.hours, 1, true), { start: at(first, 12), finish: task.finish });
+    assert.deepEqual(drag('start', 900, SnapUnit.hours, 1), { start: at(first, 14), finish: task.finish });
+    assert.deepEqual(drag('start', 900, SnapUnit.days, 1), { start: at(first, 8), finish: task.finish });
+    assert.deepEqual(drag('finish', 200, SnapUnit.hours, 1), { start: task.start, finish: at(first, 17) });
+    assert.deepEqual(drag('finish', -900, SnapUnit.minutes, 45), { start: task.start, finish: at(first, 10, 30) });
+    assert.deepEqual(drag('finish', 60, SnapUnit.days, 1), { start: task.start, finish: at(first, 17) });
+    const lunch = { start: at(first, 11), finish: at(first, 13) };
+    assert.deepEqual(snapBar(calendars, lunch, 'start', 60, { unit: SnapUnit.hours, count: 4, weekStart: 1 }, true, false), { start: at(first, 11), finish: at(first, 13) });
 });
 
 test('progress in hours counts the working time under the pointer', () => {

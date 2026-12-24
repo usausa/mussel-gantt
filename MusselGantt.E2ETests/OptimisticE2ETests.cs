@@ -58,7 +58,7 @@ public sealed class OptimisticE2ETests(AppFixture app) : IClassFixture<AppFixtur
         await sample.Mouse.MoveAsync(X(shape), Y(shape));
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(shape) + (float)(3 * width), Y(shape), new() { Steps = 10 });
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-id='fix']")).ToHaveCountAsync(1);
         await Expect(sample.Bar("fix")).ToHaveClassAsync(new Regex("mussel-gantt-dragging"));
         await sample.Mouse.MoveAsync(X(shape), Y(shape), new() { Steps = 10 });
         await sample.Mouse.UpAsync();
@@ -117,7 +117,7 @@ public sealed class OptimisticE2ETests(AppFixture app) : IClassFixture<AppFixtur
 
         await sample.Page.WaitForFunctionAsync("() => window.held.length === 1");
         await sample.Page.WaitForTimeoutAsync(300);
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-id='fix']")).ToHaveCountAsync(1);
         await sample.Page.EvaluateAsync("() => window.held.shift()()");
 
         await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");

@@ -36,6 +36,9 @@ public sealed partial class MusselGanttView
     public Func<GanttTaskCorrectionContext, GanttTask>? TaskCorrector { get; set; }
 
     [Parameter]
+    public Func<GanttTaskValidationContext, string?>? TaskValidator { get; set; }
+
+    [Parameter]
     public EventCallback<GanttSelection> SelectionChanged { get; set; }
 
     [Parameter]
@@ -158,11 +161,11 @@ public sealed partial class MusselGanttView
         }
     }
 
-    internal async Task<T> ReportAsync<T>(Task<T> task)
+    internal async Task<T> ReportAsync<T>(Func<Task<T>> action)
     {
         try
         {
-            return await task.ConfigureAwait(true);
+            return await action().ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is not (JSDisconnectedException or OperationCanceledException))
         {
@@ -332,27 +335,29 @@ public sealed partial class MusselGanttView
         return MusselGanttOptions.Fill(format.Length > 0 ? format : "{0}", pushed.ToString(CultureInfo.InvariantCulture));
     }
 
-    private CommitPlan Plan(GanttReason? reason, Action<SnapshotEditor> edit, string? createdId = null, DateOnly? date = null, GanttOperation? correction = null, string? dropValue = null)
+    private CommitPlan Plan(GanttReason? reason, Action<SnapshotEditor> edit, string? createdId = null, DateOnly? date = null, GanttOperation? correction = null, string? dropValue = null, IReadOnlyList<string>? taskIds = null)
     {
         if (reason is not null)
         {
             return new CommitPlan(reason, null, null);
         }
 
+        GanttPreview preview;
         try
         {
             var source = Gantt.Snapshot;
-            var preview = Gantt.Preview(editor =>
+            preview = Gantt.Preview(editor =>
             {
                 edit(editor);
                 Correct(editor, correction, source, dropValue);
             });
-            return preview.Refusal is { } refusal ? new CommitPlan(refusal, null, null) : new CommitPlan(null, preview, createdId);
         }
         catch (GanttException ex)
         {
             return new CommitPlan(ex.Reason ?? (date is { } value ? new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [DateText(value)] } : Reason(GanttReasonKind.Changed)), null, null);
         }
+
+        return (preview.Refusal ?? Validate(preview, correction, taskIds, dropValue)) is { } refusal ? new CommitPlan(refusal, null, null) : new CommitPlan(null, preview, createdId);
     }
 
     private void Correct(SnapshotEditor editor, GanttOperation? operation, GanttSnapshot source, string? dropValue = null)
@@ -361,6 +366,18 @@ public sealed partial class MusselGanttView
         {
             editor.Correct(source, (before, after) => corrector(new GanttTaskCorrectionContext(kind, before, after, source, dropValue)));
         }
+    }
+
+    private GanttReason? Validate(GanttPreview preview, GanttOperation? operation, IReadOnlyList<string>? taskIds, string? dropValue = null)
+    {
+        if ((operation is not { } kind) || (TaskValidator is not { } validator) || !preview.HasChanges)
+        {
+            return null;
+        }
+
+        var changes = preview.ToArgs(GanttChangeOrigin.User);
+        var reason = validator(new GanttTaskValidationContext(kind, taskIds ?? changes.AddedTasks, changes, preview.Before, dropValue));
+        return Canceled(reason is not null, reason);
     }
 
     private GanttSelection Normalize(GanttSelection selection)
@@ -491,6 +508,7 @@ public sealed partial class MusselGanttView
 
     private void RecordChange(GanttChangedEventArgs e)
     {
+        dragPlan = null;
         if (!writing || (e.Origin != GanttChangeOrigin.User))
         {
             stamps.Record(e);

@@ -199,6 +199,52 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task ThePreviewTakesThePlaceOfTheShadowsAndTheirLines(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await TurnOnPreviewAsync(sample);
+        await sample.RevealAsync("prepare");
+        var shape = await sample.ShapeAsync("prepare");
+        var lines = sample.Page.Locator(".mussel-gantt-ghost-links");
+        var faded = sample.Page.Locator(".mussel-gantt-links .mussel-gantt-dragging");
+
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(X(shape) + (float)(3 * await sample.NumberAsync("day-width")), Y(shape), new() { Steps = 5 });
+        await Expect(lines.Locator(".mussel-gantt-link")).ToHaveCountAsync(2);
+        await Expect(faded).ToHaveCountAsync(2);
+        await Expect(faded.First).ToHaveCSSAsync("opacity", "0.3");
+        await sample.Mouse.UpAsync();
+
+        await Expect(Preview(sample)).ToBeVisibleAsync();
+        await Expect(lines).ToHaveCSSAsync("display", "none");
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-id='launch']")).ToHaveCSSAsync("display", "none");
+        await Expect(faded.First).ToHaveCSSAsync("opacity", "1");
+        await sample.Keyboard.PressAsync("Escape");
+
+        await Expect(Preview(sample)).ToHaveCountAsync(0);
+        await Expect(lines).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator(".mussel-gantt-dragging")).ToHaveCountAsync(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AMilestonePushedPastItsConstraintHasTheFrameOfAViolationInThePreview(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await TurnOnPreviewAsync(sample);
+        await sample.RevealAsync("fix");
+        var shape = await sample.ShapeAsync("fix");
+
+        await sample.DragAsync(X(shape), Y(shape), X(shape) + (12 * await sample.NumberAsync("day-width")), Y(shape));
+
+        await Expect(Preview(sample)).ToBeVisibleAsync();
+        await Expect(sample.Bar("launch")).ToHaveClassAsync(TentativeClass);
+        await Expect(sample.Bar("launch").Locator(".mussel-gantt-diamond")).ToHaveCSSAsync("stroke", "rgb(207, 34, 46)");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task CellInputIsPreviewedAndOtherEditsWaitForTheAnswer(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);

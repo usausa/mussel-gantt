@@ -2,6 +2,17 @@
 
 <PageTitle>時間単位 - MusselGantt</PageTitle>
 
-<div class="gantt-page">
-    <MusselGanttView Gantt="gantt" Precision="Precision" DayWidth="720" DurationUnit="DurationUnit" />
+<div class="gantt-page with-tools">
+    <div class="page-tools">
+        <MudText Typo="Typo.body2">スナップ</MudText>
+        <MudToggleGroup T="GanttSnap" @bind-Value="snap" Size="Size.Small" Outlined="true" data-action="snap">
+            <MudToggleItem Value="@(default(GanttSnap))" Text="自動" />
+            <MudToggleItem Value="@(new GanttSnap(15, GanttSnapUnit.Minutes))" Text="15 分" />
+            <MudToggleItem Value="@(new GanttSnap(30, GanttSnapUnit.Minutes))" Text="30 分" />
+            <MudToggleItem Value="@(new GanttSnap(1, GanttSnapUnit.Hours))" Text="1 時間" />
+        </MudToggleGroup>
+    </div>
+    <div class="gantt-host">
+        <MusselGanttView Gantt="gantt" Precision="Precision" DayWidth="720" DurationUnit="DurationUnit" Snap="snap" />
+    </div>
 </div>

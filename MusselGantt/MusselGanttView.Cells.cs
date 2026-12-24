@@ -355,7 +355,7 @@ public sealed partial class MusselGanttView
         }
 
         unread = skipped;
-        if ((refused ?? preview.Refusal) is { } refusal)
+        if ((refused ?? preview.Refusal ?? Validate(preview, correction, [.. applied.Select(static x => x.TaskId).Concat(made).Distinct(StringComparer.Ordinal)])) is { } refusal)
         {
             return new CommitPlan(refusal, null, null);
         }

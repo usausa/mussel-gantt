@@ -66,18 +66,30 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         ScriptJson.ToElement(await Run(() => view.CommitTaskAsync(GanttOperation.Move, id, value, calendarDays, startVersion, rejectionsSeen, view.SelectionOf(selection), fromRow, toRow, rowStamp)).ConfigureAwait(true));
 
     [JSInvokable]
+    public async Task<JsonElement> DragTaskAsync(string operation, string id, long value, bool calendarDays, long startVersion, int fromRow, int toRow, int rowStamp, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => Task.FromResult(view.DragTask(new DragRequest(OperationOf(operation), id, value, calendarDays, startVersion, fromRow, toRow, rowStamp), view.SelectionOf(selection)))).ConfigureAwait(true));
+
+    [JSInvokable]
     public JsonElement DropRows(string id, int row, int rowStamp) => ScriptJson.ToElement(view.IsDisposed ? MusselGanttView.NoDrops : view.DropRows(id, row, rowStamp));
 
     [JSInvokable]
     public async Task<JsonElement> CommitAddTaskAsync(long start, long finish, bool calendarDays, int rejectionsSeen, JsonElement? selection) =>
-        ScriptJson.ToElement(await Run(() => view.CommitAddTaskAsync(start, finish, calendarDays, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+        ScriptJson.ToElement(await Run(() => view.CommitAddTaskAsync(new NewTaskRequest(start, finish, calendarDays), rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> DragAddTaskAsync(long start, long finish, bool calendarDays) =>
+        ScriptJson.ToElement(await Run(() => Task.FromResult(view.DragAddTask(new NewTaskRequest(start, finish, calendarDays)))).ConfigureAwait(true));
 
     [JSInvokable]
     public JsonElement ExternalRows(int rowStamp) => ScriptJson.ToElement(view.IsDisposed ? MusselGanttView.NoExternal : view.ExternalRows(rowStamp));
 
     [JSInvokable]
     public async Task<JsonElement> CommitDropAsync(string? value, string? name, string? color, double? duration, int? unit, long start, bool calendarDays, int row, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
-        ScriptJson.ToElement(await Run(() => view.CommitDropAsync(new ScriptDropItem(value, name, color, duration, unit is >= 0 and <= 2 ? (GanttDurationUnit)unit : null), start, calendarDays, row, rowStamp, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+        ScriptJson.ToElement(await Run(() => view.CommitDropAsync(DropOf(value, name, color, duration, unit, start, calendarDays, row, rowStamp), rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> DragDropAsync(string? value, string? name, string? color, double? duration, int? unit, long start, bool calendarDays, int row, int rowStamp) =>
+        ScriptJson.ToElement(await Run(() => Task.FromResult(view.DragDrop(DropOf(value, name, color, duration, unit, start, calendarDays, row, rowStamp)))).ConfigureAwait(true));
 
     [JSInvokable]
     public async Task<JsonElement> CommitConnectAsync(string predecessorId, string successorId, int type, long startVersion, int rejectionsSeen, JsonElement? selection) =>
@@ -122,8 +134,8 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
             : view.UnconnectableTargets(fixedId, fixedIsPredecessor, (predecessorId is not null) && (successorId is not null) ? new GanttDependencyKey(predecessorId, successorId) : null));
 
     [JSInvokable]
-    public JsonElement MoveTargets(string id, JsonElement selection) =>
-        ScriptJson.ToElement(view.IsDisposed ? new ScriptMove(0, null, []) : view.MoveTargets(id, view.SelectionOf(selection)));
+    public JsonElement MoveTargets(string operation, string id, JsonElement selection) =>
+        ScriptJson.ToElement(view.IsDisposed ? new ScriptMove(0, null, []) : view.MoveTargets(OperationOf(operation), id, view.SelectionOf(selection)));
 
     [JSInvokable]
     public JsonElement ReorderTargets(JsonElement selection) =>
@@ -168,5 +180,8 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         _ => GanttOperation.Move
     };
 
-    private Task<T> Run<T>(Func<Task<T>> action) => view.IsDisposed ? Task.FromException<T>(new ObjectDisposedException(nameof(MusselGanttView))) : view.ReportAsync(action());
+    private static DropRequest DropOf(string? value, string? name, string? color, double? duration, int? unit, long start, bool calendarDays, int row, int rowStamp) =>
+        new(new ScriptDropItem(value, name, color, duration, unit is >= 0 and <= 2 ? (GanttDurationUnit)unit : null), start, calendarDays, row, rowStamp);
+
+    private Task<T> Run<T>(Func<Task<T>> action) => view.IsDisposed ? Task.FromException<T>(new ObjectDisposedException(nameof(MusselGanttView))) : view.ReportAsync(action);
 }

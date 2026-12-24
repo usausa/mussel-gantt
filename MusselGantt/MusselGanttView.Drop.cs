@@ -81,43 +81,47 @@ public sealed partial class MusselGanttView
         return new ScriptExternal(refused, calendars, [.. works.Select(CalendarOf)]);
     }
 
-    internal async Task<ScriptCommitResult> CommitDropAsync(ScriptDropItem item, long start, bool calendarDays, int row, int stamp, int rejectionsSeen, GanttSelection? selection)
+    internal async Task<ScriptCommitResult> CommitDropAsync(DropRequest request, int rejectionsSeen, GanttSelection? selection)
     {
         GanttTask? task = null;
+        var value = request.Item.Value;
         var result = await CommitAsync(
             GanttOperation.Drop,
             rejectionsSeen,
             selection,
             true,
-            () =>
-            {
-                var current = Gantt.Snapshot;
-                var date = Dates.Day(TimeAt(start));
-                task = null;
-                var refusal = PlaceDrop(current, row, stamp, out var parentId, out var beforeId, out var resourceId);
-                if (refusal is null)
-                {
-                    try
-                    {
-                        task = DroppedTask(current, item, start, calendarDays, parentId, resourceId);
-                    }
-                    catch (GanttException ex)
-                    {
-                        refusal = ex.Reason ?? new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [DateText(date)] };
-                    }
-                }
-
-                return Plan(refusal, editor => editor.AddTask(task!, beforeId), task?.Id, date, GanttOperation.Drop, item.Value);
-            },
+            () => PlanDrop(request, Gantt.NewTaskId, out task),
             async changes =>
             {
-                var args = new GanttTaskAddingEventArgs(GanttOperation.Drop, task!, item.Value, changes);
+                var args = new GanttTaskAddingEventArgs(GanttOperation.Drop, task!, value, changes);
                 await TaskAdding.InvokeAsync(args).ConfigureAwait(true);
                 return Canceled(args.Cancel, args.Reason);
             },
-            changes => TaskAdded.InvokeAsync(new GanttTaskAddedEventArgs(GanttOperation.Drop, changes.After.Find(task!.Id) ?? task, item.Value, changes))).ConfigureAwait(true);
+            changes => TaskAdded.InvokeAsync(new GanttTaskAddedEventArgs(GanttOperation.Drop, changes.After.Find(task!.Id) ?? task, value, changes))).ConfigureAwait(true);
         await SelectAddedAsync(result).ConfigureAwait(true);
         return result;
+    }
+
+    private CommitPlan PlanDrop(DropRequest request, Func<string> newId, out GanttTask? task)
+    {
+        var current = Gantt.Snapshot;
+        var date = Dates.Day(TimeAt(request.Start));
+        GanttTask? dropped = null;
+        var refusal = PlaceDrop(current, request.Row, request.RowStamp, out var parentId, out var beforeId, out var resourceId);
+        if (refusal is null)
+        {
+            try
+            {
+                dropped = DroppedTask(current, request, newId, parentId, resourceId);
+            }
+            catch (GanttException ex)
+            {
+                refusal = ex.Reason ?? new GanttReason(GanttReasonKind.OutOfRange) { Arguments = [DateText(date)] };
+            }
+        }
+
+        task = dropped;
+        return Plan(refusal, editor => editor.AddTask(dropped!, beforeId), dropped?.Id, date, GanttOperation.Drop, request.Item.Value);
     }
 
     private static void AddRefusal(List<ScriptRefusal> refused, int row, string text)
@@ -168,8 +172,9 @@ public sealed partial class MusselGanttView
         return (parentId is null) || Allows(parentId, GanttTaskPermissions.Other) ? null : Reason(GanttReasonKind.NotAllowed);
     }
 
-    private GanttTask DroppedTask(GanttSnapshot current, ScriptDropItem item, long start, bool calendarDays, string? parentId, string? resourceId)
+    private GanttTask DroppedTask(GanttSnapshot current, DropRequest request, Func<string> newId, string? parentId, string? resourceId)
     {
+        var item = request.Item;
         var (amount, unit) = (item.Duration is { } given) && (given >= 0) && Double.IsFinite(given)
             ? (given, item.Unit ?? ShownDurationUnit)
             : (1d, Hourly ? GanttDurationUnit.WorkingHours : GanttDurationUnit.WorkingDays);
@@ -180,12 +185,12 @@ public sealed partial class MusselGanttView
 
         var task = DropProbe(resourceId) with
         {
-            Id = Gantt.NewTaskId(),
+            Id = newId(),
             Name = item.Name ?? string.Empty,
             ParentId = parentId,
             Color = (item.Color is { } color) && ColorValues.IsColor(color) ? color : null
         };
-        var (from, finish, milestone) = DropRange(current.WorkOf(task), Hourly, start, amount, unit, calendarDays);
+        var (from, finish, milestone) = DropRange(current.WorkOf(task), Hourly, request.Start, amount, unit, request.CalendarDays);
         return task with { Kind = milestone ? GanttTaskKind.Milestone : GanttTaskKind.Task, Start = from, Finish = finish };
     }
 

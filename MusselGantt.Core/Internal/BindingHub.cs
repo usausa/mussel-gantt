@@ -1,5 +1,7 @@
 namespace MusselGantt.Internal;
 
+using System.Globalization;
+
 internal sealed record BindingRefusal(GanttReason Reason, string Message)
 {
     public static BindingRefusal ReadOnly(string what) => new(new GanttReason(GanttReasonKind.NotAllowed), $"The list of the {what} cannot add or remove items.");
@@ -115,6 +117,25 @@ internal sealed class BindingHub(Gantt gantt)
     }
 
     public string NewTaskId() => Tasks?.NewId() ?? GanttIds.Create();
+
+    public string TemporaryTaskId()
+    {
+        string[] created = [GanttIds.Create(), Guid.NewGuid().ToString("D")];
+        if (Array.Find(created, x => CheckTaskId(x) is null) is { } id)
+        {
+            return id;
+        }
+
+        var number = Int32.MinValue;
+        while (Gantt.Find(Text(number)) is not null)
+        {
+            number++;
+        }
+
+        return Text(number);
+
+        static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
+    }
 
     public string NewResourceId() => Resources?.NewId() ?? GanttIds.Create();
 

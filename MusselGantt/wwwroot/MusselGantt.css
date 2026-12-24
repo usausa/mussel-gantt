@@ -547,7 +547,7 @@
     --mussel-gantt-shape-height: var(--mussel-gantt-mark-height);
 }
 
-:where(.mussel-gantt-task.mussel-gantt-group, .mussel-gantt-task.mussel-gantt-manual, .mussel-gantt-task.mussel-gantt-bad) {
+:where(.mussel-gantt-task.mussel-gantt-group, .mussel-gantt-task.mussel-gantt-manual, .mussel-gantt-task.mussel-gantt-bad:not(.mussel-gantt-dragging-good)) {
     --mussel-gantt-frame-width: 1.5;
 }
 
@@ -588,7 +588,8 @@ circle.mussel-gantt-frame {
     stroke-dasharray: var(--mussel-gantt-frame-dash);
 }
 
-.mussel-gantt-bad .mussel-gantt-frame {
+.mussel-gantt-bad:where(:not(.mussel-gantt-dragging-good)) .mussel-gantt-frame,
+.mussel-gantt-dragging-bad .mussel-gantt-frame {
     stroke: var(--mussel-gantt-violation);
     stroke-width: 1.5;
     stroke-dasharray: none;
@@ -613,7 +614,8 @@ circle.mussel-gantt-frame {
     fill: var(--mussel-gantt-fill);
 }
 
-.mussel-gantt-bad .mussel-gantt-diamond {
+.mussel-gantt-bad:where(:not(.mussel-gantt-dragging-good)) .mussel-gantt-diamond,
+.mussel-gantt-dragging-bad .mussel-gantt-diamond {
     stroke: var(--mussel-gantt-violation);
 }
 
@@ -985,6 +987,7 @@ rect.mussel-gantt-baseline-bar {
 
 .mussel-gantt-task.mussel-gantt-dragging,
 .mussel-gantt-link.mussel-gantt-dragging,
+.mussel-gantt-link-selected.mussel-gantt-dragging,
 .mussel-gantt-link.mussel-gantt-reconnecting {
     opacity: 0.3;
 }
@@ -993,16 +996,27 @@ rect.mussel-gantt-baseline-bar {
     pointer-events: none;
 }
 
-.mussel-gantt-ghost .mussel-gantt-rest {
+.mussel-gantt-ghost .mussel-gantt-rest,
+.mussel-gantt-ghost:not(.mussel-gantt-bad) .mussel-gantt-diamond {
     stroke: var(--mussel-gantt-selection);
     stroke-width: 1.5;
 }
 
-.mussel-gantt-ghost[data-pending] {
+.mussel-gantt-refusing .mussel-gantt-ghost .mussel-gantt-frame,
+.mussel-gantt-refusing .mussel-gantt-ghost .mussel-gantt-diamond {
+    stroke: var(--mussel-gantt-violation);
+    stroke-width: 1.5;
+    stroke-dasharray: none;
+}
+
+.mussel-gantt-ghost[data-pending],
+.mussel-gantt-ghost-links[data-pending] {
     opacity: 0.6;
 }
 
-.mussel-gantt-ghost[data-pending] .mussel-gantt-rest {
+.mussel-gantt-ghost[data-pending] .mussel-gantt-rest,
+.mussel-gantt-ghost[data-pending] .mussel-gantt-diamond,
+.mussel-gantt-ghost-links[data-pending] .mussel-gantt-link {
     stroke-dasharray: 4 2;
 }
 
@@ -1013,7 +1027,7 @@ rect.mussel-gantt-baseline-bar {
 }
 
 .mussel-gantt-tentative .mussel-gantt-rest,
-.mussel-gantt-tentative .mussel-gantt-diamond {
+.mussel-gantt-tentative:not(.mussel-gantt-bad) .mussel-gantt-diamond {
     stroke: var(--mussel-gantt-selection);
     stroke-width: 1.5;
 }
@@ -1034,12 +1048,14 @@ rect.mussel-gantt-baseline-bar {
 }
 
 .mussel-gantt-previewing .mussel-gantt-ghost,
+.mussel-gantt-previewing .mussel-gantt-ghost-links,
 .mussel-gantt-previewing .mussel-gantt-pending-cell {
     display: none;
 }
 
 .mussel-gantt-previewing .mussel-gantt-task.mussel-gantt-dragging,
 .mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-dragging,
+.mussel-gantt-previewing .mussel-gantt-link-selected.mussel-gantt-dragging,
 .mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-reconnecting {
     opacity: 1;
 }
@@ -1114,7 +1130,8 @@ rect.mussel-gantt-baseline-bar {
     cursor: move;
 }
 
-.mussel-gantt-refusing .mussel-gantt-scroller {
+.mussel-gantt-refusing .mussel-gantt-scroller,
+.mussel-gantt-refusing .mussel-gantt-body {
     cursor: not-allowed;
 }
 
@@ -1814,7 +1831,11 @@ rect.mussel-gantt-baseline-bar {
     }
 
     .mussel-gantt-bad .mussel-gantt-frame,
-    .mussel-gantt-bad .mussel-gantt-diamond {
+    .mussel-gantt-bad .mussel-gantt-diamond,
+    .mussel-gantt-dragging-bad .mussel-gantt-frame,
+    .mussel-gantt-dragging-bad .mussel-gantt-diamond,
+    .mussel-gantt-refusing .mussel-gantt-ghost .mussel-gantt-frame,
+    .mussel-gantt-refusing .mussel-gantt-ghost .mussel-gantt-diamond {
         stroke-width: 3;
     }
 
