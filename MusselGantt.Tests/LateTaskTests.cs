@@ -6,7 +6,7 @@ using static MusselGantt.ViewTestData;
 
 public sealed class LateTaskTests : BunitContext
 {
-    private const string EmptyExport = """{"id":1,"empty":true,"tooLarge":false}""";
+    private const string EmptyExport = """{"empty":true,"tooLarge":false}""";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 

@@ -326,7 +326,7 @@ public sealed class TimePrecisionTests : BunitContext
         var gantt = Hours();
         var view = RenderView(gantt, GanttPrecision.Hour, 240);
 
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]));
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.MoveLater, null, null));
         Assert.Equal((At(Nov(2), 11), At(Nov(3), 16)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.EndLater, null, null));

@@ -9,7 +9,7 @@ import {
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
-    recountTimes, shiftRangeTimes, dropAmount, dropRange, parseColor, hexColor, exportPaint, exportOpacity, hatchPath, insetBox
+    recountTimes, shiftRangeTimes, dropAmount, dropRange, parseColor, hexColor, exportPaint, exportOpacity, hatchPath, insetBox, GanttView
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
@@ -947,4 +947,20 @@ test('a day off starts and ends on the nominal working day', () => {
     const pair = { day: createCalendar({ off: [0, 6] }), time: createTimeCalendar({ off: [0, 6], nominal: [540, 1080] }) };
     assert.deepEqual(dropRange(pair, false, first + 5, 1, 0, true), { start: at(first + 5, 9), finish: at(first + 5, 18), milestone: false });
     assert.deepEqual(dropRange(pair, false, first + 5, 1, 0, false), { start: at(first + 7, 8), finish: at(first + 7, 17), milestone: false });
+});
+
+test('an image dropped while it is built is not kept', async () => {
+    const view = Object.create(GanttView.prototype);
+    view.exports = new Map();
+    view.buildExport = async () => ({ blob: new Blob(['image']) });
+
+    const kept = view.exportGantt({ frame: 1 });
+    const dropped = view.exportGantt({ frame: 2 });
+    view.dropExport(2);
+    await Promise.all([kept, dropped]);
+
+    assert.equal(view.takeExport(2).size, 0);
+    assert.equal(view.takeExport(1).size, 5);
+    assert.equal(view.takeExport(1).size, 0);
+    assert.equal(view.exports.size, 0);
 });

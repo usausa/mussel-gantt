@@ -6,7 +6,7 @@ using static MusselGantt.ViewTestData;
 
 public sealed class CriticalPathViewTests : BunitContext
 {
-    private const string EmptyExport = """{"id":1,"empty":true,"tooLarge":false}""";
+    private const string EmptyExport = """{"empty":true,"tooLarge":false}""";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
@@ -58,7 +58,7 @@ public sealed class CriticalPathViewTests : BunitContext
     {
         var changes = new List<bool>();
         var view = RenderView(Chain(), parameters => parameters.Add(static p => p.ShowCriticalPathChanged, changes.Add));
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]));
 
         var before = await view.InvokeAsync(() => view.Instance.MenuAsync("task", null, null));
         await view.InvokeAsync(() => view.Instance.OnMenuItemAsync(GanttCommands.CriticalPath, null, null));
@@ -123,7 +123,7 @@ public sealed class CriticalPathViewTests : BunitContext
     {
         var view = RenderView(Chain(), static parameters => parameters.Add(static p => p.ShowCriticalPath, true).Add(static p => p.ShowTaskPath, true));
 
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["d"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["d"]));
 
         Assert.Equal("mussel-gantt-link mussel-gantt-path-successor mussel-gantt-path-slack", LinkClass(view, "d", "c"));
         Assert.Equal("mussel-gantt-link mussel-gantt-link-critical mussel-gantt-off-path", LinkClass(view, "a", "b"));
@@ -131,7 +131,7 @@ public sealed class CriticalPathViewTests : BunitContext
         Assert.Equal(["a", "b", "c"], CriticalBars(view));
         Assert.NotNull(view.Find(".mussel-gantt-task.mussel-gantt-off-path[data-id='e'] rect.mussel-gantt-slack"));
 
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["b"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["b"]));
 
         Assert.Equal("mussel-gantt-link mussel-gantt-path-predecessor", LinkClass(view, "a", "b"));
         Assert.Equal("mussel-gantt-link mussel-gantt-path-successor", LinkClass(view, "b", "c"));

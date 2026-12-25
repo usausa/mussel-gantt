@@ -51,6 +51,23 @@ public sealed class FormatTests
         Assert.Equal(expected, DateTexts.MonthDayPattern(CultureInfo.GetCultureInfo(culture)));
     }
 
+    [Theory]
+    [InlineData("Su Mo Tu We Th Fr Sa", "S M T W T F S")]
+    [InlineData("周日 周一 周二 周三 周四 周五 周六", "日 一 二 三 四 五 六")]
+    [InlineData("dg. dl. dt. dc. dj. dv. ds.", "g l t c j v s")]
+    [InlineData("CN T2 T3 T4 T5 T6 T7", "C T T T T T T")]
+    [InlineData("ab1 ab2 ab3 ab4 ab5 ab6 ab7", "1 2 3 4 5 6 7")]
+    [InlineData("ab ab ab ab ab ab ab", "b b b b b b b")]
+    [InlineData("a ab ac ad ae af ag", "a a a a a a a")]
+    [InlineData("      ", "      ")]
+    public void WeekdayInitialsLeaveOutTheHeadThatAllTheNamesShare(string names, string expected)
+    {
+        var culture = new CultureInfo("en-US") { DateTimeFormat = { ShortestDayNames = names.Split(' ') } };
+
+        Assert.Equal(expected, String.Join(' ', DateTexts.WeekdayInitials(culture)));
+        Assert.Equal(names, String.Join(' ', culture.DateTimeFormat.ShortestDayNames));
+    }
+
     [Fact]
     public void TimeLabelsFollowTheFormatsOfTheLanguage()
     {

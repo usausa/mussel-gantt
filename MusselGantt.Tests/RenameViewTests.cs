@@ -20,7 +20,7 @@ public sealed class RenameViewTests : BunitContext
         var controller = module.SetupModule("attach", static _ => true);
         var gantt = Create([Task("a", Nov(2), Nov(3)), Task("b", Nov(4), Nov(5)), Task("c", Nov(6), Nov(6))], [Link("a", "b")]);
         var view = RenderView(gantt);
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["b", "a"], [new GanttDependencyKey("a", "b")]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["b", "a"], [new GanttDependencyKey("a", "b")]));
 
         await view.InvokeAsync(() => gantt.RenameTask("b", "2"));
 

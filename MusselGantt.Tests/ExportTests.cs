@@ -2,15 +2,19 @@ namespace MusselGantt;
 
 using System.Text.Json;
 
+using Microsoft.JSInterop;
+
 using MusselGantt.Internal;
 
 using static MusselGantt.ViewTestData;
 
 public sealed class ExportTests : BunitContext
 {
-    private const string TooLargeExport = """{"id":1,"empty":false,"tooLarge":true}""";
+    private const string TooLargeExport = """{"empty":false,"tooLarge":true}""";
 
-    private const string EmptyExport = """{"id":1,"empty":true,"tooLarge":false}""";
+    private const string EmptyExport = """{"empty":true,"tooLarge":false}""";
+
+    private const string DrawnExport = """{"empty":false,"tooLarge":false}""";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
@@ -322,10 +326,143 @@ public sealed class ExportTests : BunitContext
         await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task CancellingAnExportWhileItsImageIsBuiltDropsTheImage()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        controller.SetupVoid("dropExport", static _ => true);
+        var view = RenderView(Sample());
+        using var cancellation = new CancellationTokenSource();
+        Task<GanttExportResult>? pending = null;
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportImageAsync(null, cancellation.Token);
+        });
+        await view.WaitForAssertionAsync(() => controller.VerifyInvoke("exportGantt"));
+
+        await view.InvokeAsync(export.SetCanceled);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken));
+        var sent = Assert.Single(controller.Invocations["exportGantt"]);
+        Assert.Equal(cancellation.Token, sent.CancellationToken);
+        Assert.Equal(((JsonElement)sent.Arguments[0]!).GetProperty("frame").GetInt32(), Assert.Single(controller.Invocations["dropExport"]).Arguments[0]);
+        Assert.Empty(controller.Invocations["takeExport"]);
+    }
+
+    [Fact]
+    public async Task CancellingAnExportWhileItsImageIsTakenReleasesTheImage()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportGantt", static _ => true).SetResult(DrawnExport);
+        var take = controller.Setup<IJSStreamReference>("takeExport", static _ => true);
+        var view = RenderView(Sample());
+        using var cancellation = new CancellationTokenSource();
+        Task<GanttExportResult>? pending = null;
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportSvgAsync(null, cancellation.Token);
+        });
+        await view.WaitForAssertionAsync(() => controller.VerifyInvoke("takeExport"));
+
+        var reference = new StreamReference([1, 2, 3]);
+        await using (reference)
+        {
+            await view.InvokeAsync(cancellation.CancelAsync);
+            await view.InvokeAsync(() => take.SetResult(reference));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken));
+            Assert.True(reference.IsDisposed);
+        }
+
+        Assert.False(Assert.Single(controller.Invocations["takeExport"]).CancellationToken is { CanBeCanceled: true });
+        Assert.Empty(controller.Invocations["dropExport"]);
+    }
+
+    [Fact]
+    public async Task AConnectionLostWhileTheImageIsTakenEndsTheExportWithoutContent()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<string>("exportGantt", static _ => true).SetResult(DrawnExport);
+        controller.Setup<IJSStreamReference>("takeExport", static _ => true).SetException(new JSDisconnectedException("gone"));
+        var view = RenderView(Sample());
+        Task<GanttExportResult>? pending = null;
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportSvgAsync();
+        });
+        var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal((null, null), (result.Content, result.Error));
+        controller.VerifyInvoke("takeExport");
+    }
+
+    [Fact]
+    public async Task EveryExportIsTakenByItsOwnNumberOrDropped()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var answers = new Queue<string>([DrawnExport, TooLargeExport, DrawnExport]);
+        var view = RenderView(Sample());
+        var numbers = new List<int>();
+        var reference = new StreamReference([1, 2, 3]);
+        await using (reference)
+        {
+            while (answers.TryDequeue(out var answer))
+            {
+                controller.Setup<string>("exportGantt", static _ => true).SetResult(answer);
+                controller.Setup<IJSStreamReference>("takeExport", static _ => true).SetResult(reference);
+                Task<GanttExportResult>? pending = null;
+                await view.InvokeAsync(() =>
+                {
+                    pending = view.Instance.ExportSvgAsync();
+                });
+                var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+                Assert.Equal(answer != TooLargeExport, result.Content is not null);
+                numbers.Add(((JsonElement)controller.Invocations["exportGantt"][^1].Arguments[0]!).GetProperty("frame").GetInt32());
+            }
+        }
+
+        Assert.Equal(3, numbers.Distinct().Count());
+        Assert.Equal([numbers[0], numbers[2]], controller.Invocations["takeExport"].Select(static x => (int)x.Arguments[0]!));
+        Assert.Equal([numbers[1]], controller.Invocations["dropExport"].Select(static x => (int)x.Arguments[0]!));
+    }
+
+    [Fact]
+    public async Task AnImageThatTheBrowserCannotDropIsLeft()
+    {
+        foreach (var error in new Exception[] { new JSException("failed"), new JSDisconnectedException("gone"), new OperationCanceledException(), new ObjectDisposedException("view") })
+        {
+            var controller = module.SetupModule("attach", static _ => true);
+            controller.SetupVoid("dropExport", static _ => true).SetException(error);
+            var target = await JSInterop.JSRuntime.InvokeAsync<IJSObjectReference>("import", MusselGanttView.ModulePath);
+
+            await ScriptCalls.DropExportAsync(await target.InvokeAsync<IJSObjectReference>("attach"), 1);
+
+            controller.VerifyInvoke("dropExport");
+        }
+    }
+
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
         {
             parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English);
             configure?.Invoke(parameters);
         });
+
+    private sealed class StreamReference(byte[] data) : IJSStreamReference
+    {
+        public bool IsDisposed { get; private set; }
+
+        public long Length => data.Length;
+
+        public ValueTask<Stream> OpenReadStreamAsync(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<Stream>(new MemoryStream(data));
+
+        public ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
 }

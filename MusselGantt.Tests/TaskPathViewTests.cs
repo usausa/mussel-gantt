@@ -4,7 +4,7 @@ using static MusselGantt.ViewTestData;
 
 public sealed class TaskPathViewTests : BunitContext
 {
-    private const string EmptyExport = """{"id":1,"empty":true,"tooLarge":false}""";
+    private const string EmptyExport = """{"empty":true,"tooLarge":false}""";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
@@ -156,7 +156,7 @@ public sealed class TaskPathViewTests : BunitContext
         [Link("needs", "design"), Link("survey", "design"), Link("design", "build"), Link("build", "test"), Link("test", "launch"), Link("other", "extra")]);
 
     private static Task Select(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
-        view.InvokeAsync(() => view.Instance.SelectAsync(ids).AsTask());
+        view.InvokeAsync(() => view.Instance.SelectAsync(ids));
 
     private static string? LinkClass(IRenderedComponent<MusselGanttView> view, string from, string to) =>
         view.Find($".mussel-gantt-links path[data-from='{from}'][data-to='{to}']").GetAttribute("class");

@@ -147,7 +147,7 @@ public sealed class CommandTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
 
-        await view.InvokeAsync(() => view.Instance.SelectAsync([], [new GanttDependencyKey("a", "b")]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync([], [new GanttDependencyKey("a", "b")]));
         await Execute(view, GanttCommands.Delete);
 
         Assert.Null(gantt.Snapshot.FindDependency("a", "b"));
@@ -378,7 +378,7 @@ public sealed class CommandTests : BunitContext
         Create([Task("x", Nov(2), Nov(3)), Task("g", Nov(4), Nov(4)), Task("a", Nov(4), Nov(5), "g"), Task("b", Nov(9), Nov(10), "g")]);
 
     private static Task Select(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
-        view.InvokeAsync(() => view.Instance.SelectAsync(ids).AsTask());
+        view.InvokeAsync(() => view.Instance.SelectAsync(ids));
 
     private static Task Execute(IRenderedComponent<MusselGanttView> view, string name, string? argument = null) =>
         view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(name, null, argument));

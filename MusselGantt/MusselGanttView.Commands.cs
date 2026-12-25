@@ -86,7 +86,7 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.ScrollToTask, [], x => FirstTask(x) is not null, x => FirstTask(x) is { } task ? RevealAsync(task.Start, task.Id) : Task.CompletedTask);
         Add(registry, GanttCommands.ScrollToStart, [], _ => Gantt.Snapshot.Start is not null, _ => Gantt.Snapshot.Start is { } start ? RevealAsync(start, null) : Task.CompletedTask);
         Add(registry, GanttCommands.ScrollToEnd, [], _ => Gantt.Snapshot.Finish is not null, _ => Gantt.Snapshot.Finish is { } finish ? RevealAsync(finish, null, true) : Task.CompletedTask);
-        Add(registry, GanttCommands.SelectAll, ["Ctrl+A"], _ => layout.Count > 0, _ => SelectAsync(VisibleTasks()).AsTask());
+        Add(registry, GanttCommands.SelectAll, ["Ctrl+A"], _ => layout.Count > 0, _ => SelectAsync(VisibleTasks()));
         Add(registry, GanttCommands.Reschedule, [], _ => !ReadOnly, _ => WriteAsync(static e => e.Reschedule(), preview: false));
         Add(registry, GanttCommands.EditDependency, [], x => !ByResource && (x.Selection.Dependencies.Count == 1), OpenDependencyAsync);
         Add(registry, GanttCommands.HideColumn, [], x => (ColumnFor(x) is { Visible: true, CanHide: true } column) && (column.Kind != GanttColumnKind.Number), x => SetColumnVisibleAsync(ColumnFor(x), false));

@@ -243,7 +243,7 @@ public sealed class CorrectorTests : BunitContext
         view.InvokeAsync(() => view.Instance.CommitCellAsync(id, column, text, view.Instance.Gantt.Snapshot.Version, 0, null));
 
     private static Task Select(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
-        view.InvokeAsync(() => view.Instance.SelectAsync(ids).AsTask());
+        view.InvokeAsync(() => view.Instance.SelectAsync(ids));
 
     private static Task Execute(IRenderedComponent<MusselGanttView> view, string name) =>
         view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(name, null, null));

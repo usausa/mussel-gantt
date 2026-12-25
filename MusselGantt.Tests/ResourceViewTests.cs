@@ -139,7 +139,7 @@ public sealed class ResourceViewTests : BunitContext
     {
         var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
         var view = RenderView(Staffed(), static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["a", "b", "m", "u"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a", "b", "m", "u"]));
 
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.Copy, null, null));
 
@@ -194,7 +194,7 @@ public sealed class ResourceViewTests : BunitContext
         var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
         var gantt = Staffed();
         var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]));
 
         view.Render(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Tasks));
 
@@ -382,7 +382,7 @@ public sealed class ResourceViewTests : BunitContext
     {
         IReadOnlyCollection<string>? reported = null;
         var view = RenderView(Staffed(), parameters => parameters.Add(static p => p.CollapsedResourceIdsChanged, ids => reported = ids));
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["a", "b"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a", "b"]));
         var commands = view.Instance.Commands;
 
         Assert.Equal(
@@ -410,7 +410,7 @@ public sealed class ResourceViewTests : BunitContext
     {
         var view = RenderView(Staffed(), static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
 
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["a"]));
 
         Assert.Equal(["a"], view.Instance.Selection.TaskIds);
         Assert.Equal("a", view.Instance.Selection.ActiveTaskId);
@@ -446,7 +446,7 @@ public sealed class ResourceViewTests : BunitContext
 
         Assert.Equal(["Ray"], view.Find(".mussel-gantt-export svg").QuerySelectorAll(".mussel-gantt-export-over").Select(static x => x.TextContent));
 
-        await view.InvokeAsync(() => export.SetResult("""{"id":1,"empty":true,"tooLarge":false}"""));
+        await view.InvokeAsync(() => export.SetResult("""{"empty":true,"tooLarge":false}"""));
         await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
     }
 
@@ -521,7 +521,7 @@ public sealed class ResourceViewTests : BunitContext
         Assert.Contains(svg.QuerySelectorAll(".mussel-gantt-export-text"), static x => x.TextContent == "u");
         Assert.Equal(3, svg.QuerySelectorAll(".mussel-gantt-export-mark").Length);
 
-        await view.InvokeAsync(() => export.SetResult("""{"id":1,"empty":true,"tooLarge":false}"""));
+        await view.InvokeAsync(() => export.SetResult("""{"empty":true,"tooLarge":false}"""));
         await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
     }
 

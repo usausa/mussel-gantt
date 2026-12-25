@@ -2054,7 +2054,8 @@ export function attach(root, dotnet, options, initial) {
         reveal: (day, row, end) => view.reveal(day, row, end),
         visibleDays: () => view.visibleDays(),
         exportGantt: exportOptions => view.exportGantt(exportOptions),
-        takeExport: id => view.takeExport(id)
+        takeExport: id => view.takeExport(id),
+        dropExport: id => view.dropExport(id)
     };
 }
 
@@ -2134,7 +2135,7 @@ function emptySelection() {
     return { tasks: new Set(), excluded: new Set(), from: -1, to: -1, active: null, anchor: null, links: new Set(), rows: false, cols: null, focusCell: null };
 }
 
-class GanttView {
+export class GanttView {
     constructor(root, dotnet, options, initial) {
         this.root = root;
         this.dotnet = dotnet;
@@ -2194,7 +2195,6 @@ class GanttView {
         this.drop = null;
         this.external = null;
         this.exports = new Map();
-        this.exportCount = 0;
         this.textSize = BaseTextSize;
         this.barHeight = BarRatio;
         this.top = 0;
@@ -7855,20 +7855,21 @@ class GanttView {
     }
 
     async exportGantt(options) {
-        this.exportCount++;
-        const id = this.exportCount;
+        const stored = { blob: null };
+        this.exports.set(options.frame, stored);
         const result = await this.buildExport(options);
-        if (result.blob) {
-            this.exports.set(id, result.blob);
-        }
-
-        return JSON.stringify({ id, empty: !result.blob && !result.tooLarge, tooLarge: Boolean(result.tooLarge) });
+        stored.blob = result.blob;
+        return JSON.stringify({ empty: !result.blob && !result.tooLarge, tooLarge: Boolean(result.tooLarge) });
     }
 
     takeExport(id) {
-        const blob = this.exports.get(id) ?? new Blob([]);
+        const blob = this.exports.get(id)?.blob ?? new Blob([]);
         this.exports.delete(id);
         return blob;
+    }
+
+    dropExport(id) {
+        this.exports.delete(id);
     }
 
     async buildExport(options) {

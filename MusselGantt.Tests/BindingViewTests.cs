@@ -29,7 +29,7 @@ public sealed class BindingViewTests : BunitContext
         var writable = RenderView(Create([Task("1", Nov(2), Nov(3)), Task("2", Nov(4), Nov(5))]));
         var view = RenderView(gantt);
 
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["1"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["1"]));
 
         Assert.Equal(Rows(writable) - 1, Rows(view));
         Assert.False(view.Instance.Commands[GanttCommands.InsertTask].IsEnabled);
@@ -76,7 +76,7 @@ public sealed class BindingViewTests : BunitContext
             .Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End))
             .Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From).Successor(static x => x.To)));
         var view = RenderView(gantt);
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["1", "2"]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["1", "2"]));
 
         var result = await view.InvokeAsync(() => view.Instance.CommitConnectAsync("1", "2", GanttDependencyType.FinishToStart, gantt.Snapshot.Version, 0, null));
 

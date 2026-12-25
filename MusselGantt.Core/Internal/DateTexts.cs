@@ -74,10 +74,37 @@ internal static partial class DateTexts
         return builder.ToString().Trim();
     }
 
-    public static string WeekdayInitial(DayOfWeek day, CultureInfo culture)
+    public static string[] WeekdayInitials(CultureInfo culture)
     {
-        var name = culture.DateTimeFormat.GetShortestDayName(day);
-        return name.Length == 0 ? string.Empty : StringInfo.GetNextTextElement(name);
+        var names = culture.DateTimeFormat.ShortestDayNames;
+        var start = GetSharedLength(names);
+        for (var i = 0; i < names.Length; i++)
+        {
+            names[i] = StringInfo.GetNextTextElement(names[i], start);
+        }
+
+        return names;
+    }
+
+    private static int GetSharedLength(string[] names)
+    {
+        var first = names[0];
+        var length = 0;
+        while (length < first.Length)
+        {
+            var next = length + StringInfo.GetNextTextElementLength(first, length);
+            foreach (var name in names)
+            {
+                if ((name.Length <= next) || (String.CompareOrdinal(name, length, first, length, next - length) != 0))
+                {
+                    return length;
+                }
+            }
+
+            length = next;
+        }
+
+        return length;
     }
 
     public static DateOrder OrderOf(CultureInfo culture)

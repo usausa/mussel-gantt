@@ -319,7 +319,7 @@ public sealed class ReorderTests : BunitContext
         view.InvokeAsync(() => view.Instance.CommitReorderAsync(aboveId, version ?? view.Instance.Gantt.Snapshot.Version, seen, Rows(ids)));
 
     private static Task Select(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
-        view.InvokeAsync(() => view.Instance.SelectAsync(ids).AsTask());
+        view.InvokeAsync(() => view.Instance.SelectAsync(ids));
 
     private static Task Execute(IRenderedComponent<MusselGanttView> view, string name) =>
         view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(name, null, null));

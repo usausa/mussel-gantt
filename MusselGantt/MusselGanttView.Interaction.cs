@@ -48,9 +48,9 @@ public sealed partial class MusselGanttView
 
     private SemaphoreSlim Gate => Gates.GetValue(Gantt, static _ => new SemaphoreSlim(1, 1));
 
-    public ValueTask SelectAsync(IEnumerable<string> taskIds) => SelectAsync(taskIds, []);
+    public Task SelectAsync(IEnumerable<string> taskIds) => SelectAsync(taskIds, []);
 
-    public async ValueTask SelectAsync(IEnumerable<string> taskIds, IEnumerable<GanttDependencyKey> dependencies)
+    public async Task SelectAsync(IEnumerable<string> taskIds, IEnumerable<GanttDependencyKey> dependencies)
     {
         var current = Gantt.Snapshot;
         string[] tasks = [.. taskIds.Where(layout.IsVisible).Distinct(StringComparer.Ordinal)];
@@ -67,7 +67,7 @@ public sealed partial class MusselGanttView
         await PushSelectionAsync().ConfigureAwait(true);
     }
 
-    public ValueTask ClearSelectionAsync() => SelectAsync([], []);
+    public Task ClearSelectionAsync() => SelectAsync([], []);
 
     internal GanttTaskPermissions PermissionsOf(GanttTask task) =>
         ReadOnly ? GanttTaskPermissions.None : TaskPermissions?.Invoke(task) ?? GanttTaskPermissions.All;

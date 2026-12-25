@@ -607,7 +607,7 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 - A parameter of the view sets the first day of the week (Monday by default). Week numbers follow ISO 8601 when weeks start on Monday, and otherwise the week that contains January 1 is week 1
 - The formats of the header texts are in Languages. The app can pass a format per unit to change them. Fiscal years are added later, when needed
 - Both tiers are as high as a row
-- The day tier shows the day of the week in one letter under the date, at 10/12 of the text size. The week tier shows only the first day of the week when the text does not fit the width of the week
+- The day tier shows the day of the week in one letter under the date, at 10/12 of the text size. The letter is the first one of the shortest names of the culture after the part that all seven share (such as `周` in Chinese). The week tier shows only the first day of the week when the text does not fit the width of the week
 - A parameter of the view chooses the vertical grid lines: none, at the borders of the lower tier units, at the borders of the upper tier units, or both (the lower tier by default). The lines of the upper tier are drawn with a CSS variable of a darker color. Horizontal lines are drawn at the borders of rows
 
 ### Zooming

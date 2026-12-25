@@ -4,7 +4,7 @@ using static MusselGantt.ViewTestData;
 
 public sealed class FilterTests : BunitContext
 {
-    private const string EmptyExport = """{"id":1,"empty":true,"tooLarge":false}""";
+    private const string EmptyExport = """{"empty":true,"tooLarge":false}""";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
@@ -211,7 +211,7 @@ public sealed class FilterTests : BunitContext
     public async Task HiddenTasksAndTheirLinesLeaveTheSelection()
     {
         var view = RenderView(Tree());
-        await view.InvokeAsync(() => view.Instance.SelectAsync(["x", "a", "b"], [new GanttDependencyKey("x", "a"), new GanttDependencyKey("a", "b")]).AsTask());
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["x", "a", "b"], [new GanttDependencyKey("x", "a"), new GanttDependencyKey("a", "b")]));
 
         view.Render(static parameters => parameters.Add(static p => p.TaskFilter, static x => x.Id is "a" or "b"));
 
@@ -326,7 +326,7 @@ public sealed class FilterTests : BunitContext
         [.. view.FindAll(".mussel-gantt-table .mussel-gantt-row[data-id]").Select(static x => x.GetAttribute("data-id"))];
 
     private static Task Select(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
-        view.InvokeAsync(() => view.Instance.SelectAsync(ids).AsTask());
+        view.InvokeAsync(() => view.Instance.SelectAsync(ids));
 
     private static Task Execute(IRenderedComponent<MusselGanttView> view, string name) =>
         view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(name, null, null));

@@ -65,6 +65,8 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `Culture` | `CultureInfo?` | `null` | Formats of dates and numbers, units and list separators; `null` uses `CultureInfo.CurrentCulture` |
 | `TimeProvider` | `TimeProvider?` | `null` | Today; `null` uses `TimeProvider.System` |
 
+On Interactive Server, the default of `TimeProvider` is the clock and time zone of the server. Pass a `TimeProvider` with the user's time zone.
+
 ### Events
 
 When an app passes a parameter with its `...Changed` event (the `@bind` form) and answers the event with another value, the view shows the value of the app, even when it equals the parameter before.

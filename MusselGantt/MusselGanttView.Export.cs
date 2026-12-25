@@ -96,6 +96,7 @@ public sealed partial class MusselGanttView
         exportRenders.Add(rendered);
         exportRendered = false;
         StateHasChanged();
+        var pending = 0;
         try
         {
             await rendered.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
@@ -104,6 +105,7 @@ public sealed partial class MusselGanttView
                 return new GanttExportResult(null, null);
             }
 
+            pending = frame.Id;
             var json = await current.InvokeAsync<string>("exportGantt", cancellationToken, ScriptJson.ToElement(options with { Frame = frame.Id })).ConfigureAwait(true);
             if (IsDisposed)
             {
@@ -122,7 +124,12 @@ public sealed partial class MusselGanttView
                 return new GanttExportResult(null, null);
             }
 
-            var reference = await current.InvokeAsync<IJSStreamReference>("takeExport", cancellationToken, root.GetProperty("id").GetInt32()).ConfigureAwait(true);
+            if (await ScriptCalls.TakeExportAsync(current, frame.Id).ConfigureAwait(true) is not { } reference)
+            {
+                return new GanttExportResult(null, null);
+            }
+
+            pending = 0;
             await using (reference.ConfigureAwait(true))
             {
                 if (IsDisposed)
@@ -154,6 +161,11 @@ public sealed partial class MusselGanttView
             exportRenders.Remove(rendered);
             if (!IsDisposed)
             {
+                if (pending > 0)
+                {
+                    _ = ScriptCalls.DropExportAsync(current, pending);
+                }
+
                 StateHasChanged();
             }
         }

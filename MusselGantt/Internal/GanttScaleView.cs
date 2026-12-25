@@ -66,11 +66,7 @@ internal sealed class GanttScaleView : ComponentBase
         var right = axis.XEnd(last);
         var upper = TimeScale.Upper(band);
         var lower = TimeScale.Lower(band);
-        var initials = new string[7];
-        for (var i = 0; i < 7; i++)
-        {
-            initials[i] = DateTexts.WeekdayInitial((DayOfWeek)i, Language.Culture);
-        }
+        var initials = DateTexts.WeekdayInitials(Language.Culture);
 
         builder.OpenElement(0, "svg");
         builder.AddAttribute(1, "class", "mussel-gantt-scale");
