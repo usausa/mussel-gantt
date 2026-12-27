@@ -2035,7 +2035,6 @@ export function attach(root, dotnet, options, initial) {
     const view = new GanttView(root, dotnet, options, initial);
     return {
         dispose: () => view.dispose(),
-        scrollTo: (x, top) => view.scrollTo(x, top),
         setState: state => view.setState(state),
         setCalendar: calendar => view.setCalendar(calendar),
         setTaskCalendars: calendars => view.setTaskCalendars(calendars),
@@ -2199,6 +2198,7 @@ export class GanttView {
         this.barHeight = BarRatio;
         this.top = 0;
         this.anchor = root.dataset.anchor;
+        this.target = null;
         this.mac =/Mac|iPhone|iPad/.test(navigator.platform ?? '');
         this.observer = new MutationObserver(() => this.rendered());
         this.observer.observe(root, { attributes: true, attributeFilter: ['data-render'] });
@@ -2237,8 +2237,7 @@ export class GanttView {
         this.ensureLayers();
         this.layout();
         this.measureText();
-        this.scroller.scrollLeft = options.scrollX;
-        this.scroller.scrollTop = options.scrollTop;
+        this.followTarget();
         this.request();
         views.set(root, this);
         root.setAttribute('data-attached', '');
@@ -2495,10 +2494,16 @@ export class GanttView {
         }, ScrollSettle);
     }
 
-    scrollTo(x, top) {
+    followTarget() {
+        const target = this.root.dataset.scroll;
+        if (target === this.target) {
+            return;
+        }
+
+        this.target = target;
+        const [, x, top] = target.split(' ').map(Number);
         this.scroller.scrollLeft = x;
         this.scroller.scrollTop = top;
-        this.request();
     }
 
     reveal(x, row, end) {
@@ -2577,6 +2582,7 @@ export class GanttView {
             this.scroller.scrollTop = anchoredTop(this.top, from, to, d.rowHeight, Math.max(d.rowHeight, this.scroller.clientHeight - (d.rowHeight * 2)));
         }
 
+        this.followTarget();
         this.settleLive();
         if (this.root.dataset.layout !== this.layoutStamp) {
             this.layout();

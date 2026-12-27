@@ -73,11 +73,16 @@ public sealed partial class AppFixture : IAsyncLifetime
         }
     }
 
-    public async Task<SamplePage> OpenAsync(string path, string mode, bool touch = false)
+    public async Task<SamplePage> OpenAsync(string path, string mode, bool touch = false, int delay = 0)
     {
         var page = await OpenBlankAsync(true, touch).ConfigureAwait(false);
         try
         {
+            if (delay > 0)
+            {
+                await SlowConnection.AddAsync(page.Page.Context, delay).ConfigureAwait(false);
+            }
+
             await page.Page.GotoAsync($"{BaseAddress}render-mode/{mode}?redirect={Uri.EscapeDataString($"/{path}")}").ConfigureAwait(false);
             await page.WaitForGanttAsync().ConfigureAwait(false);
             return page;

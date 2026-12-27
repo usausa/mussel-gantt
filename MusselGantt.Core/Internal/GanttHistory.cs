@@ -151,6 +151,6 @@ internal sealed class GanttHistory
             undo.RemoveRange(0, undo.Count - count);
         }
 
-        return limit;
+        return count;
     }
 }

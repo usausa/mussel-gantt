@@ -92,10 +92,13 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await SelectAsync(sample, "fix", "prepare");
         var shape = await sample.ShapeAsync("fix");
 
-        await sample.DragAsync(X(shape), Y(shape), X(shape) + (5 * width), Y(shape));
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(X(shape) + (float)(5 * width), Y(shape), new() { Steps = 10 });
+        await Expect(Shadow(sample, "prepare")).ToHaveCountAsync(1);
+        await sample.Mouse.UpAsync();
 
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending][data-id='fix']")).ToHaveCountAsync(1);
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending][data-id='prepare']")).ToHaveCountAsync(1);
+        await sample.Page.WaitForFunctionAsync("() => ['fix', 'prepare'].every(id => document.querySelectorAll(`.mussel-gantt-ghost[data-pending][data-id='${id}']`).length === 1)");
         await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
         await Expect(sample.Page.Locator(".mussel-gantt-dragging")).ToHaveCountAsync(0);

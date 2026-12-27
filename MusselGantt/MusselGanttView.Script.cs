@@ -185,13 +185,8 @@ public sealed partial class MusselGanttView
                 }
 
                 self ??= DotNetObjectReference.Create(new GanttScriptBridge(this));
-                var position = pendingScroll ?? new GanttScrollPosition(InitialDate(snapshot), 0);
-                pendingScroll = null;
-                shownPosition = position;
                 var options = ScriptJson.ToElement(new ScriptOptions
                 {
-                    ScrollX = Axis.X(position.Date),
-                    ScrollTop = position.Top,
                     MinDayWidth = ClampDayWidth(MinDayWidth),
                     MaxDayWidth = ClampDayWidth(ShownMaxDayWidth),
                     BandLimits = TimeScale.BandLimits,
@@ -213,12 +208,6 @@ public sealed partial class MusselGanttView
             }
 
             await SyncScriptAsync(current).ConfigureAwait(true);
-            if (pendingScroll is { } requested)
-            {
-                pendingScroll = null;
-                shownPosition = requested;
-                await current.InvokeVoidAsync("scrollTo", Axis.X(requested.Date), requested.Top).ConfigureAwait(true);
-            }
         }
         catch (JSDisconnectedException)
         {
@@ -374,25 +363,25 @@ public sealed partial class MusselGanttView
                 await current.InvokeVoidAsync("setState", ScriptJson.ToElement(state)).ConfigureAwait(true);
             }
 
-            if (!ReferenceEquals(snapshot.Work, sentCalendar))
+            if (!IsDisposed && !ReferenceEquals(snapshot.Work, sentCalendar))
             {
                 sentCalendar = snapshot.Work;
                 await current.InvokeVoidAsync("setCalendar", ScriptJson.ToElement(CalendarOf(snapshot.Work))).ConfigureAwait(true);
             }
 
-            if (taskCalendarStamp != sentTaskCalendarStamp)
+            if (!IsDisposed && (taskCalendarStamp != sentTaskCalendarStamp))
             {
                 sentTaskCalendarStamp = taskCalendarStamp;
                 await current.InvokeVoidAsync("setTaskCalendars", ScriptJson.ToElement(TaskCalendars())).ConfigureAwait(true);
             }
 
-            if (sentResources.IsDefault || (sentResources != snapshot.Resources))
+            if (!IsDisposed && (sentResources.IsDefault || (sentResources != snapshot.Resources)))
             {
                 sentResources = snapshot.Resources;
                 await current.InvokeVoidAsync("setResources", ScriptJson.ToElement(ResourceNames())).ConfigureAwait(true);
             }
 
-            if (sentCalendars.IsDefault || (sentCalendars != snapshot.Calendars))
+            if (!IsDisposed && (sentCalendars.IsDefault || (sentCalendars != snapshot.Calendars)))
             {
                 sentCalendars = snapshot.Calendars;
                 await current.InvokeVoidAsync("setCalendarNames", ScriptJson.ToElement(CalendarNames())).ConfigureAwait(true);
@@ -400,7 +389,7 @@ public sealed partial class MusselGanttView
 
             var options = Gantt.EffectiveOptions;
             var textsKey = TextsKey(options);
-            if (!Equals(textsKey, sentTextsKey))
+            if (!IsDisposed && !Equals(textsKey, sentTextsKey))
             {
                 sentTextsKey = textsKey;
                 await current.InvokeVoidAsync("setTexts", ScriptJson.ToElement(TextsOf(options))).ConfigureAwait(true);

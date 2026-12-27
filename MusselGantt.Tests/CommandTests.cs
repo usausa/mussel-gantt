@@ -10,10 +10,12 @@ public sealed class CommandTests : BunitContext
 {
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
+    private readonly BunitJSModuleInterop module;
+
     public CommandTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        JSInterop.SetupModule(MusselGanttView.ModulePath);
+        module = JSInterop.SetupModule(MusselGanttView.ModulePath);
     }
 
     [Fact]
@@ -88,6 +90,66 @@ public sealed class CommandTests : BunitContext
         await Execute(view, GanttCommands.Outdent);
         Assert.Equal(["g", "a", "x"], gantt.Snapshot.TopLevel.Select(static x => x.Id));
         Assert.Equal(["b"], gantt.Snapshot.GetChildren("a").Select(static x => x.Id));
+    }
+
+    [Theory]
+    [InlineData(GanttCommands.Indent, "a,b,c", "a|b>a|c>a|g|x>g|y>g|h|z>h")]
+    [InlineData(GanttCommands.Indent, "x,y", "a|b|c|g|x>g|y>x|h|z>h")]
+    [InlineData(GanttCommands.Outdent, "a,x,y", "a|b|c|g|x|y|h|z>h")]
+    [InlineData(GanttCommands.MoveUp, "a,c", "a|c|b|g|x>g|y>g|h|z>h")]
+    [InlineData(GanttCommands.MoveUp, "a,b,g", "a|b|g|x>g|y>g|c|h|z>h")]
+    [InlineData(GanttCommands.MoveUp, "b,c", "b|c|a|g|x>g|y>g|h|z>h")]
+    [InlineData(GanttCommands.MoveUp, "b,x,y,z", "b|a|c|g|x>g|y>g|h|z>h")]
+    [InlineData(GanttCommands.MoveUp, "x,y,h", "a|b|c|h|z>h|g|x>g|y>g")]
+    [InlineData(GanttCommands.MoveDown, "b,x,y,h", "a|c|b|g|x>g|y>g|h|z>h")]
+    [InlineData(GanttCommands.MoveDown, "a,b", "c|a|b|g|x>g|y>g|h|z>h")]
+    [InlineData(GanttCommands.MoveDown, "a,x,y,z", "b|a|c|g|x>g|y>g|h|z>h")]
+    public async Task TheTasksThatCannotMoveStayAndTheOthersKeepTheirOrder(string command, string selected, string expected)
+    {
+        var gantt = Rows();
+        var view = RenderView(gantt);
+
+        await Select(view, selected.Split(','));
+        await Execute(view, command);
+
+        Assert.Equal(expected, RowsOf(gantt));
+        Assert.Empty(Reasons());
+    }
+
+    [Theory]
+    [InlineData(GanttCommands.Indent, "a")]
+    [InlineData(GanttCommands.Indent, "a,x")]
+    [InlineData(GanttCommands.Outdent, "a,b")]
+    [InlineData(GanttCommands.MoveUp, "a,b,c")]
+    [InlineData(GanttCommands.MoveUp, "a,b,x,y,z")]
+    [InlineData(GanttCommands.MoveDown, "g,h")]
+    [InlineData(GanttCommands.MoveDown, "x,y,h")]
+    public async Task ACommandWithoutATaskToMoveIsDisabled(string command, string selected)
+    {
+        var gantt = Rows();
+        var view = RenderView(gantt);
+
+        await Select(view, selected.Split(','));
+        Assert.False(view.Instance.Commands[command].IsEnabled);
+        await Execute(view, command);
+
+        Assert.Equal("a|b|c|g|x>g|y>g|h|z>h", RowsOf(gantt));
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public async Task OnlyACycleShowsItsReason()
+    {
+        var gantt = Create(
+            [Task("a", Nov(2), Nov(2)), Task("b", Nov(4), Nov(4)), Task("c", Nov(5), Nov(5)), Task("x", Nov(3), Nov(3))],
+            [Link("a", "x"), Link("x", "b")]);
+        var view = RenderView(gantt);
+
+        await Select(view, "a", "b", "c");
+        await Execute(view, GanttCommands.Indent);
+
+        Assert.Equal("a|b|c>b|x", RowsOf(gantt));
+        Assert.Equal(["This would create a circular dependency."], Reasons());
     }
 
     [Fact]
@@ -373,6 +435,24 @@ public sealed class CommandTests : BunitContext
         Assert.Equal(5, gantt.Snapshot.Tasks.Length);
         Assert.Null(gantt.Snapshot.Tasks[^1].ParentId);
     }
+
+    private static Gantt Rows() => Create(
+        [
+            Task("a", Nov(2), Nov(2)),
+            Task("b", Nov(2), Nov(2)),
+            Task("c", Nov(2), Nov(2)),
+            Task("g", Nov(2), Nov(2)),
+            Task("x", Nov(2), Nov(2), "g"),
+            Task("y", Nov(2), Nov(2), "g"),
+            Task("h", Nov(2), Nov(2)),
+            Task("z", Nov(2), Nov(2), "h")
+        ]);
+
+    private static string RowsOf(Gantt gantt) =>
+        String.Join('|', gantt.Snapshot.Tasks.Select(static x => x.ParentId is null ? x.Id : $"{x.Id}>{x.ParentId}"));
+
+    private IEnumerable<string> Reasons() =>
+        module.Invocations["showReason"].Select(static x => (string)x.Arguments[0]!);
 
     private static Gantt CollapsedLastGroup() =>
         Create([Task("x", Nov(2), Nov(3)), Task("g", Nov(4), Nov(4)), Task("a", Nov(4), Nov(5), "g"), Task("b", Nov(9), Nov(10), "g")]);

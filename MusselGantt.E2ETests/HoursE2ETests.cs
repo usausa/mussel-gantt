@@ -37,6 +37,36 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         Assert.Contains("12", await sample.LowerLabels.AllTextContentsAsync());
     }
 
+    [Fact]
+    public async Task TheTimelineIsNeverEmptyWhenThePrecisionChangesOnASlowConnection()
+    {
+        var sample = opened = await app.OpenAsync("hours", "server", delay: 50);
+        var width = await sample.NumberAsync("day-width");
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                window.shown = [];
+                const watch = () => {
+                    const right = document.querySelector('.mussel-gantt-scroller').getBoundingClientRect().right;
+                    const left = document.querySelector('.mussel-gantt-table').getBoundingClientRect().right;
+                    window.shown.push([...document.querySelectorAll('.mussel-gantt-lower text')].some(text => {
+                        const box = text.getBoundingClientRect();
+                        return (box.right > left) && (box.left < right);
+                    }));
+                    requestAnimationFrame(watch);
+                };
+                requestAnimationFrame(watch);
+            }
+            """);
+
+        await sample.Page.EvaluateAsync("() => Blazor.navigateTo('/hours?precision=day')");
+        await Expect(sample.Root).Not.ToHaveAttributeAsync("data-day-width", width.ToString(CultureInfo.InvariantCulture));
+        await sample.Page.EvaluateAsync("() => { window.changed = window.shown.length; }");
+        await sample.Page.WaitForFunctionAsync("() => window.shown.length > window.changed + 30");
+
+        Assert.Equal(0, await sample.Page.EvaluateAsync<int>("() => window.shown.filter(shown => !shown).length"));
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public async Task DraggingABarSnapsToTheHourOnItsOwnCalendarAndAStartInTheLunchBreakMovesToTheAfternoon(string mode)

@@ -9,12 +9,10 @@ public sealed class BoundParameterTests : BunitContext
 {
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
-    private readonly BunitJSModuleInterop module;
-
     public BoundParameterTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
-        module = JSInterop.SetupModule(MusselGanttView.ModulePath);
+        JSInterop.SetupModule(MusselGanttView.ModulePath);
     }
 
     [Fact]
@@ -125,15 +123,15 @@ public sealed class BoundParameterTests : BunitContext
     [Fact]
     public async Task AScrollTheAppAnswersWithItsPositionScrollsBack()
     {
-        var controller = module.SetupModule("attach", static _ => true);
         var position = new GanttScrollPosition(At(Nov(2), 0), 0);
         var view = Bind<GanttScrollPosition>(Sample(), nameof(MusselGanttView.ScrollPosition), position, _ => position);
         var origin = view.Instance.Axis.Origin.DayNumber;
+        var place = $"{view.Instance.Axis.X(position.Date)} 0";
+        Assert.Equal("1 " + place, view.Find(".mussel-gantt").GetAttribute("data-scroll"));
 
         await view.InvokeAsync(() => view.Instance.OnScrolledAsync(origin, 5.5, 56));
 
-        var scroll = Assert.Single(controller.Invocations["scrollTo"]);
-        Assert.Equal((view.Instance.Axis.X(position.Date), 0d), ((double)scroll.Arguments[0]!, (double)scroll.Arguments[1]!));
+        Assert.Equal("2 " + place, view.Find(".mussel-gantt").GetAttribute("data-scroll"));
     }
 
     [Theory]

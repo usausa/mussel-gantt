@@ -31,7 +31,9 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var x = await TimelineXAsync(sample);
         var person = await SamplePage.RectAsync(Person(sample, "sato"));
 
-        await LiftAsync(sample, source, x, Y(person));
+        await sample.HoldAnswersAsync();
+        await LiftAsync(sample, source, x, Y(person), 1);
+        await sample.WaitForAnswerAsync("DragDropAsync");
         await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-placing"));
         await Expect(Ghost(sample)).ToBeHiddenAsync();
         await Expect(sample.Page.Locator(".mussel-gantt-ghost .mussel-gantt-label")).ToHaveTextAsync("要件のヒアリング");
@@ -575,8 +577,9 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await sample.Page.WaitForTimeoutAsync(300);
         Assert.Equal(1, await sample.AnswerCountAsync("DragDropAsync"));
 
-        await sample.Mouse.MoveAsync(x - (2 * width), Y(person));
-        await sample.Mouse.MoveAsync(X(person), Y(person));
+        await sample.Page.EvaluateAsync(
+            "([over, away, y]) => { for (const x of [over, away]) { document.elementFromPoint(x, y).dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1, clientX: x, clientY: y, bubbles: true })); } }",
+            new[] { x - (2 * width), X(person), Y(person) });
         await sample.Page.WaitForTimeoutAsync(300);
         Assert.Equal(1, await sample.AnswerCountAsync("DragDropAsync"));
         Assert.Empty(errors);

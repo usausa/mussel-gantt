@@ -60,10 +60,10 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.Paste, ["Ctrl+V"], _ => !ReadOnly && !ByResource && (clip is not null) && Gantt.CanChangeTasks, PasteAsync);
         Add(registry, GanttCommands.InsertTask, ["Insert"], _ => !ReadOnly && !ByResource && Gantt.CanChangeTasks && CanInsert(), InsertAsync);
         Add(registry, GanttCommands.Delete, ["Delete", "Ctrl+Delete"], CanDelete, DeleteAsync);
-        Add(registry, GanttCommands.Indent, ["Alt+Shift+ArrowRight"], x => CanArrange(x, CanIndent), x => ArrangeAsync(x, static (e, id) => e.Indent(id), CanIndent, false));
-        Add(registry, GanttCommands.Outdent, ["Alt+Shift+ArrowLeft"], x => CanArrange(x, CanOutdent), x => ArrangeAsync(x, static (e, id) => e.Outdent(id), CanOutdent, true));
-        Add(registry, GanttCommands.MoveUp, ["Alt+Shift+ArrowUp"], x => CanArrange(x, CanMoveUp), x => ArrangeAsync(x, static (e, id) => e.MoveUp(id), CanMoveUp, false));
-        Add(registry, GanttCommands.MoveDown, ["Alt+Shift+ArrowDown"], x => CanArrange(x, CanMoveDown), x => ArrangeAsync(x, static (e, id) => e.MoveDown(id), CanMoveDown, true));
+        Add(registry, GanttCommands.Indent, ["Alt+Shift+ArrowRight"], x => CanArrange(x, static (s, roots) => roots.Any(id => CanIndent(s, id))), x => ArrangeAsync(x, static (e, id) => e.Indent(id), CanIndent, false));
+        Add(registry, GanttCommands.Outdent, ["Alt+Shift+ArrowLeft"], x => CanArrange(x, static (s, roots) => roots.Any(id => CanOutdent(s, id))), x => ArrangeAsync(x, static (e, id) => e.Outdent(id), CanOutdent, true));
+        Add(registry, GanttCommands.MoveUp, ["Alt+Shift+ArrowUp"], x => CanArrange(x, static (s, roots) => Swappable(s, roots, false).Any()), x => SwapAsync(x, false));
+        Add(registry, GanttCommands.MoveDown, ["Alt+Shift+ArrowDown"], x => CanArrange(x, static (s, roots) => Swappable(s, roots, true).Any()), x => SwapAsync(x, true));
         Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && !ByResource && Gantt.CanChangeDependencies && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
         Add(registry, GanttCommands.Unlink, ["Ctrl+Shift+F2"], x => !ReadOnly && !ByResource && Gantt.CanChangeDependencies && Any(x) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), UnlinkAsync);
         Add(registry, GanttCommands.SetAuto, ["Ctrl+Shift+A"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Auto), x => HasMode(x, GanttTaskMode.Auto));
@@ -198,7 +198,7 @@ public sealed partial class MusselGanttView
         return (Selection.ActiveTaskId is not { } active) || (current.Find(active) is not { } task) || (task.ParentId is not { } parentId) || Allows(parentId, GanttTaskPermissions.Other);
     }
 
-    private bool CanArrange(GanttCommandContext context, Func<GanttSnapshot, string, bool> feasible)
+    private bool CanArrange(GanttCommandContext context, Func<GanttSnapshot, List<string>, bool> feasible)
     {
         if (ReadOnly || ByResource || (layout.FilteredCount > 0))
         {
@@ -206,8 +206,7 @@ public sealed partial class MusselGanttView
         }
 
         var roots = Roots(context);
-        var current = Gantt.Snapshot;
-        return (roots.Count > 0) && roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) && roots.Any(id => feasible(current, id));
+        return (roots.Count > 0) && roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) && feasible(Gantt.Snapshot, roots);
     }
 
     private static bool CanIndent(GanttSnapshot snapshot, string id)
@@ -272,9 +271,40 @@ public sealed partial class MusselGanttView
         return false;
     }
 
-    private static bool CanMoveUp(GanttSnapshot snapshot, string id) => (snapshot.RowOf(id) is >= 0 and var row) && (snapshot.PositionAt(row) > 1);
+    private static IEnumerable<string> Swappable(GanttSnapshot snapshot, List<string> roots, bool down)
+    {
+        var held = -1;
+        for (var i = 0; i < roots.Count; i++)
+        {
+            var id = roots[down ? roots.Count - 1 - i : i];
+            var row = snapshot.RowOf(id);
+            var position = snapshot.PositionAt(row) + (down ? 1 : -1);
+            if ((position < 1) || (position > snapshot.SiblingCountAt(row)) || (snapshot.SiblingRowAt(row, position) == held))
+            {
+                held = row;
+            }
+            else
+            {
+                yield return id;
+            }
+        }
+    }
 
-    private static bool CanMoveDown(GanttSnapshot snapshot, string id) => (snapshot.RowOf(id) is >= 0 and var row) && (snapshot.PositionAt(row) < snapshot.SiblingCountAt(row));
+    private Task SwapAsync(GanttCommandContext context, bool down) =>
+        WriteAsync(editor =>
+        {
+            foreach (var id in Swappable(Gantt.Snapshot, Roots(context), down))
+            {
+                if (down)
+                {
+                    editor.MoveDown(id);
+                }
+                else
+                {
+                    editor.MoveUp(id);
+                }
+            }
+        });
 
     private async Task ArrangeAsync(GanttCommandContext context, Action<SnapshotEditor, string> arrange, Func<GanttSnapshot, string, bool> feasible, bool reverse)
     {
@@ -284,7 +314,7 @@ public sealed partial class MusselGanttView
             roots.Reverse();
         }
 
-        var refused = false;
+        GanttReason? refusal = null;
         await WriteAsync(editor =>
         {
             foreach (var id in roots)
@@ -293,15 +323,15 @@ public sealed partial class MusselGanttView
                 {
                     arrange(editor, id);
                 }
-                catch (GanttException)
+                catch (GanttException ex)
                 {
-                    refused = true;
+                    refusal ??= ex.Reason;
                 }
             }
         }, feasible: () => roots.Any(id => feasible(Gantt.Snapshot, id))).ConfigureAwait(true);
-        if (refused)
+        if (refusal is not null)
         {
-            await RunScriptAsync("showReason", Gantt.EffectiveOptions.Localize(Reason(GanttReasonKind.Cycle)).Message).ConfigureAwait(true);
+            await RunScriptAsync("showReason", Gantt.EffectiveOptions.Localize(refusal).Message).ConfigureAwait(true);
         }
     }
 

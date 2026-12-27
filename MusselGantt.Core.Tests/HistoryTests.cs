@@ -241,6 +241,18 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void ANegativeUndoLimitIsZero()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(2)));
+        gantt.UndoLimit = -5;
+
+        gantt.SetProgress("a", 10);
+
+        Assert.Equal(0, gantt.UndoLimit);
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
     public void NewStepsDropRedo()
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)));

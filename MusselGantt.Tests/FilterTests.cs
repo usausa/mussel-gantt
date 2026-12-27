@@ -1,5 +1,7 @@
 namespace MusselGantt;
 
+using Microsoft.AspNetCore.Components.Web;
+
 using static MusselGantt.ViewTestData;
 
 public sealed class FilterTests : BunitContext
@@ -100,6 +102,22 @@ public sealed class FilterTests : BunitContext
         view.Render(static parameters => parameters.Add(static p => p.Gantt, Create([Task("p", Nov(2), Nov(3)), Task("k", Nov(4), Nov(5))])));
 
         Assert.Equal(["k"], ShownIds(view));
+    }
+
+    [Fact]
+    public async Task AnExceptionOfTheFilterWhileLoadingReachesTheErrorBoundary()
+    {
+        var gantt = Tree();
+        var json = Create([Task("broken", Nov(2), Nov(3))]).ToJson();
+        var boundary = Render<ErrorBoundary>(parameters => parameters
+            .AddChildContent<MusselGanttView>(child => child
+                .Add(static p => p.Gantt, gantt)
+                .Add(static p => p.TaskFilter, static x => x.Id == "broken" ? throw new InvalidOperationException("Broken filter") : true))
+            .Add(static p => p.ErrorContent, static ex => ex.Message));
+
+        await boundary.InvokeAsync(() => gantt.LoadJson(json));
+
+        await boundary.WaitForAssertionAsync(() => Assert.Equal("Broken filter", boundary.Markup));
     }
 
     [Fact]

@@ -104,10 +104,6 @@ internal static class ScriptCalls
 
 internal sealed record ScriptOptions
 {
-    public required double ScrollX { get; init; }
-
-    public required double ScrollTop { get; init; }
-
     public required double MinDayWidth { get; init; }
 
     public required double MaxDayWidth { get; init; }

@@ -79,7 +79,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private GanttScrollPosition? shownPosition;
 
-    private GanttScrollPosition? pendingScroll;
+    private GanttScrollPosition? startPosition;
+
+    private int scrollCount;
+
+    private string? scrollTarget;
 
     private GanttSnapshot snapshot = GanttSnapshot.Empty;
 
@@ -655,7 +659,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             dayWidthClamped |= !clamped.Equals(dayWidth);
             if ((dayWidthLimits is not null) && !clamped.Equals(shownWidth) && (shownPosition is { } shown))
             {
-                pendingScroll = shown;
+                startPosition = shown;
                 firstDate = null;
                 lastDate = null;
             }
@@ -669,7 +673,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             positionParameter = ScrollPosition;
             if ((ScrollPosition is { } requested) && (requested != reportedPosition))
             {
-                pendingScroll = requested;
+                startPosition = requested;
                 firstDate = null;
                 lastDate = null;
             }
@@ -799,7 +803,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         band = TimeScale.Band(Axis.DayWidth, textSize, Hourly);
         if ((firstDate is null) || (lastDate is null))
         {
-            var position = pendingScroll ?? new GanttScrollPosition(InitialDate(current), 0);
+            var position = startPosition ?? new GanttScrollPosition(InitialDate(current), 0);
             var screenDays = (int)Math.Ceiling(AssumedWidth / Axis.DayWidth);
             var startDay = Axis.DayOf(Dates.Day(position.Date));
             firstDate = Axis.DateAt(startDay - screenDays);
@@ -807,7 +811,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             var top = layout.IndexAtUnit((int)Math.Floor(position.Top / RowHeight));
             firstRow = Math.Max(0, top - (AssumedRows / 2));
             LastRow = top + AssumedRows;
-            pendingScroll ??= position;
+            shownPosition = position;
+            scrollCount++;
+            scrollTarget = String.Create(CultureInfo.InvariantCulture, $"{scrollCount} {Axis.X(position.Date)} {position.Top}");
         }
 
         var classesKey = (current, TaskClass, progressAsOf, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null);
@@ -1063,20 +1069,25 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         {
             firstDate = null;
             lastDate = null;
-            pendingScroll = null;
+            startPosition = null;
         }
     }
 
     private void OnGanttChanged(object? sender, GanttChangedEventArgs e)
     {
         RecordChange(e);
-        _ = InvokeAsync(async () =>
-        {
-            if (IsDisposed)
-            {
-                return;
-            }
+        _ = InvokeAsync(() => FollowAsync(sender, e));
+    }
 
+    private async Task FollowAsync(object? sender, GanttChangedEventArgs e)
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
             if ((e.Origin == GanttChangeOrigin.Load) && ReferenceEquals(sender, subscribed))
             {
                 ApplyFilter(e.After);
@@ -1092,7 +1103,14 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             Prepare();
             await PruneSelectionAsync().ConfigureAwait(true);
             await RefreshCommandsAsync().ConfigureAwait(true);
-        });
+        }
+        catch (Exception ex) when (ex is not (JSDisconnectedException or OperationCanceledException))
+        {
+            if (!IsDisposed)
+            {
+                await DispatchExceptionAsync(ex).ConfigureAwait(true);
+            }
+        }
     }
 
     private void StartClock()

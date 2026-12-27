@@ -782,7 +782,7 @@ internal sealed class SnapshotEditor : IElementReader
 
     private static GanttException FinishBeforeStart(string id) => new($"The task '{id}' would finish before it starts.");
 
-    private static GanttException Cycle() => new("The dependencies would make a cycle.");
+    private static GanttException Cycle() => new("The dependencies would make a cycle.") { Reason = new GanttReason(GanttReasonKind.Cycle) };
 
     private static GanttException MissingDependency(GanttDependencyKey key) => new($"There is no dependency from '{key.PredecessorId}' to '{key.SuccessorId}'.");
 

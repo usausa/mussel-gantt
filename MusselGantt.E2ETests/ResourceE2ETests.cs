@@ -84,8 +84,8 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await sample.Mouse.MoveAsync(X(shape), Y(shape));
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(shape), (float)(target[1] + (target[3] / 2)), new() { Steps = 10 });
+        await WaitForGhostAsync(sample, target);
         var ghost = await SamplePage.RectAsync(sample.Page.Locator(".mussel-gantt-ghost .mussel-gantt-rest").First);
-        Assert.InRange(ghost[1] + (ghost[3] / 2), target[1], target[1] + target[3]);
         await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync(new Regex("\\s4日$"));
         await sample.Mouse.UpAsync();
         await sample.WaitForSettledAsync(version);
@@ -121,16 +121,13 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         var grabbed = await SamplePage.RectAsync(TaskRow(sample, "batch", "aoki"));
         var other = await SamplePage.RectAsync(Person(sample, "sato"));
         var same = await SamplePage.RectAsync(TaskRow(sample, "api", "aoki"));
-        var ghost = sample.Page.Locator(".mussel-gantt-ghost .mussel-gantt-rest").First;
 
         await sample.Mouse.MoveAsync(X(shape), Y(shape));
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(shape), (float)(other[1] + (other[3] / 2)), new() { Steps = 10 });
-        var moved = await SamplePage.RectAsync(ghost);
-        Assert.InRange(moved[1] + (moved[3] / 2), other[1], other[1] + other[3]);
+        await WaitForGhostAsync(sample, other);
         await sample.Mouse.MoveAsync(X(shape), (float)(same[1] + (same[3] / 2)), new() { Steps = 10 });
-        var kept = await SamplePage.RectAsync(ghost);
-        Assert.InRange(kept[1] + (kept[3] / 2), grabbed[1], grabbed[1] + grabbed[3]);
+        await WaitForGhostAsync(sample, grabbed);
         await sample.Mouse.UpAsync();
 
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
@@ -255,9 +252,7 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await sample.Mouse.MoveAsync(X(batch), Y(batch));
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(batch) + (float)(2 * width), Y(sato), new() { Steps = 10 });
-        await sample.Page.WaitForFunctionAsync(
-            "([top, bottom]) => { const b = [...document.querySelectorAll('.mussel-gantt-ghost .mussel-gantt-rest')].at(-1)?.getBoundingClientRect(); return (b !== undefined) && (b.y + (b.height / 2) >= top) && (b.y + (b.height / 2) <= bottom); }",
-            new[] { sato[1], sato[1] + sato[3] });
+        await WaitForGhostAsync(sample, sato);
         await sample.Mouse.UpAsync();
         await sample.Page.Locator("[data-action=view-mode]").GetByText("タスク", new() { Exact = true }).ClickAsync();
         await Expect(Person(sample, "aoki")).ToHaveCountAsync(0);
@@ -371,9 +366,18 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         var version = await sample.VersionAsync().ConfigureAwait(true);
         var shape = await SamplePage.RectAsync((await BarAsync(sample, id, from).ConfigureAwait(true)).Locator(".mussel-gantt-rest").First).ConfigureAwait(true);
         var target = await SamplePage.RectAsync(Person(sample, to)).ConfigureAwait(true);
-        await sample.DragAsync(X(shape), Y(shape), X(shape), target[1] + (target[3] / 2)).ConfigureAwait(true);
+        await sample.Mouse.MoveAsync(X(shape), Y(shape)).ConfigureAwait(true);
+        await sample.Mouse.DownAsync().ConfigureAwait(true);
+        await sample.Mouse.MoveAsync(X(shape), (float)(target[1] + (target[3] / 2)), new() { Steps = 10 }).ConfigureAwait(true);
+        await WaitForGhostAsync(sample, target).ConfigureAwait(true);
+        await sample.Mouse.UpAsync().ConfigureAwait(true);
         await sample.WaitForSettledAsync(version).ConfigureAwait(true);
     }
+
+    private static async Task WaitForGhostAsync(SamplePage sample, double[] row) =>
+        await sample.Page.WaitForFunctionAsync(
+            "([top, bottom]) => [...document.querySelectorAll('.mussel-gantt-ghost .mussel-gantt-rest')].map((e) => e.getBoundingClientRect()).some((box) => { const middle = box.top + (box.height / 2); return (middle >= top) && (middle <= bottom); })",
+            new[] { row[1], row[1] + row[3] }).ConfigureAwait(true);
 
     private static float X(double[] shape) => (float)(shape[0] + (shape[2] / 2));
 

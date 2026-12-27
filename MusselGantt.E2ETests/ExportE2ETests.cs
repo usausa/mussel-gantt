@@ -93,6 +93,7 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
 
     private static async Task<byte[]> DownloadAsync(SamplePage sample, string action, string name)
     {
+        await Expect(sample.Page.Locator("[data-action^=export-]")).ToHaveCountAsync(0).ConfigureAwait(true);
         await sample.Page.Locator("[data-action=export] button").ClickAsync().ConfigureAwait(true);
         var download = await sample.Page.RunAndWaitForDownloadAsync(() => sample.Page.Locator($"[data-action={action}]").ClickAsync()).ConfigureAwait(true);
         Assert.Equal(name, download.SuggestedFilename);

@@ -397,6 +397,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - Matching is decided only when another function is passed (compared by reference), by the reapply filter command, and when the Gantt loads or another Gantt is passed. The view keeps the tasks hidden at that time, so tasks added or changed afterwards stay shown. The app keeps the function in a field and passes a new one when the conditions change (a lambda written in the markup applies again at every render)
 - Filtering does not change collapsing or `CollapsedIds`. A matching task inside a collapsed group shows when the group is expanded
 - Reapply filter (Ctrl+F3) decides again with the same function, and clear filter (F3) removes the function and reports `null` with `TaskFilterChanged` (for `@bind-TaskFilter`). Their keys are taken only while the view has the focus and a filter is set. They work in a read-only view, and are not in the context menu
+- An exception from the function reaches `ErrorBoundary`, also when the Gantt loads
 - When another function is passed or the filter is reapplied or cleared, the row of the active task keeps its height in the view, and comes to the nearest edge when it was outside. When the active task is inside a collapsed group or resource, the collapsed row counts. When it is filtered out or there is none, the view goes to the top. The horizontal position does not change
 - Dependency lines with an end the filter hides are not drawn and leave the selection. An end inside a collapsed group goes to its nearest visible ancestor as before (Lines in Dependency lines)
 - Row numbers and WBS numbers do not change (the numbers skip), and the total row counts all the tasks
@@ -1087,7 +1088,7 @@ Classes for dependency lines are added later, when needed.
 | Reapply filter, clear filter | `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 |
 | Resource view | `ResourceView` | — |
 
-- Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected
+- Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected. The tasks that cannot move stay. When moving up or down, so does a selected sibling next to one that stays, so the order of the selected siblings does not change
 - Delete deletes the selected tasks (with their descendants) and dependencies (Model). Delete with cells selected clears values (Table input)
 - Expand and collapse act on the selected groups. Expand to level takes the level (1 to 9) as its argument
 - Task information is enabled only when the app has replaced what it does (there is no built-in dialog)

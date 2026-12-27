@@ -169,7 +169,6 @@ public sealed class TimePrecisionTests : BunitContext
     [Fact]
     public async Task GoingBackToTheDayPrecisionKeepsTheTimeAtTheLeftEdge()
     {
-        var controller = module.SetupModule("attach", static _ => true);
         var view = RenderView(Hours(), GanttPrecision.Hour, 1000);
         var origin = view.Instance.Axis.Origin.DayNumber;
         await view.InvokeAsync(() => view.Instance.OnScrolledAsync(origin, 3.5, 40));
@@ -177,8 +176,17 @@ public sealed class TimePrecisionTests : BunitContext
 
         view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Day));
 
-        var scroll = Assert.Single(controller.Invocations["scrollTo"]);
-        Assert.Equal((view.Instance.Axis.X(left), 40d), ((double)scroll.Arguments[0]!, (double)scroll.Arguments[1]!));
+        Assert.Equal($"2 {view.Instance.Axis.X(left)} 40", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+    }
+
+    [Fact]
+    public void GoingBackToTheDayPrecisionBeforeAnyScrollKeepsTheGivenPosition()
+    {
+        var view = RenderView(Hours(), GanttPrecision.Hour, 1000);
+
+        view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Day));
+
+        Assert.Equal($"2 {view.Instance.Axis.X(At(Nov(2), 0))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
     }
 
     [Fact]
@@ -353,8 +361,7 @@ public sealed class TimePrecisionTests : BunitContext
     {
         var view = Render<MusselGanttView>(parameters => parameters.Add(static p => p.Gantt, Hours()).Add(static p => p.Culture, English).Add(static p => p.Precision, GanttPrecision.Hour).Add(static p => p.DayWidth, 600));
 
-        var options = (JsonElement)module.Invocations["attach"][0].Arguments[2]!;
-        Assert.Equal(view.Instance.Axis.X(At(Nov(2), 8)), options.GetProperty("scrollX").GetDouble());
+        Assert.Equal($"1 {view.Instance.Axis.X(At(Nov(2), 8))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
     }
 
     private static string? CalendarKey(IRenderedComponent<MusselGanttView> view, string id) =>

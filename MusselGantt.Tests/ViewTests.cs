@@ -2,6 +2,9 @@ namespace MusselGantt;
 
 using System.Text.Json;
 
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+
 using MusselGantt.Internal;
 
 using static MusselGantt.ViewTestData;
@@ -299,8 +302,18 @@ public sealed class ViewTests : BunitContext
         var view = RenderView(Sample());
 
         var options = (JsonElement)module.Invocations["attach"][0].Arguments[2]!;
-        Assert.Equal(view.Instance.Axis.X(Nov(2).AddDays(-2)), options.GetProperty("scrollX").GetDouble());
+        Assert.Equal($"1 {view.Instance.Axis.X(Nov(2).AddDays(-2))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
         Assert.Equal([20d, 6d, 1.5d], options.GetProperty("bandLimits").EnumerateArray().Select(static x => x.GetDouble()));
+    }
+
+    [Fact]
+    public void AnotherGanttStartsAtItsProjectStart()
+    {
+        var view = RenderView(Sample(), static parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(20), 0), 56)));
+
+        view.Render(static parameters => parameters.Add(static p => p.Gantt, Sample()));
+
+        Assert.Equal($"2 {view.Instance.Axis.X(Nov(2).AddDays(-2))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
     }
 
     [Fact]
@@ -317,6 +330,36 @@ public sealed class ViewTests : BunitContext
         Assert.Equal(JsonValueKind.Array, initial.GetProperty("resources").ValueKind);
         Assert.Equal(JsonValueKind.Array, initial.GetProperty("calendarNames").ValueKind);
         Assert.All(["setState", "setCalendar", "setResources", "setCalendarNames", "setTexts", "setCommands"], x => Assert.Empty(controller.Invocations[x]));
+    }
+
+    [Theory]
+    [InlineData("setState")]
+    [InlineData("setCalendar")]
+    [InlineData("setTaskCalendars")]
+    [InlineData("setResources")]
+    [InlineData("setCalendarNames")]
+    [InlineData("setTexts")]
+    public async Task DisposingTheViewWhileItSendsSendsNothingMore(string held)
+    {
+        var instance = new LateModule { Hold = held };
+        var runtime = new LateRuntime { Module = { Returned = instance } };
+        Services.AddSingleton<IJSRuntime>(runtime);
+        var view = RenderView(Sample());
+        await view.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
+        await view.WaitForAssertionAsync(() => Assert.Contains("attach", runtime.Module.Calls));
+
+        var next = Create([]);
+        next.SetCalendars([new GanttCalendar { Id = "week", WeekDays = [] }, new GanttCalendar { Id = "short", WorkingTimes = [new(TimeSpan.FromHours(8), TimeSpan.FromHours(12))] }], "week");
+        next.Add(new GanttResource { Id = "k", Name = "Kim" });
+        next.Add(Task("a", Nov(9), Nov(9)) with { CalendarId = "short" });
+        view.Render(parameters => parameters.Add(static p => p.Gantt, next).Add(static p => p.Culture, CultureInfo.GetCultureInfo("ja-JP")).Add(static p => p.ReadOnly, true));
+        Assert.Equal(held, instance.Calls[^1]);
+
+        await view.InvokeAsync(() => view.Instance.DisposeAsync().AsTask());
+        await view.InvokeAsync(instance.Resume.SetResult);
+
+        Assert.Equal("dispose", instance.Calls[^1]);
+        Assert.False(Renderer.UnhandledException.IsCompleted);
     }
 
     [Fact]
