@@ -72,7 +72,7 @@ public sealed class DragTests : BunitContext
         var compared = 0;
         var routed = 0;
         var kinds = new HashSet<GanttOperation>();
-        for (var seed = 1; seed <= 5; seed++)
+        for (var seed = 1; seed <= 6; seed++)
         {
             var random = new RandomEdits(seed);
             var gantt = random.CreateGantt();

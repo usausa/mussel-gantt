@@ -410,6 +410,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - An empty row shows below the last row. Typing in it adds a new task at the end of the parent of the last shown row
 - A new task is automatic, with a duration of 1. Its start is the start of the task in the row above, otherwise in the row below, otherwise today
 - Delete deletes the tasks of the selected rows with their descendants (Model). No confirmation dialog opens, and undo brings them back
+- Insert successor and insert predecessor add a new task with the same parent, linked finish-to-start without a lag to the active task: a successor just below it (below the descendants of a group), starting at the next working time after its finish, and a predecessor just above it, one working day before its start. The active task moves only when an automatic link (Automatic links) pushes it. The name cell of the new task is selected. Added in 2.6.0
 - A read-only view shows no empty row and takes no adding or deleting. Neither does a view of a Gantt bound to a read-only list of tasks (Binding to app objects)
 
 ### Dragging rows
@@ -420,6 +421,15 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - Where the rows cannot go (inside a moved group, where a task linked to a moved task would become its ancestor or a cycle would form, inside a group whose "other fields" are turned off), the reason shows beside the pointer while dragging, and releasing there does nothing. Releasing where nothing changes does nothing either
 - On release, the move goes to C# once, and is written as one change and one undo step, with the `TaskReordering` and `TaskReordered` events (Commit and validation)
 - Rows cannot be dragged in a read-only view, when a moved task or one of its descendants has "other fields" turned off, or while the filter hides tasks
+
+### Automatic links
+
+- With `AutoLinkEnabled` of the view (off by default), rows inserted, pasted, dragged, or moved up or down to between two siblings that are linked finish-to-start are linked to both: the dependency between the two is replaced by one into the rows and one out of them. Nothing else links them, neither the first or last place among siblings nor another dependency type. Added in 2.6.0
+- When rows are moved away, deleted or cut, the siblings just above and just below are linked to each other, when both were linked finish-to-start to them
+- The lag stays on the dependency into the lower sibling, so inserting and removing rows leaves the dependencies as they were
+- Consecutive rows count as one, and those without a dependency between them are linked finish-to-start from the top. A group counts as one task, and its children are not linked. The other dependencies of the rows stay, and no dependency is added between two tasks that have one
+- When a new dependency would make a cycle, or the permissions of a task do not allow it, those dependencies stay as they were and only the rows change
+- The rows and the dependencies are one change and one undo step. Indent, outdent, typing in the empty row and the methods of the Gantt do not link
 
 ### Rows and the header
 
@@ -622,7 +632,7 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 - The wheel scrolls vertically, moving the table and the timeline together. Shift+wheel scrolls sideways (time over the timeline, columns over the table)
 - The horizontal scroll bar for time is at the bottom edge of the view, across the full width (under the table too). The scroll bar for the table columns shows only when the columns are wider than the table, under the table and above the time scroll bar
 - On touch, one finger scrolls (operations on bars are in Dragging bars). A sideways swipe over the table moves the table columns, without inertia
-- Commands go to today, to the selected task (the collapsed row it is inside when its row is not shown), and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them
+- Commands go to today, to the selected task (the collapsed row it is inside when its row is not shown), and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them. Another goes sideways to the start of the bar of the top task among the rows in view (those shown by half or more), and in the resource view to the first task of the top lane in view (added in 2.6.0)
 - The time at the left edge and the vertical position are states of the view. They can be passed as parameters, and an event reports when they change. By default the view starts 2 days before the start of all the tasks (2 days before today without tasks), at the top. In the hour precision, it starts 2 hours before the start of all the tasks
 
 ### Off-screen indicators
@@ -928,7 +938,7 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 ### Operations
 
 - Task rows work as in the task view: editing cells, dragging bars, the keys and commands that move tasks, undo, copying and pasting cells, filling, the filter, the change preview, export, tooltips and the marks (deadlines, constraints, baselines, the critical path)
-- Disabled: indent, outdent, move up, move down, insert, paste of tasks, link, unlink and edit dependency. Rows cannot be dragged, there is no empty row and no task is drawn on it, and dependency lines are not drawn or created. Copy and cut of rows work, and pasting copied rows pastes cells. Expand and collapse, which act on selected groups, do not work
+- Disabled: indent, outdent, move up, move down, insert (also successors and predecessors), paste of tasks, link, unlink and edit dependency. Rows cannot be dragged, there is no empty row and no task is drawn on it, and dependency lines are not drawn or created. Copy and cut of rows work, and pasting copied rows pastes cells. Expand and collapse, which act on selected groups, do not work
 - Pastes and fills skip resource rows and add no tasks
 - Delete deletes the tasks. Resources are removed by dropping a bar on the unassigned row or in the resources column. There is no key to change the resource: the resources column changes it from the keyboard
 - The selection is a task in a row. The other rows of the selected tasks are drawn selected too, and the active cell is only in the row clicked
@@ -1067,6 +1077,7 @@ Classes for dependency lines are added later, when needed.
 | Undo, redo | `Undo`, `Redo` | Ctrl+Z; Ctrl+Y and Ctrl+Shift+Z |
 | Cut, copy, paste | `Cut`, `Copy`, `Paste` | Ctrl+X, Ctrl+C, Ctrl+V |
 | Insert task | `InsertTask` | Insert |
+| Insert successor, insert predecessor | `InsertSuccessor`, `InsertPredecessor` | — |
 | Delete | `Delete` | Delete with rows or lines selected, Ctrl+Delete |
 | Indent, outdent | `Indent`, `Outdent` | Alt+Shift+→, Alt+Shift+← |
 | Move up, move down | `MoveUp`, `MoveDown` | Alt+Shift+↑, Alt+Shift+↓ |
@@ -1076,9 +1087,11 @@ Classes for dependency lines are added later, when needed.
 | Expand all, collapse all, expand to level | `ExpandAll`, `CollapseAll`, `ExpandToLevel` | Alt+Shift+* on the numeric keypad; —; — |
 | Task information | `TaskInformation` | Shift+F2 |
 | One working day earlier, later | `MoveEarlier`, `MoveLater` | Alt+←, Alt+→ |
+| Move by days | `MoveBy` | — |
 | Finish one working day earlier, later | `EndEarlier`, `EndLater` | — |
 | Zoom in, zoom out, default zoom, fit all | `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit` | Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+Shift+H |
 | Go to today, to the selected task, to the start, to the end | `ScrollToToday`, `ScrollToTask`, `ScrollToStart`, `ScrollToEnd` | — |
+| Go to the first bar in view | `ScrollToFirstBar` | — |
 | Select all | `SelectAll` | Ctrl+A |
 | Reschedule | `Reschedule` | — |
 | Task path | `TaskPath` | — |
@@ -1090,6 +1103,8 @@ Classes for dependency lines are added later, when needed.
 
 - Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected. The tasks that cannot move stay. When moving up or down, so does a selected sibling next to one that stays, so the order of the selected siblings does not change
 - Delete deletes the selected tasks (with their descendants) and dependencies (Model). Delete with cells selected clears values (Table input)
+- Insert successor and insert predecessor act on the active task, and are disabled when the dependencies of that task cannot change (Adding and deleting rows in Table)
+- Move by days takes a `GanttLag` as its argument, in working days, calendar days, working hours or working minutes, negative for earlier. It moves the selected tasks as moving later does, and keeps their durations. A start that falls outside the working time goes to the next working time. Another argument does nothing. Added in 2.6.0
 - Expand and collapse act on the selected groups. Expand to level takes the level (1 to 9) as its argument
 - Task information is enabled only when the app has replaced what it does (there is no built-in dialog)
 - Reschedule pushes all the moving tasks again (Scheduling)
@@ -1111,7 +1126,7 @@ Classes for dependency lines are added later, when needed.
 ### Context menu
 
 - It opens by right-click on a cell, a row, a column header, a bar, a line or the background, by Shift+F10, or by the menu key. A right-click outside the selection first selects there. A right-click on a column header does not change the selection. It does not open on touch
-- The task items are cut, copy, paste, insert task, delete, indent, outdent, link, unlink, task path, critical path, baseline and change preview (with a check mark while each is on; the baseline only while one is passed) and task information. The line items are open the dialog and delete
+- The task items are cut, copy, paste, insert task, insert successor, insert predecessor, delete, indent, outdent, link, unlink, task path, critical path, baseline and change preview (with a check mark while each is on; the baseline only while one is passed) and task information. The line items are open the dialog and delete
 - The column items are hide this column, and show that column for each hidden column (with its header text). Opened on a column header, the menu has only the column items, and opened on a cell, it has them after the task items (they work from the keyboard too, as the cell menu of MusselSheet has the column commands). For a column that cannot be hidden, the hide item is disabled
 - The app can hide items and add items at the end (in the same form as `Menu.Hidden` and `Menu.Items` of MusselSheet). Opening, keys and closing are as in MusselSheet
 - C# decides the items and whether each is enabled every time the menu opens, and JS draws them (one round trip per opening)
@@ -1177,7 +1192,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 
 - The before events carry what will be written, and the after events what was written and the snapshot. Tasks and dependencies deleted along with it are included
 - The cell events carry the operation: `Fill` for fills, otherwise `Cell`. So do the adding events: `Drop`, with the value of the drag source, for drops, otherwise `AddTask`
-- The insert, indent, outdent, move up and down, link, unlink, automatic and manual, and reschedule commands raise no before or after events, but still pass the rules. To stop them, disable the command (Selection, commands and keys). The change preview still shows for them, except for reschedule
+- The insert (also successors and predecessors), indent, outdent, move up and down, link, unlink, automatic and manual, and reschedule commands raise no before or after events, but still pass the rules. To stop them, disable the command (Selection, commands and keys). The change preview still shows for them, except for reschedule
 - Undo and redo pass neither the rules nor the before and after events (Undo)
 - An exception from a handler reaches `ErrorBoundary`, as with an ordinary Blazor event, and JS gets a failure
 
@@ -1203,7 +1218,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 ### Change preview
 
 - With the change preview on (`ShowChangePreview` of the view and the `ChangePreview` command, off by default), a commit of the view stops after pushes and roll-ups are computed when the dates of tasks without children other than its own change (its own are the tasks it writes and their descendants) or when violations increase. A change of group roll-ups alone does not stop it. Added in 1.5.0
-- It covers every commit of the view: dragging bars and handles, moving several tasks and groups, drawing lines, cell commits, pastes and fills, the keys and commands that move tasks, the dependency dialog, delete, indent and outdent, and the mode and constraint columns. Undo and redo, the methods of the app, what a binding takes in, loading and the reschedule command do not stop
+- It covers every commit of the view: dragging bars and handles, moving several tasks and groups, drawing lines, cell commits, pastes and fills, the keys and commands that move tasks, the dependency dialog, inserting and pasting tasks, delete, indent and outdent, and the mode and constraint columns. Undo and redo, the methods of the app, what a binding takes in, loading and the reschedule command do not stop
 - The timeline draws the moved tasks at their new places with a frame in the selection color, and their old shapes faded (0.3) under the bars, as the shadows of a drag. New violations are red. The table shows the new start, finish and duration in bold with an underline in the selection color, and the off-screen indicators of moved tasks take the selection color
 - A small band 12 px below the release point (the active cell for cells and commands), or above it when there is no room, inside the view, shows the number of tasks without children that move and the number of new violations, with Confirm and Cancel. Enter confirms (or presses the focused button), Esc cancels, and Tab and Shift+Tab move between the buttons
 - While it shows, no other edit is taken. Scroll bars, the wheel, column widths, the splitter, the zoom keys, tooltips and off-screen indicators still work. Group toggles, right-clicks and double-clicks do not. A drag, a line or an edit in progress when it shows is canceled

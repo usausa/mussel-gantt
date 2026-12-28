@@ -57,6 +57,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `Baseline` | `GanttSnapshot?` | `null` | A kept snapshot to compare with: thin bars of its dates over the bars, a line in tooltips, and the baseline and variance columns |
 | `ShowBaseline` | `bool` | `true` | Shows the baseline that is passed |
 | `ShowChangePreview` | `bool` | `false` | The change preview: a commit of the view that changes the dates of other tasks or adds violations is drawn in place, and waits for Confirm (Enter) or Cancel (Esc) before the before event |
+| `AutoLinkEnabled` | `bool` | `false` | Rows inserted, pasted, dragged or moved up or down to between two siblings linked finish-to-start are linked to both, and the siblings around rows moved away, deleted or cut are linked to each other |
 | `TooltipText` | `Func<GanttTask, string?>?` | `null` | Replaces the tooltip of a bar; `null` from the function keeps the built-in text |
 | `TaskClass` | `Func<GanttTask, string?>?` | `null` | CSS class names, separated by spaces, for the bar and the table row of a task. The view adds state classes too (Theme) |
 | `ColorMode` | `GanttColorMode` | `Group` | `Group`, `Task` or `Resource` |
@@ -140,7 +141,7 @@ The arguments of the before events (`…ing`) have `Changes`, the change about t
 
 ### Menus
 
-`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `ChangePreview`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
+`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `InsertSuccessor`, `InsertPredecessor`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `ChangePreview`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
 
 ## 🖐️ MusselGanttDragSource
 
@@ -182,6 +183,7 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `Undo`, `Redo` | Ctrl+Z; Ctrl+Y, Ctrl+Shift+Z | Undo and redo |
 | `Cut`, `Copy`, `Paste` | Ctrl+X, Ctrl+C, Ctrl+V | Selected tasks |
 | `InsertTask` | Insert | A new task before the selected row |
+| `InsertSuccessor`, `InsertPredecessor` | none | A new task just below or just above the active task, linked finish-to-start to it |
 | `Delete` | Delete with rows or a line selected, Ctrl+Delete | Deletes the selected tasks with their descendants, or the selected dependencies |
 | `Indent`, `Outdent` | Alt+Shift+Right, Alt+Shift+Left | Indent and outdent. Disabled while the filter hides tasks |
 | `MoveUp`, `MoveDown` | Alt+Shift+Up, Alt+Shift+Down | Swaps with the sibling before or after. Disabled while the filter hides tasks |
@@ -191,9 +193,11 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `ExpandAll`, `CollapseAll`, `ExpandToLevel` | Alt+Shift+`*` on the numeric keypad, none, none | `ExpandToLevel` takes a level from 1 to 9 |
 | `TaskInformation` | Shift+F2 | Enabled only when the app sets its execution |
 | `MoveEarlier`, `MoveLater` | Alt+Left, Alt+Right | Moves the selected tasks by one working day, or one working hour in the hour precision |
+| `MoveBy` | none | Moves the selected tasks by the `GanttLag` passed as the argument, negative for earlier. Not in the menu |
 | `EndEarlier`, `EndLater` | none | Moves the finish by the same step |
 | `ZoomIn`, `ZoomOut`, `ResetZoom`, `ZoomToFit` | Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+Shift+H | Zoom |
 | `ScrollToToday`, `ScrollToTask`, `ScrollToStart`, `ScrollToEnd` | none | Scrolling |
+| `ScrollToFirstBar` | none | Scrolls sideways to the start of the bar of the top task in view |
 | `SelectAll` | Ctrl+A | Every shown task |
 | `Reschedule` | none | Pushes every task that can move |
 | `TaskPath` | none | Turns the task path on and off. Checked while it is on, and in the task menu |
@@ -205,7 +209,7 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `ResourceView` | none | Switches between the task view and the resource view, and raises `ViewModeChanged`. Checked in the resource view, and not in the menu |
 | `EditDependency`, `HideColumn`, `ShowColumn` | none | Menu only. `EditDependency` opens the dependency dialog; the column commands take a column ID |
 
-In the resource view, `Indent`, `Outdent`, `MoveUp`, `MoveDown`, `InsertTask`, `Link`, `Unlink`, `EditDependency` and the paste of tasks are disabled, `Expand` and `Collapse` do nothing, and `ExpandAll`, `CollapseAll` and `ExpandToLevel` act on the resource rows.
+In the resource view, `Indent`, `Outdent`, `MoveUp`, `MoveDown`, `InsertTask`, `InsertSuccessor`, `InsertPredecessor`, `Link`, `Unlink`, `EditDependency` and the paste of tasks are disabled, `Expand` and `Collapse` do nothing, and `ExpandAll`, `CollapseAll` and `ExpandToLevel` act on the resource rows.
 
 ## 🧱 Gantt
 

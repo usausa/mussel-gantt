@@ -58,7 +58,9 @@ internal sealed class SnapshotEditor : IElementReader
 
     public GanttResource? FindResource(string id) => draft.FindResource(id);
 
-    public GanttDependency? FindDependency(GanttDependencyKey key) => Tasks.LinkOf(key)?.Dependency;
+    public GanttDependency? FindDependency(GanttDependencyKey key) => LinkOf(key)?.Dependency;
+
+    public GanttLink? LinkOf(GanttDependencyKey key) => Tasks.LinkOf(key);
 
     public bool IsGroup(string id) => Tasks.Find(id) is { IsGroup: true };
 
@@ -66,6 +68,37 @@ internal sealed class SnapshotEditor : IElementReader
     {
         var parent = parentId is null ? TaskTable.Root : Tasks.SlotOf(parentId);
         return parent < 0 ? [] : [.. Tasks[parent].Children.Items.ToArray().Select(IdOf)];
+    }
+
+    public List<TaskRun> RunsOf(IEnumerable<string> ids)
+    {
+        var slots = ids.Select(Tasks.SlotOf).Where(static x => x >= 0).ToHashSet();
+        var result = new List<TaskRun>();
+        foreach (var parent in slots.Select(x => Tasks[x].Parent).Distinct())
+        {
+            var siblings = Tasks[parent].Children.Items;
+            var first = 0;
+            while (first < siblings.Length)
+            {
+                var next = first + 1;
+                if (slots.Contains(siblings[first]))
+                {
+                    while ((next < siblings.Length) && slots.Contains(siblings[next]))
+                    {
+                        next++;
+                    }
+
+                    if ((first > 0) && (next < siblings.Length))
+                    {
+                        result.Add(new TaskRun(IdOf(siblings[first - 1]), [.. siblings[first..next].ToArray().Select(IdOf)], IdOf(siblings[next])));
+                    }
+                }
+
+                first = next;
+            }
+        }
+
+        return result;
     }
 
     public void AddTask(GanttTask task, string? beforeId)
@@ -411,6 +444,9 @@ internal sealed class SnapshotEditor : IElementReader
     public void Shift(string id, TimeSpan time) =>
         Shift(id, (work, leaf) => work.AddTime(leaf.Start, time.Ticks, ScheduleRules.SideOf(GanttTaskEnd.Start, leaf.Kind == GanttTaskKind.Milestone)), time == TimeSpan.Zero);
 
+    public void Shift(string id, GanttLag amount) =>
+        Shift(id, (work, leaf) => ScheduleRules.Advance(work, leaf.Start, amount, ScheduleRules.SideOf(GanttTaskEnd.Start, leaf.Kind == GanttTaskKind.Milestone)), amount.Value == 0);
+
     public void SetProgress(string id, int progress)
     {
         var task = RequireLeaf(id);
@@ -448,6 +484,37 @@ internal sealed class SnapshotEditor : IElementReader
         draft.RemoveLink(link);
         Changes.Dependencies.MarkDeleted(key);
         pushFrom.Add(link.To);
+    }
+
+    public bool Relink(IReadOnlyList<GanttLink> removed, IReadOnlyList<(GanttDependency Dependency, long? Order)> added)
+    {
+        var saved = draft.Save();
+        foreach (var link in removed)
+        {
+            draft.RemoveLink(link);
+        }
+
+        foreach (var (dependency, order) in added)
+        {
+            if (!draft.AddLink(dependency, order))
+            {
+                draft.Restore(saved);
+                return false;
+            }
+        }
+
+        foreach (var link in removed)
+        {
+            Changes.Dependencies.MarkDeleted(link.Dependency.Key);
+            pushFrom.Add(link.To);
+        }
+
+        foreach (var (dependency, _) in added)
+        {
+            MarkAdded(dependency);
+        }
+
+        return true;
     }
 
     public void ReplaceDependency(GanttDependency dependency)

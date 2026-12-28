@@ -306,6 +306,23 @@ public sealed class ViewTests : BunitContext
         Assert.Equal([20d, 6d, 1.5d], options.GetProperty("bandLimits").EnumerateArray().Select(static x => x.GetDouble()));
     }
 
+    [Theory]
+    [InlineData(GanttViewMode.Tasks)]
+    [InlineData(GanttViewMode.Resources)]
+    public void TasksOnTheLastDayOfTheCalendarAreDrawn(GanttViewMode mode)
+    {
+        var last = DateOnly.MaxValue;
+        var gantt = new Gantt();
+        gantt.Add(new GanttResource { Id = "r", Name = "r" });
+        gantt.Add(Task("open", Nov(2), last) with { Assignments = [new GanttAssignment("r")] });
+        gantt.Add(Task("late", last, last) with { Assignments = [new GanttAssignment("r")] });
+        gantt.Add(Milestone("end", last) with { Assignments = [new GanttAssignment("r")] });
+
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ViewMode, mode).Add(static p => p.ScrollPosition, new GanttScrollPosition(At(last, 0), 0)));
+
+        Assert.Equal(["open", "late", "end"], view.FindAll(".mussel-gantt-bars .mussel-gantt-task[data-id]").Select(static x => x.GetAttribute("data-id")));
+    }
+
     [Fact]
     public void AnotherGanttStartsAtItsProjectStart()
     {

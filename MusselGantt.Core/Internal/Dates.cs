@@ -42,6 +42,8 @@ internal static class Dates
         return (ticks < 0) || (ticks > DateTime.MaxValue.Ticks) ? throw OutOfRange() : new DateTime(ticks);
     }
 
+    public static DateTime DayAfter(DateOnly date) => date < DateOnly.MaxValue ? date.AddDays(1).ToDateTime(TimeOnly.MinValue) : DateTime.MaxValue;
+
     public static DateTime RoundToMinute(DateTime time)
     {
         var rest = time.Ticks % TimeSpan.TicksPerMinute;

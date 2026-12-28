@@ -219,7 +219,7 @@ internal sealed class WorkCalendar
     {
         var ticks = Math.Round(count * TimeSpan.TicksPerDay, MidpointRounding.AwayFromZero);
         var result = time.Ticks + ticks;
-        if (Double.IsNaN(result) || (result < 0) || (result > DateTime.MaxValue.Ticks))
+        if (Double.IsNaN(result) || (result < 0) || (result >= DateTime.MaxValue.Ticks))
         {
             throw Dates.OutOfRange();
         }

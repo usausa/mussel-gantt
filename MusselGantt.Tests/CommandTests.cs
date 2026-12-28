@@ -231,6 +231,74 @@ public sealed class CommandTests : BunitContext
         Assert.False(view.Instance.Commands[GanttCommands.EndLater].IsEnabled);
     }
 
+    [Theory]
+    [InlineData(3, GanttLagUnit.WorkingDays, 16, 18)]
+    [InlineData(-7, GanttLagUnit.WorkingDays, 2, 4)]
+    [InlineData(7, GanttLagUnit.CalendarDays, 18, 20)]
+    [InlineData(3, GanttLagUnit.CalendarDays, 16, 18)]
+    [InlineData(-9, GanttLagUnit.CalendarDays, 2, 4)]
+    [InlineData(16, GanttLagUnit.WorkingHours, 13, 17)]
+    [InlineData(480, GanttLagUnit.WorkingMinutes, 12, 16)]
+    public async Task MoveByShiftsTheSelectedTasksByTheGivenAmountInOneStep(double value, GanttLagUnit unit, int start, int finish)
+    {
+        var gantt = Sample();
+        var changing = new List<GanttTaskChangingEventArgs>();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.TaskChanging, changing.Add));
+
+        await Select(view, "c");
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(value, unit)));
+
+        Assert.Equal((Nov(start), Nov(finish)), DatesOf(gantt, "c"));
+        Assert.Equal((GanttOperation.Move, "c"), (Assert.Single(changing).Operation, Assert.Single(changing[0].TaskIds)));
+        await Execute(view, GanttCommands.Undo);
+        Assert.Equal((Nov(11), Nov(13)), DatesOf(gantt, "c"));
+        Assert.False(gantt.CanUndo);
+    }
+
+    [Fact]
+    public async Task MoveByMovesGroupsAndNeedsAnAmountInTheRange()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+        var command = view.Instance.Commands[GanttCommands.MoveBy];
+        Assert.False(command.IsEnabled);
+        Assert.Empty(command.Keys);
+
+        await Select(view, "g", "c");
+        Assert.True(command.IsEnabled);
+        await Execute(view, GanttCommands.MoveBy, "5");
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(0)));
+        Assert.False(gantt.CanUndo);
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(5)));
+        Assert.Equal((Nov(9), Nov(13)), DatesOf(gantt, "a"));
+        Assert.Equal((Nov(16), Nov(16)), DatesOf(gantt, "b"));
+        Assert.Equal(F(Nov(17)), gantt.Find("m")!.Start);
+        Assert.Equal((Nov(18), Nov(20)), DatesOf(gantt, "c"));
+
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(1e12)));
+        Assert.Equal(["The value 'Mon 11/9/2026' is out of range."], Reasons());
+    }
+
+    [Theory]
+    [InlineData(1e12, GanttLagUnit.CalendarDays)]
+    [InlineData(-1e12, GanttLagUnit.CalendarDays)]
+    [InlineData(1e12, GanttLagUnit.WorkingHours)]
+    [InlineData(-1e12, GanttLagUnit.WorkingMinutes)]
+    [InlineData(2912387, GanttLagUnit.CalendarDays)]
+    public async Task MoveByRefusesAmountsThatLeaveTheDates(double value, GanttLagUnit unit)
+    {
+        var gantt = Create([]);
+        gantt.Add(new GanttTask { Id = "a", Name = "a", Start = new DateTime(2026, 2, 26), Finish = new DateTime(2026, 2, 26, 17, 0, 0) });
+        gantt.ClearHistory();
+        var view = RenderView(gantt);
+
+        await Select(view, "a");
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(value, unit)));
+
+        Assert.Single(Reasons());
+        Assert.False(gantt.CanUndo);
+    }
+
     [Fact]
     public async Task CopyAndPasteAddsTheTreeWithNewIds()
     {
@@ -373,6 +441,31 @@ public sealed class CommandTests : BunitContext
     }
 
     [Fact]
+    public async Task ChangingReadOnlyRefreshesTheCommandsWithoutAnotherSelection()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var view = RenderView(Sample());
+        await Select(view, "c");
+        var command = view.Instance.Commands[GanttCommands.Delete];
+        var changes = 0;
+        view.Instance.Commands.Changed += (_, _) => changes++;
+
+        view.Render(static parameters => parameters.Add(static p => p.ReadOnly, true));
+        Assert.False(command.IsEnabled);
+        Assert.False(SentDelete());
+
+        view.Render(static parameters => parameters.Add(static p => p.ReadOnly, false));
+        Assert.True(command.IsEnabled);
+        Assert.True(SentDelete());
+
+        view.Render(static parameters => parameters.Add(static p => p.ReadOnly, false));
+        Assert.Equal(2, changes);
+
+        bool SentDelete() =>
+            ((JsonElement)controller.Invocations["setCommands"][^1].Arguments[0]!).EnumerateArray().Single(static x => x.GetProperty("name").GetString() == GanttCommands.Delete).GetProperty("enabled").GetBoolean();
+    }
+
+    [Fact]
     public async Task RowsTakenOutOfAShiftRangeStayOutOfTheSelection()
     {
         var gantt = Sample();
@@ -450,6 +543,40 @@ public sealed class CommandTests : BunitContext
 
     private static string RowsOf(Gantt gantt) =>
         String.Join('|', gantt.Snapshot.Tasks.Select(static x => x.ParentId is null ? x.Id : $"{x.Id}>{x.ParentId}"));
+
+    [Fact]
+    public async Task MovingByNothingLeavesATaskOnANonWorkingDay()
+    {
+        var gantt = Create([Task("a", Nov(7), Nov(7))]);
+        var view = RenderView(gantt);
+
+        await Select(view, "a");
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(0)));
+
+        Assert.False(gantt.CanUndo);
+        Assert.Equal(S(Nov(7)), gantt.Find("a")!.Start);
+    }
+
+    [Theory]
+    [InlineData(false, 0, "g")]
+    [InlineData(true, 0, "g")]
+    [InlineData(true, 3, "b")]
+    [InlineData(false, 4, "c")]
+    [InlineData(false, 5, null)]
+    public async Task TheFirstBarIsTheOneOfTheTopRowInViewAndOnlyTheTimelineMoves(bool total, int first, string? id)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<int[]>("visibleUnits").SetResult([first, first + 3]);
+        var gantt = Sample();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ShowTotalRow, total));
+
+        await Execute(view, GanttCommands.ScrollToFirstBar);
+
+        Assert.Equal(id is null ? [] : [[view.Instance.Axis.X(DatesOf(gantt, id).Start), -1, false]], controller.Invocations["reveal"].Select(static x => x.Arguments));
+        Assert.Empty(view.Instance.Commands[GanttCommands.ScrollToFirstBar].Keys);
+        Assert.False(RenderView(new Gantt()).Instance.Commands[GanttCommands.ScrollToFirstBar].IsEnabled);
+        Assert.False(RenderView(gantt, static parameters => parameters.Add(static p => p.Layout, GanttLayout.Table)).Instance.Commands[GanttCommands.ScrollToFirstBar].IsEnabled);
+    }
 
     private IEnumerable<string> Reasons() =>
         module.Invocations["showReason"].Select(static x => (string)x.Arguments[0]!);

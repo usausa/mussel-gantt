@@ -719,7 +719,15 @@ public sealed class DragE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await sample.Mouse.WheelAsync(0, 1500);
         await sample.WaitForWindowAsync();
         await WaitForShadowsAsync(sample);
-        await sample.Page.WaitForFunctionAsync("() => { const ghosts = document.querySelectorAll('.mussel-gantt-ghost').length; return (ghosts > 1) && (document.querySelectorAll('.mussel-gantt-bars .mussel-gantt-dragging').length === ghosts - 1); }");
+        await sample.Page.WaitForFunctionAsync(
+            """
+            known => {
+                const ids = new Set([...document.querySelectorAll('.mussel-gantt-ghost')].map(x => x.dataset.id));
+                const bars = [...document.querySelectorAll('.mussel-gantt-bars .mussel-gantt-task[data-id]')].filter(x => ids.has(x.dataset.id));
+                return bars.some(x => !known.includes(x.dataset.id)) && bars.every(x => x.classList.contains('mussel-gantt-dragging'));
+            }
+            """,
+            first.Keys.ToArray());
         var second = await PlacesAsync(sample, Ghosts);
         await sample.Mouse.UpAsync();
         await sample.WaitForSettledAsync(version);

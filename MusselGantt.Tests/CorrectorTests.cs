@@ -149,6 +149,8 @@ public sealed class CorrectorTests : BunitContext
         await Commit(view, null, "Name", "Typed");
         await Select(view, "c");
         await Execute(view, GanttCommands.InsertTask);
+        await Select(view, "c");
+        await Execute(view, GanttCommands.InsertSuccessor);
         await Select(view, "g");
         await Execute(view, GanttCommands.Copy);
         await Execute(view, GanttCommands.Paste);
@@ -158,13 +160,14 @@ public sealed class CorrectorTests : BunitContext
                 (GanttOperation.AddTask, true),
                 (GanttOperation.Cell, true),
                 (GanttOperation.Command, true),
+                (GanttOperation.Command, true),
                 (GanttOperation.Paste, true),
                 (GanttOperation.Paste, true),
                 (GanttOperation.Paste, true),
                 (GanttOperation.Paste, true)
             ],
             calls);
-        Assert.Equal(7, gantt.Snapshot.Tasks.Count(static x => x.Notes == "checked"));
+        Assert.Equal(8, gantt.Snapshot.Tasks.Count(static x => x.Notes == "checked"));
     }
 
     [Fact]

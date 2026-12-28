@@ -187,6 +187,10 @@ export function covers(window, visible) {
         (visible.dayFirst >= window.dayFirst) && (visible.dayLast <= window.dayLast);
 }
 
+export function visibleUnits(top, height, rowHeight) {
+    return [Math.round(top / rowHeight), Math.ceil((top + height) / rowHeight)];
+}
+
 export function indicatorSide(left, right, viewLeft, viewRight) {
     if (viewRight <= viewLeft) {
         return null;
@@ -2051,6 +2055,7 @@ export function attach(root, dotnet, options, initial) {
         openDependency: info => view.openDependency(info),
         zoomCommand: name => view.zoomCommand(name),
         reveal: (day, row, end) => view.reveal(day, row, end),
+        visibleUnits: () => view.visibleUnits(),
         visibleDays: () => view.visibleDays(),
         exportGantt: exportOptions => view.exportGantt(exportOptions),
         takeExport: id => view.takeExport(id),
@@ -6371,6 +6376,7 @@ export class GanttView {
 
     async openMenu(kind, columnId, x, y, byKey) {
         this.closeMenu();
+        this.focus();
         const ticket = (this.menuTicket ?? 0) + 1;
         this.menuTicket = ticket;
         let entries = [];
@@ -6433,6 +6439,7 @@ export class GanttView {
                 this.highlightMenu(Number(item.dataset.index));
             }
         });
+        element.addEventListener('mousedown', ev => ev.preventDefault());
         element.addEventListener('contextmenu', ev => ev.preventDefault());
         this.float().append(element);
         this.menu = { element, entries, index: -1 };
@@ -7853,6 +7860,11 @@ export class GanttView {
             default:
                 return false;
         }
+    }
+
+    visibleUnits() {
+        const rowHeight = this.data().rowHeight;
+        return visibleUnits(this.scroller.scrollTop, Math.max(0, this.scroller.clientHeight - (rowHeight * 2)), rowHeight);
     }
 
     visibleDays() {

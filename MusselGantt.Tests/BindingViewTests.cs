@@ -33,6 +33,7 @@ public sealed class BindingViewTests : BunitContext
 
         Assert.Equal(Rows(writable) - 1, Rows(view));
         Assert.False(view.Instance.Commands[GanttCommands.InsertTask].IsEnabled);
+        Assert.False(view.Instance.Commands[GanttCommands.InsertSuccessor].IsEnabled);
         Assert.False(view.Instance.Commands[GanttCommands.Delete].IsEnabled);
         Assert.True(view.Instance.Commands[GanttCommands.Indent].IsEnabled || view.Instance.Commands[GanttCommands.MoveDown].IsEnabled);
     }

@@ -24,6 +24,10 @@ public sealed partial class HomePage
 
     private string? message;
 
+    private bool autoLink;
+
+    private bool movable;
+
     private IReadOnlyList<GanttMarker> Markers => field ??= SampleSchedules.BasicMarkers(gantt, DateOnly.FromDateTime(DateTime.Today));
 
     [Inject]
@@ -74,6 +78,12 @@ public sealed partial class HomePage
             e.Reason = RefusedReason;
         }
     }
+
+    private void OnSelectionChanged(GanttSelection selection) => movable = !ReadOnly && (selection.TaskIds.Count > 0);
+
+    private Task MoveAsync(GanttLag amount) => view?.Commands.ExecuteAsync(GanttCommands.MoveBy, amount) ?? Task.CompletedTask;
+
+    private Task ScrollToFirstBarAsync() => view?.Commands.ExecuteAsync(GanttCommands.ScrollToFirstBar) ?? Task.CompletedTask;
 
     private Task ExportSvgAsync() =>
         ExportAsync(static target => target.ExportSvgAsync(new GanttSvgExportOptions { EmbedFonts = true }), "gantt.svg", "image/svg+xml");

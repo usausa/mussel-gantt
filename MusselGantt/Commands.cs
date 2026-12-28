@@ -16,6 +16,10 @@ public static class GanttCommands
 
     public const string InsertTask = nameof(InsertTask);
 
+    public const string InsertSuccessor = nameof(InsertSuccessor);
+
+    public const string InsertPredecessor = nameof(InsertPredecessor);
+
     public const string Delete = nameof(Delete);
 
     public const string Indent = nameof(Indent);
@@ -50,6 +54,8 @@ public static class GanttCommands
 
     public const string MoveLater = nameof(MoveLater);
 
+    public const string MoveBy = nameof(MoveBy);
+
     public const string EndEarlier = nameof(EndEarlier);
 
     public const string EndLater = nameof(EndLater);
@@ -65,6 +71,8 @@ public static class GanttCommands
     public const string ScrollToToday = nameof(ScrollToToday);
 
     public const string ScrollToTask = nameof(ScrollToTask);
+
+    public const string ScrollToFirstBar = nameof(ScrollToFirstBar);
 
     public const string ScrollToStart = nameof(ScrollToStart);
 

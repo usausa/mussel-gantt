@@ -5,7 +5,7 @@ import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll, aimAxis,
-    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, indicatorSide,
+    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, visibleUnits, indicatorSide,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
@@ -317,6 +317,13 @@ test('the drop line takes the level of the row above and goes one level in below
     assert.equal(reorderLevel(1, true), 1);
     assert.equal(reorderLevel(3, false), 2);
     assert.equal(reorderLevel(3, true), 3);
+});
+
+test('the visible rows start at the first row that shows at least half of itself', () => {
+    assert.deepEqual(visibleUnits(0, 280, 28), [0, 10]);
+    assert.deepEqual(visibleUnits(13, 280, 28), [0, 11]);
+    assert.deepEqual(visibleUnits(14, 280, 28), [1, 11]);
+    assert.deepEqual(visibleUnits(56, 0, 28), [2, 2]);
 });
 
 test('the indicator points to the side where the whole bar is out of view', () => {

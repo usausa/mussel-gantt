@@ -98,7 +98,11 @@ public sealed partial class MusselGanttView
                     return Plan(reason, static _ => { });
                 }
 
-                return Plan(null, editor => editor.MoveTasks(roots, parentId, beforeId));
+                return Plan(null, editor => KeepLinks(editor, roots, () =>
+                {
+                    editor.MoveTasks(roots, parentId, beforeId);
+                    return roots;
+                }));
             },
             async changes =>
             {

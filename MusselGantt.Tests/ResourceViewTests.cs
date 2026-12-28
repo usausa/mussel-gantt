@@ -386,8 +386,8 @@ public sealed class ResourceViewTests : BunitContext
         var commands = view.Instance.Commands;
 
         Assert.Equal(
-            [false, false, false, false, false, false, false, true, true],
-            new[] { GanttCommands.Indent, GanttCommands.Outdent, GanttCommands.MoveUp, GanttCommands.MoveDown, GanttCommands.InsertTask, GanttCommands.Link, GanttCommands.Unlink, GanttCommands.Delete, GanttCommands.Copy }.Select(x => commands[x].IsEnabled));
+            [false, false, false, false, false, false, false, false, false, true, true],
+            new[] { GanttCommands.Indent, GanttCommands.Outdent, GanttCommands.MoveUp, GanttCommands.MoveDown, GanttCommands.InsertTask, GanttCommands.InsertSuccessor, GanttCommands.InsertPredecessor, GanttCommands.Link, GanttCommands.Unlink, GanttCommands.Delete, GanttCommands.Copy }.Select(x => commands[x].IsEnabled));
         Assert.False(commands[GanttCommands.ExpandAll].IsEnabled);
 
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.CollapseAll, null, null));
@@ -532,6 +532,25 @@ public sealed class ResourceViewTests : BunitContext
 
     private static string Assigned(Gantt gantt, string id) =>
         String.Join(",", gantt.Find(id)!.Assignments.Select(static x => String.Create(CultureInfo.InvariantCulture, $"{x.ResourceId}:{x.Units}")));
+
+    [Theory]
+    [InlineData(0, 20, "a")]
+    [InlineData(1, 20, "a")]
+    [InlineData(2, 20, "b")]
+    [InlineData(4, 20, "b")]
+    [InlineData(0, 1, null)]
+    public async Task TheFirstBarIsTheOneOfTheTopLaneInView(int first, int last, string? id)
+    {
+        var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
+        controller.Setup<int[]>("visibleUnits").SetResult([first, last]);
+        var gantt = Staffed();
+        gantt.Add(Task("0", Nov(12), Nov(13)) with { Assignments = [new GanttAssignment("p1")] }, "g");
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
+
+        await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ScrollToFirstBar, null, null));
+
+        Assert.Equal(id is null ? [] : [[view.Instance.Axis.X(Dates.StartDay(gantt.Find(id)!)), -1, false]], controller.Invocations["reveal"].Select(static x => x.Arguments));
+    }
 
     private static Gantt Staffed()
     {

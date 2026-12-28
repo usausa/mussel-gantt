@@ -169,6 +169,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private DateTime? progressAsOf;
 
+    private bool? readOnlyParameter;
+
     private bool? taskPathParameter;
 
     private bool showTaskPath;
@@ -676,6 +678,16 @@ public sealed partial class MusselGanttView : IAsyncDisposable
                 startPosition = requested;
                 firstDate = null;
                 lastDate = null;
+            }
+        }
+
+        if (ReadOnly != readOnlyParameter)
+        {
+            var refresh = readOnlyParameter is not null;
+            readOnlyParameter = ReadOnly;
+            if (refresh)
+            {
+                Commands.Refresh();
             }
         }
 

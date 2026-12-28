@@ -868,7 +868,7 @@ public sealed partial class MusselGanttView
     private static string? DayTimes(WorkCalendar work, GanttTask task)
     {
         var first = Dates.StartDay(task).ToDateTime(TimeOnly.MinValue);
-        var last = Dates.Add(Dates.FinishDay(task).ToDateTime(TimeOnly.MinValue), TimeSpan.FromDays(1));
+        var last = Dates.DayAfter(Dates.FinishDay(task));
         return (Math.Abs(work.Days(task.Start) - work.Days(first)) < 1e-9) && (Math.Abs(work.Days(task.Finish) - work.Days(last)) < 1e-9)
             ? null
             : String.Create(CultureInfo.InvariantCulture, $"{TimePlace.Minutes(task.Start)} {TimePlace.Minutes(task.Finish)}");

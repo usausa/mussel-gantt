@@ -287,6 +287,8 @@ public sealed class Gantt
 
     internal bool CanChangeDependencies => binding?.CanChangeDependencies ?? true;
 
+    internal bool CanLink(string id) => binding?.CanLink(id) ?? true;
+
     internal string NewTaskId() => binding?.NewTaskId() ?? GanttIds.Create();
 
     internal string TemporaryTaskId() => binding?.TemporaryTaskId() ?? GanttIds.Create();

@@ -9,12 +9,20 @@
             <MudMenuItem Label="PNG" data-action="export-png" OnClick="@(() => ExportImageAsync(GanttImageFormat.Png))" />
             <MudMenuItem Label="JPEG" data-action="export-jpeg" OnClick="@(() => ExportImageAsync(GanttImageFormat.Jpeg))" />
         </MudMenu>
+        <MudMenu Label="移動" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" Disabled="@(!movable)" data-action="move">
+            <MudMenuItem Label="1 週間前" data-action="move-week-earlier" OnClick="@(() => MoveAsync(new GanttLag(-7, GanttLagUnit.CalendarDays)))" />
+            <MudMenuItem Label="1 日前" data-action="move-day-earlier" OnClick="@(() => MoveAsync(new GanttLag(-1)))" />
+            <MudMenuItem Label="1 日後" data-action="move-day-later" OnClick="@(() => MoveAsync(new GanttLag(1)))" />
+            <MudMenuItem Label="1 週間後" data-action="move-week-later" OnClick="@(() => MoveAsync(new GanttLag(7, GanttLagUnit.CalendarDays)))" />
+        </MudMenu>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="first-bar" OnClick="ScrollToFirstBarAsync">最初のバーへ</MudButton>
+        <MudSwitch T="bool" @bind-Value="autoLink" Label="自動リンク" Color="Color.Primary" Size="Size.Small" data-action="auto-link" />
         @if (message is not null)
         {
             <span class="page-message" role="status">@message</span>
         }
     </div>
     <div class="gantt-host">
-        <MusselGanttView @ref="view" Gantt="gantt" Baseline="baseline" ShowTotalRow="true" ShowProgressLine="true" Markers="Markers" ReadOnly="ReadOnly" CommitMode="CommitMode" ValidationMode="ValidationMode" TaskChanging="OnTaskChanging" CellCommitting="OnCellCommitting" TaskReordering="OnTaskReordering" />
+        <MusselGanttView @ref="view" Gantt="gantt" Baseline="baseline" ShowTotalRow="true" ShowProgressLine="true" Markers="Markers" ReadOnly="ReadOnly" AutoLinkEnabled="autoLink" CommitMode="CommitMode" ValidationMode="ValidationMode" SelectionChanged="OnSelectionChanged" TaskChanging="OnTaskChanging" CellCommitting="OnCellCommitting" TaskReordering="OnTaskReordering" />
     </div>
 </div>

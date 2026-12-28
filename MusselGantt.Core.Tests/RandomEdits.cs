@@ -49,9 +49,23 @@ internal sealed class RandomEdits(int seed)
             Try(() => gantt.Connect(CreateLink(gantt.Snapshot)));
         }
 
+        Chain(gantt, size);
         gantt.Reschedule();
         gantt.ClearHistory();
         return gantt;
+    }
+
+    public void Chain(Gantt gantt, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var row = Next(gantt.Snapshot.Tasks.Length);
+            if (gantt.Snapshot.PositionAt(row) is > 1 and var position)
+            {
+                var above = gantt.Snapshot.Tasks[gantt.Snapshot.SiblingRowAt(row, position - 1)].Id;
+                Try(() => gantt.Connect(new GanttDependency { PredecessorId = above, SuccessorId = gantt.Snapshot.Tasks[row].Id, Lag = new GanttLag(Next(3) == 0 ? Next(4) - 1 : 0, Pick(Units)) }));
+            }
+        }
     }
 
     public (string Name, Action<SnapshotEditor> Run) Create(GanttSnapshot source)
@@ -76,7 +90,8 @@ internal sealed class RandomEdits(int seed)
         var dependency = source.Dependencies.IsEmpty ? null : source.Dependencies[amount % source.Dependencies.Length];
         var resourceId = source.Resources.IsEmpty ? "none" : source.Resources[amount % source.Resources.Length].Id;
         var added = CreateTask(source);
-        return Next(30) switch
+        string[] roots = (id == third) || source.GetAncestors(third).Any(x => x.Id == id) ? [id] : source.GetAncestors(id).Any(x => x.Id == third) ? [third] : [id, third];
+        return Next(34) switch
         {
             0 or 1 or 2 => ($"add {added.Id} under {added.ParentId}", editor => editor.AddTask(added, null)),
             3 => ($"add {added.Id} under {parentId} before {beforeId}", editor => editor.AddTask(added with { ParentId = parentId }, beforeId)),
@@ -101,6 +116,10 @@ internal sealed class RandomEdits(int seed)
             26 => ($"predecessors of {id}: {other} and {third}", editor => editor.SetPredecessors(id, [new() { PredecessorId = other, SuccessorId = id }, new() { PredecessorId = third, SuccessorId = id, Type = link.Type }])),
             27 => ChangeResources(source, resourceId, amount),
             28 => ChangeCalendars(source, amount, day),
+            29 or 30 => ($"insert {added.Id} before {id} with links", editor => InsertLinked(editor, added with { ParentId = task.ParentId }, id)),
+            31 => ($"delete {String.Join(" and ", roots)} with links", editor => Linked(editor, roots, [], () => editor.DeleteTasks(roots))),
+            32 when amount % 2 == 0 => ($"move {id} {(amount % 4 == 0 ? "up" : "down")} with links", editor => Linked(editor, [id], [id], () => Nudge(editor, id, amount % 4 == 0))),
+            32 => ($"move {String.Join(" and ", roots)} under {parentId} before {beforeId} with links", editor => Linked(editor, roots, roots, () => editor.MoveTasks(roots, parentId, beforeId))),
             _ => ("reschedule", static editor => editor.Reschedule())
         };
     }
@@ -117,6 +136,16 @@ internal sealed class RandomEdits(int seed)
             return false;
         }
     }
+
+    public static void Linked(SnapshotEditor editor, string[] leaving, string[] arrived, Action edit)
+    {
+        var links = new AutoLinks(editor, static _ => true, leaving);
+        edit();
+        links.Settle(arrived);
+    }
+
+    private static void InsertLinked(SnapshotEditor editor, GanttTask task, string beforeId) =>
+        Linked(editor, [], [task.Id], () => editor.AddTask(task, beforeId));
 
     private static DateTime S(DateOnly date) => date.ToDateTime(new TimeOnly(8, 0));
 

@@ -222,7 +222,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await sample.TouchAsync("touchStart", (fromX, fromY));
         for (var i = 1; i <= 10; i++)
         {
-            await sample.TouchAsync("touchMove", (fromX, fromY + (4 * i)));
+            await sample.TouchAsync("touchMove", (fromX, fromY + 16 + (4 * i)));
         }
 
         await sample.Page.WaitForTimeoutAsync(600);

@@ -207,7 +207,7 @@ public sealed partial class MusselGanttView
     private bool OverallocatedIn(string resourceId, int firstDay, int lastDay)
     {
         var start = Axis.DateAt(firstDay).ToDateTime(TimeOnly.MinValue);
-        var end = Dates.Add(Axis.DateAt(lastDay).ToDateTime(TimeOnly.MinValue), TimeSpan.FromDays(1));
+        var end = Dates.DayAfter(Axis.DateAt(lastDay));
         return snapshot.GetResourceLoad(resourceId, start, end).Overallocated;
     }
 

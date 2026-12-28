@@ -11,7 +11,7 @@ public sealed partial class MusselGanttView
     private static readonly string[][] TaskItems =
     [
         [GanttCommands.Cut, GanttCommands.Copy, GanttCommands.Paste],
-        [GanttCommands.InsertTask, GanttCommands.Delete],
+        [GanttCommands.InsertTask, GanttCommands.InsertSuccessor, GanttCommands.InsertPredecessor, GanttCommands.Delete],
         [GanttCommands.Indent, GanttCommands.Outdent],
         [GanttCommands.Link, GanttCommands.Unlink],
         [GanttCommands.TaskPath, GanttCommands.CriticalPath, GanttCommands.Baseline, GanttCommands.ChangePreview],

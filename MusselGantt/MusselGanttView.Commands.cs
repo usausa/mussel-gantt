@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 using MusselGantt.Internal;
 
@@ -59,6 +60,8 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.Copy, ["Ctrl+C"], x => x.Selection.WholeRows && Any(x), CopyAsync);
         Add(registry, GanttCommands.Paste, ["Ctrl+V"], _ => !ReadOnly && !ByResource && (clip is not null) && Gantt.CanChangeTasks, PasteAsync);
         Add(registry, GanttCommands.InsertTask, ["Insert"], _ => !ReadOnly && !ByResource && Gantt.CanChangeTasks && CanInsert(), InsertAsync);
+        Add(registry, GanttCommands.InsertSuccessor, [], CanInsertLinked, x => InsertLinkedAsync(x, true));
+        Add(registry, GanttCommands.InsertPredecessor, [], CanInsertLinked, x => InsertLinkedAsync(x, false));
         Add(registry, GanttCommands.Delete, ["Delete", "Ctrl+Delete"], CanDelete, DeleteAsync);
         Add(registry, GanttCommands.Indent, ["Alt+Shift+ArrowRight"], x => CanArrange(x, static (s, roots) => roots.Any(id => CanIndent(s, id))), x => ArrangeAsync(x, static (e, id) => e.Indent(id), CanIndent, false));
         Add(registry, GanttCommands.Outdent, ["Alt+Shift+ArrowLeft"], x => CanArrange(x, static (s, roots) => roots.Any(id => CanOutdent(s, id))), x => ArrangeAsync(x, static (e, id) => e.Outdent(id), CanOutdent, true));
@@ -74,16 +77,18 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.CollapseAll, [], _ => ByResource ? ResourceParents().Any() : Gantt.Snapshot.HasGroups, _ => ByResource ? SetCollapsedResourcesAsync(ResourceParents()) : SetCollapsedAsync([.. AllGroups()]));
         Add(registry, GanttCommands.ExpandToLevel, [], _ => ByResource ? ResourceParents().Any() : Gantt.Snapshot.HasGroups, x => ByResource ? SetCollapsedResourcesAsync(ResourceParents().Where(id => ResourceLevel(id) + 1 >= LevelOf(x))) : SetCollapsedAsync([.. AllGroups().Where(id => Gantt.Snapshot.GetLevel(id) + 1 >= LevelOf(x))]));
         Add(registry, GanttCommands.TaskInformation, ["Shift+F2"], x => x.Selection.TaskIds.Count == 1, static _ => Task.CompletedTask, requiresReplacement: true);
-        Add(registry, GanttCommands.MoveEarlier, ["Alt+ArrowLeft"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, -1));
-        Add(registry, GanttCommands.MoveLater, ["Alt+ArrowRight"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, 1));
-        Add(registry, GanttCommands.EndEarlier, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, -1));
-        Add(registry, GanttCommands.EndLater, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, 1));
+        Add(registry, GanttCommands.MoveEarlier, ["Alt+ArrowLeft"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, Step(-1)));
+        Add(registry, GanttCommands.MoveLater, ["Alt+ArrowRight"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, Step(1)));
+        Add(registry, GanttCommands.MoveBy, [], x => CanNudge(x, false), x => x.Argument is GanttLag amount ? NudgeAsync(x, GanttOperation.Move, amount) : Task.CompletedTask);
+        Add(registry, GanttCommands.EndEarlier, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, Step(-1)));
+        Add(registry, GanttCommands.EndLater, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, Step(1)));
         Add(registry, GanttCommands.ZoomIn, ["Ctrl+Plus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomIn), local: true);
         Add(registry, GanttCommands.ZoomOut, ["Ctrl+Minus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomOut), local: true);
         Add(registry, GanttCommands.ResetZoom, ["Ctrl+0"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ResetZoom), local: true);
         Add(registry, GanttCommands.ZoomToFit, ["Ctrl+Shift+H"], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomToFit), local: true);
         Add(registry, GanttCommands.ScrollToToday, [], _ => ShowsTimeline, _ => RevealAsync(Hourly ? now : today.ToDateTime(TimeOnly.MinValue), null));
         Add(registry, GanttCommands.ScrollToTask, [], x => FirstTask(x) is not null, x => FirstTask(x) is { } task ? RevealAsync(task.Start, task.Id) : Task.CompletedTask);
+        Add(registry, GanttCommands.ScrollToFirstBar, [], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => RevealFirstBarAsync());
         Add(registry, GanttCommands.ScrollToStart, [], _ => Gantt.Snapshot.Start is not null, _ => Gantt.Snapshot.Start is { } start ? RevealAsync(start, null) : Task.CompletedTask);
         Add(registry, GanttCommands.ScrollToEnd, [], _ => Gantt.Snapshot.Finish is not null, _ => Gantt.Snapshot.Finish is { } finish ? RevealAsync(finish, null, true) : Task.CompletedTask);
         Add(registry, GanttCommands.SelectAll, ["Ctrl+A"], _ => layout.Count > 0, _ => SelectAsync(VisibleTasks()));
@@ -198,6 +203,10 @@ public sealed partial class MusselGanttView
         return (Selection.ActiveTaskId is not { } active) || (current.Find(active) is not { } task) || (task.ParentId is not { } parentId) || Allows(parentId, GanttTaskPermissions.Other);
     }
 
+    private bool CanInsertLinked(GanttCommandContext context) =>
+        !ReadOnly && !ByResource && Gantt.CanChangeTasks && Gantt.CanChangeDependencies && (AnchorOf(context) is { } anchor) && Allows(anchor.Id, GanttTaskPermissions.Dependencies) &&
+        ((anchor.ParentId is not { } parentId) || Allows(parentId, GanttTaskPermissions.Other));
+
     private bool CanArrange(GanttCommandContext context, Func<GanttSnapshot, List<string>, bool> feasible)
     {
         if (ReadOnly || ByResource || (layout.FilteredCount > 0))
@@ -293,17 +302,23 @@ public sealed partial class MusselGanttView
     private Task SwapAsync(GanttCommandContext context, bool down) =>
         WriteAsync(editor =>
         {
-            foreach (var id in Swappable(Gantt.Snapshot, Roots(context), down))
+            List<string> ids = [.. Swappable(Gantt.Snapshot, Roots(context), down)];
+            KeepLinks(editor, ids, () =>
             {
-                if (down)
+                foreach (var id in ids)
                 {
-                    editor.MoveDown(id);
+                    if (down)
+                    {
+                        editor.MoveDown(id);
+                    }
+                    else
+                    {
+                        editor.MoveUp(id);
+                    }
                 }
-                else
-                {
-                    editor.MoveUp(id);
-                }
-            }
+
+                return ids;
+            });
         });
 
     private async Task ArrangeAsync(GanttCommandContext context, Action<SnapshotEditor, string> arrange, Func<GanttSnapshot, string, bool> feasible, bool reverse)
@@ -471,7 +486,9 @@ public sealed partial class MusselGanttView
         return roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Dates));
     }
 
-    private async Task NudgeAsync(GanttCommandContext context, GanttOperation operation, int step)
+    private GanttLag Step(int count) => new(count, Hourly ? GanttLagUnit.WorkingHours : GanttLagUnit.WorkingDays);
+
+    private async Task NudgeAsync(GanttCommandContext context, GanttOperation operation, GanttLag amount)
     {
         var roots = Roots(context);
         var result = await CommitAsync(
@@ -489,27 +506,19 @@ public sealed partial class MusselGanttView
                     {
                         if (operation == GanttOperation.Move)
                         {
-                            if (Hourly)
-                            {
-                                editor.Shift(id, TimeSpan.FromHours(step));
-                            }
-                            else
-                            {
-                                editor.Shift(id, step);
-                            }
-
+                            editor.Shift(id, amount);
                             continue;
                         }
 
                         var task = editor.Find(id)!;
                         var work = editor.WorkOf(task, false);
-                        var finish = Hourly ? work.AddTime(task.Finish, TimeSpan.FromHours(step).Ticks, TimeSide.Finish) : work.AddDays(task.Finish, step, TimeSide.Finish);
+                        var finish = ScheduleRules.Advance(work, task.Finish, amount, TimeSide.Finish);
                         if (work.Compare(finish, task.Start) > 0)
                         {
                             editor.SetDates(id, task.Start, finish);
                         }
                     }
-                }, correction: operation, taskIds: roots);
+                }, date: current.Find(roots[0]) is { } first ? Dates.StartDay(first) : null, correction: operation, taskIds: roots);
             },
             async changes =>
             {
@@ -526,6 +535,47 @@ public sealed partial class MusselGanttView
 
     private Task RevealAsync(DateTime time, string? taskId, bool end = false) =>
         RunScriptAsync("reveal", end ? Place.End(time) : Place.Start(time), taskId is null ? -1 : layout.AnchorOf(taskId), end);
+
+    private async Task RevealFirstBarAsync()
+    {
+        if ((controller is { } current) && (await VisibleUnitsAsync(current).ConfigureAwait(true) is [var first, var last]) && (FirstBar(first, last) is { } task))
+        {
+            await RevealAsync(task.Start, null).ConfigureAwait(true);
+        }
+    }
+
+    private static async Task<int[]> VisibleUnitsAsync(IJSObjectReference current)
+    {
+        try
+        {
+            return await current.InvokeAsync<int[]>("visibleUnits").ConfigureAwait(true);
+        }
+        catch (JSDisconnectedException)
+        {
+            return [];
+        }
+    }
+
+    private GanttTask? FirstBar(int first, int last)
+    {
+        var tasks = layout.Snapshot.Tasks;
+        for (var index = layout.IndexAtUnit(first); (index < layout.Count) && (layout.Top(index) < last); index++)
+        {
+            if (layout[index] >= 0)
+            {
+                return tasks[layout[index]];
+            }
+
+            var shown = first - layout.Top(index);
+            var found = layout.LanesAt(index).Where(x => x.Lane >= shown).Select(x => tasks[x.Row]).FirstOrDefault();
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
 
     private List<string> VisibleTasks()
     {
@@ -617,13 +667,66 @@ public sealed partial class MusselGanttView
         await RefreshCommandsAsync().ConfigureAwait(true);
     }
 
-    private async Task InsertAsync(GanttCommandContext context)
+    private Task InsertAsync(GanttCommandContext context)
     {
         var current = Gantt.Snapshot;
-        var before = (context.Selection.ActiveTaskId is { } active) && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
-        var anchor = before is null ? null : current.Find(before);
+        var anchor = AnchorOf(context);
         var above = anchor is null ? LastShownTask(current) : ShownTaskAbove(current, anchor.Id);
         var day = current.AddWorkingDays((above ?? anchor) is { } near ? Dates.StartDay(near) : today, 0);
+        var task = new GanttTask
+        {
+            Name = string.Empty,
+            Start = current.Work.DayStart(day),
+            Finish = current.Work.DayEnd(day),
+            ParentId = anchor is not null ? anchor.ParentId : above?.ParentId
+        };
+        return AddAsync(id => Plan(null, editor => AddLinked(editor, task with { Id = id }, anchor?.Id), correction: GanttOperation.Command));
+    }
+
+    private Task InsertLinkedAsync(GanttCommandContext context, bool successor) =>
+        AnchorOf(context) is { } anchor ? AddAsync(id => PlanInsertLinked(id, anchor.Id, successor)) : Task.CompletedTask;
+
+    private CommitPlan PlanInsertLinked(string id, string anchorId, bool successor)
+    {
+        var current = Gantt.Snapshot;
+        if (current.Find(anchorId) is not { } anchor)
+        {
+            return Plan(Reason(GanttReasonKind.Changed), static _ => { });
+        }
+
+        return Plan(
+            null,
+            editor =>
+            {
+                var work = current.Work;
+                var start = successor ? work.Snap(anchor.Finish, TimeSide.Start) : work.AddDays(anchor.Start, -1, TimeSide.Start);
+                var task = new GanttTask { Id = id, Name = string.Empty, Start = start, Finish = ScheduleRules.FinishFrom(work, start, 1), ParentId = anchor.ParentId };
+                AddLinked(editor, task, successor ? NextSibling(current, anchorId) : anchorId);
+                var dependency = new GanttDependency { PredecessorId = successor ? anchorId : id, SuccessorId = successor ? id : anchorId };
+                if (editor.FindDependency(dependency.Key) is null)
+                {
+                    editor.AddDependency(dependency);
+                }
+            },
+            date: Dates.Day(successor ? anchor.Finish : anchor.Start),
+            correction: GanttOperation.Command);
+    }
+
+    private static string? NextSibling(GanttSnapshot current, string id)
+    {
+        var row = current.RowOf(id);
+        var position = current.PositionAt(row);
+        return position < current.SiblingCountAt(row) ? current.Tasks[current.SiblingRowAt(row, position + 1)].Id : null;
+    }
+
+    private GanttTask? AnchorOf(GanttCommandContext context)
+    {
+        var current = Gantt.Snapshot;
+        return (context.Selection.ActiveTaskId is { } active) && (current.Find(active) is { } task) ? task : Ordered(context.Selection.TaskIds).FirstOrDefault() is { } first ? current.Find(first) : null;
+    }
+
+    private async Task AddAsync(Func<string, CommitPlan> plan)
+    {
         string id;
         try
         {
@@ -635,18 +738,20 @@ public sealed partial class MusselGanttView
             return;
         }
 
-        var task = new GanttTask
-        {
-            Id = id,
-            Name = string.Empty,
-            Start = current.Work.DayStart(day),
-            Finish = current.Work.DayEnd(day),
-            ParentId = anchor is not null ? anchor.ParentId : above?.ParentId
-        };
         GanttReason? refusal = null;
-        await WriteCoreAsync(() =>
+        await WriteCoreAsync(async () =>
         {
-            var planned = Plan(null, editor => editor.AddTask(task, anchor?.Id), correction: GanttOperation.Command);
+            var planned = plan(id);
+            if (Previews(planned))
+            {
+                if (await PreviewAsync(planned, () => plan(id)).ConfigureAwait(true) is not { } confirmed)
+                {
+                    return;
+                }
+
+                planned = confirmed;
+            }
+
             refusal = planned.Rejection;
             if (refusal is null)
             {
@@ -659,10 +764,10 @@ public sealed partial class MusselGanttView
             return;
         }
 
-        if (Gantt.Snapshot.Contains(task.Id))
+        if (Gantt.Snapshot.Contains(id))
         {
             Prepare();
-            await SetSelectionAsync(new GanttSelection { TaskIds = [task.Id], ActiveTaskId = task.Id, ActiveColumnId = NameColumnId() }).ConfigureAwait(true);
+            await SetSelectionAsync(new GanttSelection { TaskIds = [id], ActiveTaskId = id, ActiveColumnId = NameColumnId() }).ConfigureAwait(true);
             await PushSelectionAsync().ConfigureAwait(true);
         }
     }
@@ -706,7 +811,11 @@ public sealed partial class MusselGanttView
 
                     if (taskIds.Count > 0)
                     {
-                        editor.DeleteTasks(taskIds);
+                        KeepLinks(editor, taskIds, () =>
+                        {
+                            editor.DeleteTasks(taskIds);
+                            return [];
+                        });
                     }
                 });
             },
@@ -740,9 +849,9 @@ public sealed partial class MusselGanttView
         }
 
         List<string>? added = null;
-        var current = Gantt.Snapshot;
-        var before = (context.Selection.ActiveTaskId is { } active) && current.Contains(active) ? active : Ordered(context.Selection.TaskIds).FirstOrDefault();
-        var parentId = before is null ? LastShownTask(current)?.ParentId : current.Find(before)!.ParentId;
+        var anchor = AnchorOf(context);
+        var before = anchor?.Id;
+        var parentId = (anchor ?? LastShownTask(Gantt.Snapshot))?.ParentId;
         var result = await CommitAsync(
             GanttOperation.Paste,
             Int32.MaxValue,
@@ -750,7 +859,7 @@ public sealed partial class MusselGanttView
             false,
             () => Plan(
                 (parentId is not null) && !Allows(parentId, GanttTaskPermissions.Other) ? Reason(GanttReasonKind.NotAllowed) : null,
-                editor => added = TaskClipboard.Paste(editor, source, parentId, before, Gantt.NewTaskId),
+                editor => KeepLinks(editor, [], () => added = TaskClipboard.Paste(editor, source, parentId, before, Gantt.NewTaskId)),
                 correction: GanttOperation.Paste),
             async changes =>
             {

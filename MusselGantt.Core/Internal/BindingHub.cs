@@ -144,6 +144,8 @@ internal sealed class BindingHub(Gantt gantt)
 
     public BindingRefusal? CheckTaskId(string id) => Sides.Select(x => x.CheckTaskId(id)).FirstOrDefault(static x => x is not null);
 
+    public bool CanLink(string id) => Dependencies?.CheckTaskId(id) is null;
+
     public BindingRefusal? CheckResourceId(string id) => Sides.Select(x => x.CheckResourceId(id)).FirstOrDefault(static x => x is not null);
 
     public void Write(GanttChangedEventArgs e)

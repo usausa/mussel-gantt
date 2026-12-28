@@ -85,12 +85,13 @@ internal sealed class SnapshotDraft : IElementReader
         recheckedAll |= branch.recheckedAll;
     }
 
-    public (TaskTable Tasks, int Moves) Save() => (Tasks.Fork(), moves.Count);
+    public (TaskTable Tasks, int Moves, int Links) Save() => (Tasks.Fork(), moves.Count, linked.Count);
 
-    public void Restore((TaskTable Tasks, int Moves) saved)
+    public void Restore((TaskTable Tasks, int Moves, int Links) saved)
     {
         Tasks = saved.Tasks;
         moves.RemoveRange(saved.Moves, moves.Count - saved.Moves);
+        linked.RemoveRange(saved.Links, linked.Count - saved.Links);
     }
 
     public WorkCalendar WorkAt(int slot)
