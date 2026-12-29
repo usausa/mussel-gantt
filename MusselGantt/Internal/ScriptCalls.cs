@@ -289,6 +289,10 @@ internal sealed record ScriptDropItem(string? Value, string? Name, string? Color
 
 internal sealed record ScriptDependency(string PredecessorId, string SuccessorId, string Predecessor, string Successor, int Type, string Lag);
 
+internal sealed record ScriptLinkEnd(int Row, double Left, string Name, string? Path);
+
+internal sealed record ScriptLinkEnds(ScriptLinkEnd Active, IReadOnlyList<ScriptLinkEnd> Others);
+
 internal sealed record ScriptExportOptions
 {
     public int Frame { get; init; }
@@ -322,11 +326,14 @@ internal sealed record ScriptExportOptions
 [JsonSerializable(typeof(ScriptExternal))]
 [JsonSerializable(typeof(ScriptDependency))]
 [JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(ScriptLinkEnds))]
 [JsonSerializable(typeof(ScriptExportOptions))]
 internal sealed partial class ScriptJsonContext : JsonSerializerContext;
 
 internal static class ScriptJson
 {
+    public static string ToText(ScriptLinkEnds value) => JsonSerializer.Serialize(value, ScriptJsonContext.Default.ScriptLinkEnds);
+
     public static JsonElement ToElement(ScriptOptions value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptOptions);
 
     public static JsonElement ToElement(ScriptState value) => JsonSerializer.SerializeToElement(value, ScriptJsonContext.Default.ScriptState);

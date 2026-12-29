@@ -229,6 +229,29 @@ internal sealed class GanttIndicatorBlock : ComponentBase
     }
 }
 
+internal sealed class GanttLinkIndicators : ComponentBase
+{
+    private string? rendered;
+
+    [Parameter]
+    [EditorRequired]
+    public Func<string?> Ends { get; set; } = default!;
+
+    public void Refresh() => StateHasChanged();
+
+    protected override bool ShouldRender() => !String.Equals(Ends(), rendered, StringComparison.Ordinal);
+
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        rendered = Ends();
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "mussel-gantt-link-indicators");
+        builder.AddAttribute(2, "data-links", rendered);
+        builder.AddMarkupContent(3, "<div class=\"mussel-gantt-link-indicator\" data-edge=\"up\"></div><div class=\"mussel-gantt-link-indicator\" data-edge=\"down\"></div>");
+        builder.CloseElement();
+    }
+}
+
 internal sealed class GanttLoadBlock : ComponentBase
 {
     private const double Inset = 3;

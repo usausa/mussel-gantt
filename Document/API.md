@@ -44,9 +44,9 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ShowProgressLine` | `bool` | `false` | The progress line through the progress points of late and ahead tasks |
 | `ProgressDate` | `GanttProgressDate` | `StatusDate` | The time progress is judged at: `StatusDate`, or `Today`, which judges at the end of the working time of the day before today. Without the time, neither delays nor the line show |
 | `Markers` | `IReadOnlyList<GanttMarker>?` | `null` | Date markers, and periods when `Finish` is set: `Start`, `Finish`, `Text` (the label in the header and its tooltip) and `Color` (a CSS color; `null` uses the CSS variables) |
-| `TimeRange` | `GanttTimeRange?` | `null` | `Start` and `End` of the timeline; `null` runs from a year before the first task to a year after the last |
+| `TimeRange` | `GanttTimeRange?` | `null` | `Start` and `End` of the timeline; `null` runs from a year before the first task to a year after the last, and grows by a year when a scroll stops near an edge |
 | `ScrollPosition` | `GanttScrollPosition?` | `null` | `Date`, the time at the left of the timeline, and `Top` in pixels, applied when it changes or differs from the position `ScrollPositionChanged` reported |
-| `ShowOffscreenIndicators` | `bool` | `true` | A triangle at the edge of the timeline on the rows whose bar is out of view. A click scrolls to the bar |
+| `ShowOffscreenIndicators` | `bool` | `true` | A triangle at the edge of the timeline on the rows whose bar is out of view, and at the top and bottom edges for the rows linked to the active task. A click scrolls to the bar |
 | `SingleDayBars` | `bool` | `false` | Draws one-day tasks as bars instead of dots |
 | `BarLabels` | `GanttBarLabels` | `Progress \| Resources` | The text beside bars: the flags `Progress`, `Resources` and `Name`, or `None` |
 | `ShowDependencies` | `bool` | `true` | The dependency lines |
@@ -291,6 +291,7 @@ An immutable state of the gantt, readable from any thread.
 | `Violations`, `GetTaskViolations(taskId)` | `GanttViolation` values |
 | `GetScheduleStatus(taskId, asOf)`, `GetScheduleStatus(asOf)`, `GetLateTasks(asOf)` | Progress at the time `asOf` as `GanttScheduleStatus`, for a task or a group and for the whole schedule, and the late tasks in table order |
 | `GetTaskPath(taskId)` | `GanttTaskPath`: `Predecessors`, `DrivingPredecessors`, `Successors` and `DrivenSuccessors` in table order, `Dependencies` of the path and `DrivingDependencies`, the ones without slack. Empty for an unknown ID |
+| `GetScheduleReasons(taskId)` | `GanttScheduleReason` values: what sets the dates of the task. Empty for an unknown ID |
 | `GetCriticalPath(slackLimit, multipleCriticalPaths)` | `GanttCriticalPath`: `Tasks`, the critical tasks and groups in table order, `Dependencies`, the critical ones, `GetSlack(taskId)`, the total slack in working days with fractions (`null` for completed tasks and unknown IDs, the smallest slack of the descendants for groups), and `GetLateFinish(taskId)` (`null` for groups). Deadlines and upper and fixed constraints make the late finish earlier |
 | `GetMissedDeadlines()` | The tasks whose finish is after their deadline, in table order |
 | `CompareWith(baseline)` | `GanttBaselineComparison`: `GetBaseline(taskId)`, the task as it is in `baseline` (a group with the dates from its children there), and `GetVariance(taskId)`, a `GanttVariance` (`Start`, `Finish` and `Duration`) in working days with fractions, later being positive. The start and the finish count by the calendar of the task now, and the duration is the difference of the durations in the two snapshots. `null` for a task missing from either |
@@ -340,6 +341,7 @@ All are records, changed with `with`.
 `GanttIssue` comes from loading: `Severity` (`GanttIssueSeverity`: `Error` or `Warning`), `Kind` (`GanttIssueKind`: `DuplicateId`, `InvalidParent`, `MilestoneWithChildren`, `MissingDates`, `InvalidFinish`, `InvalidProgress`, `InvalidDependency`, `DuplicateDependency`, `GroupSuccessor`, `Cycle`, `LagOutOfRange`, `InvalidAssignment`, `InvalidCalendar`, `InvalidColor`, `UnreadableData`, `InvalidDeadline`, `InvalidConstraint`, `InvalidResourceParent` or `InvalidUnits`), `Message`, `TaskId`, `Dependency`, `ResourceId` and `Arguments`.  
 `GanttReason` comes with a refused commit and an export that is too large: `Kind` (`GanttReasonKind`: `Unreadable`, `OutOfRange`, `MissingTask`, `SelfOrFamily`, `Duplicate`, `Cycle`, `GroupSuccessor`, `FinishBeforeStart`, `Changed`, `Canceled`, `NotAllowed`, `TooLarge`, `App`, `FixedByConstraint` or `FixedByMode`), `Message` and `Arguments`. `App` carries the reason the app gave. `FixedByConstraint` and `FixedByMode` refuse moving a date that a fixed constraint or as soon as possible decides.  
 `GanttViolation` is a dependency or a constraint that a task does not keep: `TaskId`, `End` (`GanttTaskEnd`: `Start` or `Finish`), `Required`, the time the dependency or the constraint asks for, and `Dependency` or `Constraint`, the one that is broken (the other is `null`).  
+`GanttScheduleReason` is one of the things that set the dates of a task: `TaskId`, `Kind` (`GanttScheduleReasonKind`: `Predecessor`, `Constraint`, `Child`, `Manual`, `Started` or `AsPlaced`), `End` (`GanttTaskEnd`), `Date`, the time it sets, and `Dependency`, `Constraint` or `ChildId`, the one behind it (the others are `null`).  
 `GanttScheduleStatus` is progress at a time: `State` (`GanttScheduleState`: `OnSchedule`, `Late` or `Ahead`), `ExpectedProgress` (the working days from the start to the time over the duration, rounded down to a whole percent), `Days` (the working days between the progress point and the time, which keep growing after the finish) and `Reason` (`GanttLateReason`: `Start`, `Progress` or `Finish`, only when late).
 
 ## 💾 JSON
@@ -387,6 +389,7 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `Issues`, `Violations`, `ConstraintViolations` | Format strings for each `GanttIssueKind`, for each end of a dependency violation, and for each type of a constraint violation (`{0}` the date, `{1}` the name of the type) |
 | `LateReasons`, `LateFormat` | The name of each `GanttLateReason`, and the format that adds the working days late to it (`{0} ({1})`) |
 | `BaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish variance {2})`: the dates and the finish variance), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
+| `ScheduleReasonsFormat`, `ChildReasonFormat`, `StartedReasonText` | The line of tooltips with what sets the dates (`Scheduling factors: {0}`), a child of a group in it (`{0} ({1})`: the number of the child and the name of the start or finish column), and a task in progress in it |
 | `Commands`, `Columns`, `DependencyTypes`, `Modes`, `ConstraintTypes` | Display names by command name, by column kind, by dependency type, by mode and by constraint type |
 | `TotalRowName`, `UnassignedRowName` | The names of the total row and of the unassigned row of the resource view |
 | `WorkingDayUnit`, `CalendarDayUnit`, `WorkingHourUnit`, `WorkingMinuteUnit` | The units of durations and lags, written and read |
@@ -470,6 +473,7 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | `mussel-gantt-marker-line`, `mussel-gantt-marker-flag`, `mussel-gantt-period`, `mussel-gantt-period-flag` | Date markers and their labels, and periods and their labels |
 | `mussel-gantt-late`, `mussel-gantt-diamond-late`, `mussel-gantt-late-mark`, `mussel-gantt-progress-line` | The stripes of late bars, circles and milestones, the "!" in progress cells, and the progress line |
 | `mussel-gantt-indicator` with `data-side` | An off-screen indicator, with `left` or `right` while it shows |
+| `mussel-gantt-link-indicator` with `data-edge` | The indicator of linked rows at the top (`up`) or bottom (`down`) edge, with `data-row` while it shows and the number in `data-count` when there are two or more |
 | `mussel-gantt-reason`, `mussel-gantt-popup`, `mussel-gantt-menu`, `mussel-gantt-dialog`, `mussel-gantt-preview` | Floating parts. The band of the change preview holds `mussel-gantt-preview-text` and `mussel-gantt-preview-buttons` with `mussel-gantt-preview-confirm` and `mussel-gantt-preview-cancel` |
 
 ## ⚠️ Limits

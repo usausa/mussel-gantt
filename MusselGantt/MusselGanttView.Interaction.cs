@@ -407,6 +407,10 @@ public sealed partial class MusselGanttView
         {
             StateHasChanged();
         }
+        else
+        {
+            linkIndicators?.Refresh();
+        }
 
         var ticket = ++selectionTicket;
         _ = NotifySelectionAsync(ticket);

@@ -29,6 +29,14 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private const double AssumedWidth = 1600;
 
+    private const double MaxTimelineWidth = 1 << 22;
+
+    private const double EdgeShare = 0.25;
+
+    private const int EdgeDays = 183;
+
+    private const int ReasonLimit = 10;
+
     private const int DefaultPaletteSize = 8;
 
     private static readonly TimeSpan InitialLead = TimeSpan.FromHours(2);
@@ -78,6 +86,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private GanttScrollPosition? reportedPosition;
 
     private GanttScrollPosition? shownPosition;
+
+    private DateOnly? extendedStart;
+
+    private DateOnly? extendedEnd;
 
     private GanttScrollPosition? startPosition;
 
@@ -841,7 +853,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             totalRow = null;
         }
 
-        var barOptions = ((current.Resources, current.CalendarIndex), (Axis, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, shownPreview);
+        var barOptions = ((current.Resources, current.CalendarIndex), (Axis, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, showTaskPath, shownPreview);
         if (barRows.Begin(colors, barOptions))
         {
             totalBar = null;
@@ -1013,9 +1025,51 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         {
             start = AddYears(StartDayOf(current), -1);
             end = AddYears(FinishDayOf(current), 1);
+            var room = MaxTimelineDays - (end.DayNumber - start.DayNumber + 1);
+            start = Earlier(start, extendedStart, ref room);
+            end = Later(end, extendedEnd, ref room);
         }
 
         return new TimeAxis(start, end.DayNumber - start.DayNumber + 1, dayWidth);
+    }
+
+    private int MaxTimelineDays => (int)(MaxTimelineWidth / ClampDayWidth(ShownMaxDayWidth));
+
+    private static DateOnly Earlier(DateOnly date, DateOnly? wanted, ref int room)
+    {
+        var days = Math.Clamp(date.DayNumber - (wanted ?? date).DayNumber, 0, Math.Max(0, room));
+        room -= days;
+        return date.AddDays(-days);
+    }
+
+    private static DateOnly Later(DateOnly date, DateOnly? wanted, ref int room)
+    {
+        var days = Math.Clamp((wanted ?? date).DayNumber - date.DayNumber, 0, Math.Max(0, room));
+        room -= days;
+        return date.AddDays(days);
+    }
+
+    private bool ExtendTimeRange(double left, double shownDays)
+    {
+        if (((TimeRange is { } range) && (range.End >= range.Start)) || !ShowsTimeline)
+        {
+            return false;
+        }
+
+        var near = Math.Min(shownDays * EdgeShare, EdgeDays);
+        var start = Axis.Origin;
+        var end = start.AddDays(Axis.DayCount - 1);
+        var room = MaxTimelineDays - Axis.DayCount;
+        var before = left - start.DayNumber < near ? Earlier(start, AddYears(start, -1), ref room) : start;
+        var after = end.DayNumber + 1 - (left + shownDays) < near ? Later(end, AddYears(end, 1), ref room) : end;
+        if ((before == start) && (after == end))
+        {
+            return false;
+        }
+
+        extendedStart = before == start ? extendedStart : before;
+        extendedEnd = after == end ? extendedEnd : after;
+        return true;
     }
 
     private DateOnly StartDayOf(GanttSnapshot current) => current.Start is { } start ? Dates.Day(start) : today;
@@ -1082,6 +1136,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             firstDate = null;
             lastDate = null;
             startPosition = null;
+            extendedStart = null;
+            extendedEnd = null;
         }
     }
 

@@ -5,7 +5,7 @@ import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll, aimAxis,
-    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, visibleUnits, indicatorSide,
+    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, visibleUnits, indicatorSide, parseLinkEnds, linkEdge,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
@@ -336,6 +336,42 @@ test('the indicator points to the side where the whole bar is out of view', () =
     assert.equal(indicatorSide(300, 340, 100, 300), 'right');
     assert.equal(indicatorSide(500, 540, 100, 300), 'right');
     assert.equal(indicatorSide(0, 40, 100, 100), null);
+});
+
+test('the linked rows out of view are counted by the edge they are behind', () => {
+    const ends = parseLinkEnds(JSON.stringify({
+        active: { row: 10, left: 100, name: 'active' },
+        others: [
+            { row: 2, left: 20, name: 'far', path: 'M50 50H62V210H100' },
+            { row: 5, left: 40, name: 'near', path: 'M70 110H82V210H100' },
+            { row: 30, left: 200, name: 'below', path: 'M140 210H152V610H200' }
+        ]
+    }));
+    const top = x => x * 20;
+    const bottom = x => (x + 1) * 20;
+
+    assert.deepEqual(linkEdge(ends, 'up', 150, top, bottom), { row: 5, left: 40, x: 82, names: ['near', 'far'] });
+    assert.deepEqual(linkEdge(ends, 'up', 119, top, bottom), { row: 2, left: 20, x: 62, names: ['far'] });
+    assert.deepEqual(linkEdge(ends, 'up', 120, top, bottom).names, ['near', 'far']);
+    assert.equal(linkEdge(ends, 'up', 59, top, bottom), null);
+    assert.deepEqual(linkEdge(ends, 'down', 600, top, bottom), { row: 30, left: 200, x: 152, names: ['below'] });
+    assert.equal(linkEdge(ends, 'down', 601, top, bottom), null);
+});
+
+test('the active task counts when it is out of view and takes the line that crosses the edge', () => {
+    const ends = parseLinkEnds(JSON.stringify({
+        active: { row: 10, left: 100, name: 'active' },
+        others: [
+            { row: 2, left: 20, name: 'above', path: 'M50 50H62V210H100' },
+            { row: 30, left: 200, name: 'below', path: 'M140 210H152V610H200' }
+        ]
+    }));
+    const top = x => x * 20;
+    const bottom = x => (x + 1) * 20;
+
+    assert.deepEqual(linkEdge(ends, 'up', 400, top, bottom), { row: 10, left: 100, x: 152, names: ['active', 'above'] });
+    assert.deepEqual(linkEdge(ends, 'up', 700, top, bottom), { row: 30, left: 200, x: 152, names: ['below', 'active', 'above'] });
+    assert.equal(parseLinkEnds(''), null);
 });
 
 test('the run that holds a row is found in the sorted runs', () => {
@@ -970,4 +1006,85 @@ test('an image dropped while it is built is not kept', async () => {
     assert.equal(view.takeExport(1).size, 5);
     assert.equal(view.takeExport(1).size, 0);
     assert.equal(view.exports.size, 0);
+});
+
+function scrollView(t) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const view = Object.create(GanttView.prototype);
+    const place = { origin: 1000, dayWidth: 20 };
+    const calls = [];
+    Object.assign(view, {
+        scroller: { scrollLeft: 0, scrollTop: 0, clientWidth: 1000 },
+        settled: null,
+        unsettled: false,
+        data: () => place,
+        tableWidth: () => 200,
+        call: (...args) => calls.push(args)
+    });
+    const stop = (left, top = 0) => {
+        view.scroller.scrollLeft = left;
+        view.scroller.scrollTop = top;
+        view.settleScroll();
+        t.mock.timers.tick(150);
+        return calls.pop();
+    };
+    return { view, place, calls, stop };
+}
+
+test('a stop tells the shown days only when the view moved sideways', t => {
+    const { place, stop } = scrollView(t);
+
+    assert.deepEqual(stop(0), ['ScrolledAsync', 1000, 0, 0, 40]);
+    assert.deepEqual(stop(0, 60), ['ScrolledAsync', 1000, 0, 60, 0]);
+    assert.deepEqual(stop(100, 60), ['ScrolledAsync', 1000, 5, 60, 40]);
+
+    place.origin = 635;
+
+    assert.deepEqual(stop(7400, 60), ['ScrolledAsync', 635, 370, 60, 0]);
+});
+
+for (const name of ['drag', 'linking', 'external', 'zoom']) {
+    test(`a stop during the ${name} waits for its end`, t => {
+        const { view, calls, stop } = scrollView(t);
+        view[name] = {};
+
+        assert.deepEqual(stop(100), ['ScrolledAsync', 1000, 5, 0, 0]);
+
+        view[name] = null;
+        view.settleAgain();
+        t.mock.timers.tick(150);
+        assert.deepEqual(calls, [['ScrolledAsync', 1000, 5, 0, 40]]);
+
+        view.settleAgain();
+        t.mock.timers.tick(150);
+        assert.equal(calls.length, 1);
+    });
+}
+
+test('the end of a drag, a connection, a drop and a zoom looks at the edges again', t => {
+    globalThis.cancelAnimationFrame = () => {};
+    t.after(() => delete globalThis.cancelAnimationFrame);
+    const list = { remove() {}, removeProperty() {} };
+    let count = 0;
+    const view = Object.assign(Object.create(GanttView.prototype), {
+        root: { classList: list, querySelectorAll: () => [] },
+        scroller: { classList: list, style: list },
+        drawOverlay() {},
+        settleAgain: () => { count++; }
+    });
+
+    view.drag = { kind: 'bar' };
+    view.finishDrag();
+    assert.equal(count, 1);
+
+    view.linking = {};
+    view.cancelLinking();
+    assert.equal(count, 2);
+
+    view.finishExternal({ ask: {} });
+    assert.equal(count, 3);
+
+    view.zoom = {};
+    view.endZoom();
+    assert.equal(count, 4);
 });

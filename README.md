@@ -62,7 +62,7 @@ The `Example` project shows the main features on Server and WebAssembly: a basic
 | Theme | CSS variables shared with the Mussel family (`--mussel-primary-text`, `--mussel-grid-line` and more), `--mussel-gantt-*` for the gantt, and the dark `mussel-dark` |
 | Colors | By group, by task or by resource, with automatic colors from a palette, a legend made by the app, and styles chosen by classes from a function and task states |
 | Bars | Bars with their progress, groups, milestones, dots for one-day tasks, dashed manual tasks, stripes on late tasks, labels beside them, a baseline over each bar, deadlines and constraint marks |
-| Timeline | Two levels of scale from years to days, and to hours and 15 minutes at the hour precision, non-working days and hours, the days off of other calendars in their rows, today, the status date, the progress line, date markers and periods, the task path, and the critical path with slack |
+| Timeline | Two levels of scale from years to days, and to hours and 15 minutes at the hour precision, non-working days and hours, the days off of other calendars in their rows, today, the status date, the progress line, date markers and periods, the task path, the critical path with slack, and indicators for bars and linked tasks out of view |
 | Resource view | Resources and teams as rows with their tasks under them, the unassigned tasks, bars stacked in collapsed rows, the load by the unit of the scale, and overallocation in red |
 | Table | Columns that can be resized, hidden and frozen, row or WBS numbers, indentation, a total row, and columns of slack, baseline dates, variances, deadlines and constraints |
 

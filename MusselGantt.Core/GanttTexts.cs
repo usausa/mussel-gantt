@@ -171,6 +171,9 @@ public sealed record GanttTexts
         LateFormat = "{0} ({1})",
         BaselineFormat = "Baseline: {0} – {1} (finish variance {2})",
         MissedDeadlineFormat = "{0} (missed by {1})",
+        ScheduleReasonsFormat = "Scheduling factors: {0}",
+        ChildReasonFormat = "{0} ({1})",
+        StartedReasonText = "In progress",
         CellInputLabel = "Cell input",
         UnreadCellsFormat = "Cells that couldn't be read: {0}",
         DependencyTitle = "Task Dependency",
@@ -238,6 +241,12 @@ public sealed record GanttTexts
     public string? BaselineFormat { get; init; }
 
     public string? MissedDeadlineFormat { get; init; }
+
+    public string? ScheduleReasonsFormat { get; init; }
+
+    public string? ChildReasonFormat { get; init; }
+
+    public string? StartedReasonText { get; init; }
 
     public string? CellInputLabel { get; init; }
 

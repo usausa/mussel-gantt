@@ -46,6 +46,19 @@ internal static class ConstraintRules
         _ => null
     };
 
+    public static DateTime? Meeting(WorkCalendar work, GanttTask task, GanttConstraint constraint)
+    {
+        try
+        {
+            var date = Effective(work, task, constraint);
+            return work.Compare(EndOf(constraint.Type) == GanttTaskEnd.Start ? task.Start : task.Finish, date) == 0 ? date : null;
+        }
+        catch (GanttException)
+        {
+            return null;
+        }
+    }
+
     public static GanttViolation? Check(WorkCalendar work, GanttTask task)
     {
         if (task.Constraint is not { } constraint)

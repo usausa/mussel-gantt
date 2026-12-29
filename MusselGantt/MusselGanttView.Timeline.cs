@@ -76,7 +76,21 @@ public sealed partial class MusselGanttView
             builder.AddComponentParameter(2, nameof(GanttIndicatorBlock.RowHeight), RowHeight);
             builder.CloseComponent();
         }
+
+        if (ShowDependencies && !ByResource)
+        {
+            builder.OpenComponent<GanttLinkIndicators>(3);
+            builder.AddComponentParameter(4, nameof(GanttLinkIndicators.Ends), linkEndsText ??= LinkEnds);
+            builder.AddComponentReferenceCapture(5, value => linkIndicators = (GanttLinkIndicators)value);
+            builder.CloseComponent();
+        }
     };
+
+    private Func<string?>? linkEndsText;
+
+    private GanttLinkIndicators? linkIndicators;
+
+    private ((RowLayout Layout, TimeAxis Axis, bool Hourly, int RowHeight, bool SingleDayBars, double BarHeight, string Id) Key, string? Text)? linkEnds;
 
     private readonly KeptContents<GanttLink, LineInputs, LinkData> links = new();
 
@@ -525,6 +539,66 @@ public sealed partial class MusselGanttView
         return (data.High + Geometry.LineOut < left) || (data.Low - Geometry.LineOut > right) ? null : new LinkItem(link.Dependency, data);
     }
 
+    private string? LinkEnds()
+    {
+        if (Selection.ActiveTaskId is not { } id)
+        {
+            return null;
+        }
+
+        var key = (layout, Axis, Hourly, RowHeight, SingleDayBars, barHeight, id);
+        if ((linkEnds is not { } kept) || (kept.Key != key))
+        {
+            kept = (key, CreateLinkEnds(id));
+            linkEnds = kept;
+        }
+
+        return kept.Text;
+    }
+
+    private string? CreateLinkEnds(string id)
+    {
+        if ((snapshot.RowOf(id) is not (>= 0 and var row)) || (layout.AnchorOf(row) is not (>= 0 and var index)))
+        {
+            return null;
+        }
+
+        var others = new List<ScriptLinkEnd>();
+        var seen = new HashSet<int> { index };
+        var end = row + snapshot.SizeAt(row);
+        for (var member = row; member < end; member++)
+        {
+            if (layout.AnchorOf(member) != index)
+            {
+                continue;
+            }
+
+            foreach (var link in snapshot.IncomingAt(member))
+            {
+                AddEnd(link, link.From);
+            }
+
+            foreach (var link in snapshot.OutgoingAt(member))
+            {
+                AddEnd(link, link.To);
+            }
+        }
+
+        return others.Count == 0 ? null : ScriptJson.ToText(new ScriptLinkEnds(EndAt(index, null), others));
+
+        void AddEnd(GanttLink link, int slot)
+        {
+            var other = layout.AnchorOf(snapshot.RowOf(slot));
+            if ((other >= 0) && seen.Add(other))
+            {
+                others.Add(EndAt(other, LinkIn(link, Double.NegativeInfinity, Double.PositiveInfinity)!.Value.Data.Path));
+            }
+        }
+    }
+
+    private ScriptLinkEnd EndAt(int index, string? path) =>
+        new(index, Math.Round(EndX(snapshot, layout[index], false), 2), snapshot.Tasks[layout[index]].Name, path);
+
     private LinkData CreateLink(GanttLink link, int from, int to, LineInputs inputs)
     {
         var half = RowHeight / 2.0;
@@ -746,7 +820,8 @@ public sealed partial class MusselGanttView
         }
 
         var violations = snapshot.SizeAt(row) > 1 ? [] : snapshot.GetTaskViolations(task.Id);
-        var inputs = InputsOf(task, row) with { Rows = violations.IsEmpty ? null : snapshot.Index.Rows, Tooltip = TooltipText?.Invoke(task) };
+        var tooltip = TooltipText?.Invoke(task);
+        var inputs = InputsOf(task, row) with { Rows = violations.IsEmpty ? null : snapshot.Index.Rows, Tooltip = tooltip, Reasons = showTaskPath && (tooltip is null) ? ReasonsLine(task) : null };
         return barRows.TryKeep(task.Id, inputs, out data) ? data : barRows.Add(task.Id, inputs, CreateBarRow(task, row, inputs, violations));
     }
 
@@ -825,7 +900,7 @@ public sealed partial class MusselGanttView
             Progress = task.Progress,
             Color = ColorValue(inputs.Color),
             Label = label,
-            Tooltip = inputs.Tooltip ?? Tooltip(task, row, duration, resources, violations, status, slack, compared),
+            Tooltip = inputs.Tooltip ?? Tooltip(task, row, duration, resources, violations, status, slack, compared, inputs.Reasons),
             StartDay = place.StartValue(task),
             FinishDay = place.FinishValue(task),
             Calendar = group ? null : CalendarKey(snapshot.WorkAt(row)),
@@ -924,7 +999,7 @@ public sealed partial class MusselGanttView
         static StringBuilder Separate(StringBuilder text) => text.Length > 0 ? text.Append(' ') : text;
     }
 
-    private string Tooltip(GanttTask task, int row, double duration, string resources, ImmutableArray<GanttViolation> violations, GanttScheduleStatus? status, double? slack, GanttBaselineComparison? compared)
+    private string Tooltip(GanttTask task, int row, double duration, string resources, ImmutableArray<GanttViolation> violations, GanttScheduleStatus? status, double? slack, GanttBaselineComparison? compared, string? reasons)
     {
         var builder = new StringBuilder(task.Name);
         builder.Append('\n').Append(DateTimeText(task.Start, task.Kind == GanttTaskKind.Milestone)).Append(" – ").Append(DateTimeText(task.Finish, true));
@@ -943,6 +1018,11 @@ public sealed partial class MusselGanttView
         foreach (var violation in violations)
         {
             builder.Append('\n').Append(ViolationText(violation));
+        }
+
+        if (reasons is not null)
+        {
+            builder.Append('\n').Append(reasons);
         }
 
         if (LateLine(status) is { } late)
@@ -971,6 +1051,49 @@ public sealed partial class MusselGanttView
         }
 
         return builder.ToString();
+    }
+
+    private string? ReasonsLine(GanttTask task)
+    {
+        var options = Gantt.EffectiveOptions;
+        var dependencies = new List<GanttDependency>();
+        var items = new List<string>();
+        var reasons = snapshot.GetScheduleReasons(task.Id);
+        foreach (var reason in reasons.Take(ReasonLimit))
+        {
+            switch (reason)
+            {
+                case { Dependency: { } dependency }:
+                    dependencies.Add(dependency);
+                    break;
+                case { Constraint: { } constraint }:
+                    items.Add(options.ConstraintTypeName(constraint.Type, uiCulture));
+                    break;
+                case { ChildId: { } childId }:
+                    items.Add(TextFormats.Fill(options.Text(uiCulture, static x => x.ChildReasonFormat), TextFormats.Number(snapshot, childId, Numbering), options.ColumnName(reason.End == GanttTaskEnd.Start ? GanttColumnKind.Start : GanttColumnKind.Finish, uiCulture)));
+                    break;
+                case { Kind: GanttScheduleReasonKind.Manual }:
+                    items.Add(options.ModeName(task.Mode, uiCulture));
+                    break;
+                case { Kind: GanttScheduleReasonKind.Started }:
+                    items.Add(options.Text(uiCulture, static x => x.StartedReasonText));
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        if (dependencies.Count > 0)
+        {
+            items.Insert(0, TextFormats.Predecessors(snapshot, dependencies, Numbering, language));
+        }
+
+        if (reasons.Length > ReasonLimit)
+        {
+            items.Add("…");
+        }
+
+        return TextFormats.Fill(options.Text(uiCulture, static x => x.ScheduleReasonsFormat), String.Join(language.ListSeparator, items));
     }
 
     private readonly record struct ChartFrame(int FirstDay, int LastDay, int FirstRow, int LastRow, double Height, LinkMarkers Arrows, string Hatch, TaskPathView? Path);

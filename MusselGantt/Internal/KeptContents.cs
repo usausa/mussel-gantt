@@ -2,7 +2,7 @@ namespace MusselGantt.Internal;
 
 using System.Diagnostics.CodeAnalysis;
 
-internal readonly record struct TaskInputs(TaskNode Node, RowTable? Rows, GanttTaskColor Color, GanttTaskPermissions Permissions, string? Classes, string? Tooltip, CriticalState Critical);
+internal readonly record struct TaskInputs(TaskNode Node, RowTable? Rows, GanttTaskColor Color, GanttTaskPermissions Permissions, string? Classes, string? Tooltip, CriticalState Critical, string? Reasons = null);
 
 internal readonly record struct LineInputs(TaskNode From, TaskNode To, int FromTop, int ToTop, bool Critical);
 

@@ -1,5 +1,7 @@
 const ZoomSettle = 150;
 const ScrollSettle = 150;
+const LinkNameLimit = 10;
+const IndicatorSelector = '.mussel-gantt-indicator, .mussel-gantt-link-indicator';
 const WheelStep = 1.1;
 const KeyZoomStep = 1.25;
 const DragThreshold = 4;
@@ -201,6 +203,41 @@ export function indicatorSide(left, right, viewLeft, viewRight) {
     }
 
     return left >= viewRight ? 'right' : null;
+}
+
+export function parseLinkEnds(text) {
+    if (!text) {
+        return null;
+    }
+
+    const { active, others } = JSON.parse(text);
+    const lines = others.map(x => pathPoints(x.path));
+    return { targets: [{ ...active, lines }, ...others.map((x, i) => ({ ...x, lines: [lines[i]] }))] };
+}
+
+export function linkEdge(ends, side, edge, topOf, bottomOf) {
+    const up = side === 'up';
+    const found = ends.targets
+        .filter(x => up ? bottomOf(x.row) <= edge : topOf(x.row) >= edge)
+        .sort((x, y) => up ? y.row - x.row : x.row - y.row);
+    if (found.length === 0) {
+        return null;
+    }
+
+    const [{ row, left, lines }] = found;
+    const crossing = lines.find(x => crossingX(x, edge) !== null);
+    const x = crossing ? crossingX(crossing, edge) : lines[0].reduce((x, y) => Math.abs(y.y - edge) < Math.abs(x.y - edge) ? y : x).x;
+    return { row, left, x, names: found.map(x => x.name) };
+}
+
+function crossingX(points, edge) {
+    for (let i = 1; i < points.length; i++) {
+        if ((points[i - 1].y < edge) !== (points[i].y < edge)) {
+            return points[i].x;
+        }
+    }
+
+    return null;
 }
 
 export function anchoredTop(top, from, to, rowHeight, height) {
@@ -2202,11 +2239,20 @@ export class GanttView {
         this.textSize = BaseTextSize;
         this.barHeight = BarRatio;
         this.top = 0;
+        this.settled = null;
+        this.unsettled = false;
+        this.linkEnds = null;
         this.anchor = root.dataset.anchor;
         this.target = null;
         this.mac =/Mac|iPhone|iPad/.test(navigator.platform ?? '');
-        this.observer = new MutationObserver(() => this.rendered());
-        this.observer.observe(root, { attributes: true, attributeFilter: ['data-render'] });
+        this.observer = new MutationObserver(records => {
+            if (records.some(x => x.attributeName === 'data-render')) {
+                this.rendered();
+            } else {
+                this.placeIndicators();
+            }
+        });
+        this.observer.observe(root, { attributes: true, attributeFilter: ['data-render', 'data-links'], subtree: true });
         this.resizer = new ResizeObserver(() => {
             this.measureText();
             this.layout();
@@ -2492,11 +2538,29 @@ export class GanttView {
             });
         }
 
+        this.settleScroll();
+    }
+
+    settleScroll() {
         clearTimeout(this.scrollTimer);
         this.scrollTimer = setTimeout(() => {
             const d = this.data();
-            this.call('ScrolledAsync', d.origin, this.scroller.scrollLeft / d.dayWidth, this.scroller.scrollTop);
+            const left = this.scroller.scrollLeft / d.dayWidth;
+            this.unsettled = !!(this.drag || this.linking || this.external || this.zoom);
+            let shown = 0;
+            if (!this.unsettled) {
+                shown = Math.abs(d.origin + left - this.settled) * d.dayWidth < 1 ? 0 : Math.max(0, this.scroller.clientWidth - this.tableWidth()) / d.dayWidth;
+                this.settled = d.origin + left;
+            }
+
+            this.call('ScrolledAsync', d.origin, left, this.scroller.scrollTop, shown);
         }, ScrollSettle);
+    }
+
+    settleAgain() {
+        if (this.unsettled) {
+            this.settleScroll();
+        }
     }
 
     followTarget() {
@@ -2554,6 +2618,53 @@ export class GanttView {
                 item.dataset.side = side;
             } else {
                 delete item.dataset.side;
+            }
+        }
+
+        this.placeLinkIndicators(layer, left, right - left);
+    }
+
+    placeLinkIndicators(layer, left, width) {
+        const holder = layer.querySelector('.mussel-gantt-link-indicators');
+        const text = holder?.dataset.links ?? '';
+        if (text !== this.linkEnds?.text) {
+            this.linkEnds = { text, ends: parseLinkEnds(text) };
+        }
+
+        const { ends } = this.linkEnds;
+        const d = this.data();
+        const top = this.scroller.scrollTop;
+        const bottom = top + Math.max(0, this.scroller.clientHeight - (d.rowHeight * 2));
+        for (const item of holder?.children ?? []) {
+            const side = item.dataset.edge;
+            const found = ends && (width > 0) && (bottom > top)
+                ? linkEdge(ends, side, side === 'up' ? top : bottom, x => this.rowTop(x, d), x => this.rowBottom(x, d))
+                : null;
+            if (!found) {
+                if (item.dataset.row) {
+                    delete item.dataset.row;
+                }
+
+                continue;
+            }
+
+            const count = found.names.length;
+            const values = { row: `${found.row}`, left: `${found.left}`, count: count > 1 ? `${count}` : '' };
+            for (const [name, value] of Object.entries(values)) {
+                if (item.dataset[name] !== value) {
+                    item.dataset[name] = value;
+                }
+            }
+
+            const title = count > LinkNameLimit ? [...found.names.slice(0, LinkNameLimit), '\u2026'].join('\n') : found.names.join('\n');
+            if (item.title !== title) {
+                item.title = title;
+            }
+
+            const x = `clamp(var(--mussel-gantt-link-indicator-inset), ${Math.round(found.x - left)}px, calc(100% - var(--mussel-gantt-link-indicator-inset)))`;
+            if (item.dataset.x !== x) {
+                item.dataset.x = x;
+                item.style.marginLeft = x;
             }
         }
     }
@@ -2843,6 +2954,7 @@ export class GanttView {
         }
 
         this.zoom = null;
+        this.settleAgain();
         for (const element of this.root.querySelectorAll('.mussel-gantt-scale, .mussel-gantt-chart')) {
             element.style.transform = '';
             element.style.transformOrigin = '';
@@ -3611,7 +3723,7 @@ export class GanttView {
 
         if (this.preview) {
             e.preventDefault();
-            const indicator = e.target.closest('.mussel-gantt-indicator');
+            const indicator = e.target.closest(IndicatorSelector);
             if (indicator) {
                 this.startPress(e, false, this.indicatorHit(indicator), false);
             }
@@ -3647,7 +3759,7 @@ export class GanttView {
             return;
         }
 
-        const indicator = e.target.closest('.mussel-gantt-indicator');
+        const indicator = e.target.closest(IndicatorSelector);
         if (indicator) {
             if (this.isEditing()) {
                 this.commitEdit(null, true);
@@ -4809,6 +4921,7 @@ export class GanttView {
         this.layers?.targets?.replaceChildren();
         this.layers?.temp?.replaceChildren();
         this.drawOverlay();
+        this.settleAgain();
         return drag;
     }
 
@@ -5420,6 +5533,7 @@ export class GanttView {
         this.layers?.temp?.replaceChildren();
         this.layers?.targets?.replaceChildren();
         this.drawOverlay();
+        this.settleAgain();
         return true;
     }
 
@@ -5682,6 +5796,7 @@ export class GanttView {
         clearTimeout(ex.ask.timer);
         ex.tag?.remove();
         this.root.classList.remove('mussel-gantt-receiving', 'mussel-gantt-placing', 'mussel-gantt-refusing');
+        this.settleAgain();
     }
 
     leaveExternal() {
@@ -8014,7 +8129,7 @@ export class GanttView {
             return;
         }
 
-        const indicator = e.target.closest('.mussel-gantt-indicator');
+        const indicator = e.target.closest(IndicatorSelector);
         if (indicator) {
             this.focus();
             this.startPress(e, true, this.indicatorHit(indicator), false);

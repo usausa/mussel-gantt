@@ -199,6 +199,28 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheEdgeOfTheLinkedRowsWorksWhileThePreviewWaits(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await TurnOnPreviewAsync(sample);
+        await sample.RevealAsync("api");
+        await sample.Cell("api", "Name").ClickAsync();
+        var shape = await sample.ShapeAsync("api");
+        await sample.DragAsync(X(shape), Y(shape), X(shape) + (3 * await sample.NumberAsync("day-width")), Y(shape));
+        await Expect(Preview(sample)).ToBeVisibleAsync();
+        var row = Int32.Parse(await sample.Row("review").GetAttributeAsync("aria-rowindex") ?? "0", CultureInfo.InvariantCulture) - 2;
+        var height = await sample.NumberAsync("row-height");
+        await sample.Page.SetViewportSizeAsync(1280, 400);
+        await sample.ScrollToAsync((await sample.ScrollAsync())[0], (row + 2) * height);
+
+        await sample.Page.Locator($".mussel-gantt-link-indicator[data-edge='up'][data-row='{row}']").ClickAsync();
+
+        await sample.Page.WaitForFunctionAsync("top => Math.abs(document.querySelector('.mussel-gantt-scroller').scrollTop - top) < 1", row * height);
+        await Expect(Preview(sample)).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task ThePreviewTakesThePlaceOfTheShadowsAndTheirLines(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);

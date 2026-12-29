@@ -641,12 +641,17 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 - A click or a tap scrolls to the bar as going to the selected task does (its start 2 days, or 2 hours in the hour precision, from the left edge), without changing the selection and without a click event. A long press on touch does the same, and dragging from it pans. It takes no focus; from the keyboard, going to the selected task does the same
 - It hides while a bar is dragged, a task is drawn on the empty row, a dependency is created or reconnected, and while zooming, and it is not exported. It shows in a read-only view
 - The `ShowOffscreenIndicators` parameter turns it off (on by default). Its color and size are CSS variables (Colors), and its hit area is wider on touch
+- When rows linked to the active task by a dependency are wholly above or below the visible rows, a ▲ shows at the top edge or a ▼ at the bottom edge of the timeline, one at each edge, with the number of the rows when there are two or more. The active task counts too when its own row is out of view. A row inside a collapsed group counts as the row of the group, a collapsed active group counts the dependencies of the tasks inside, and rows hidden by the filter do not count. Added in 2.7.0
+- The ▲ or ▼ is where the line of the nearest row crosses the edge, and keeps to the corner when that place is out of view to the side. Hovering shows the names of the tasks from the nearest, up to 10. A click, a tap or a long press goes to the nearest row and its bar, placed as for ◀ and ▶, without changing the selection
+- ▲ and ▼ follow `ShowOffscreenIndicators` too, hide at the same times as ◀ and ▶, and do not show with the dependency lines off, in the resource view or in the export
 
 ### Time range
 
 - By default the range is from the start to the finish of all the tasks (today without tasks), plus one year before and one year after. The range follows the tasks, and when it grows to the left, the visible days stay where they are
 - When a parameter of the view sets the range, only that range is drawn. Bars reaching outside it are cut at its edges
-- A drag does not change the range before the release (Dragging bars)
+- Without that parameter, when a sideways scroll stops near an edge of the range (within a quarter of the visible width, 183 days at most), the range grows by one year on that side and the visible days stay where they are. No event reports it. What was added stays while the tasks change, and goes when the view gets another `Gantt`. Added in 2.7.0
+- The range grows up to 4,194,304 pixels wide, counted at the largest day width of the view (65,536 days at 64 pixels, 1,213 days at 3,456 pixels in the hour precision), so zooming in does not go over it. The year before and after the tasks is always there, even beyond that width
+- A drag does not change the range before the release (Dragging bars). A scroll that stops near an edge during a drag or a zoom adds the year when it ends
 
 ### Non-working days and hours
 
@@ -890,7 +895,9 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - A dependency without slack (the date it asks for is the date the task has) is a solid line, and one with slack a light dashed line. The driving predecessors are the tasks reached back through dependencies without slack, and the driven successors are the tasks that dependencies without slack push (automatic, 0%). A started or manual task has no driving predecessors. Dependencies of a group count for its descendants, as in scheduling
 - The path follows the active task. Of several selected tasks, only the active one counts. With a group active, the lines inside the group stay as they are
 - The `ShowTaskPath` parameter of the view and the `TaskPath` command turn it on and off (off by default), and an event reports the change. While it is on, its item in the context menu has a check mark
+- While it is on, the tooltip of each bar has a line with what sets the dates of the task: the predecessors without slack, written as in the predecessors column, the constraint whose date the task is on, the children at the start and at the finish of a group, the manual mode, or being in progress. It shows up to 10 of them, and "…" for the rest. A task that stays where it was placed has no line, and a tooltip from the app stays as it is. Added in 2.7.0
 - The core returns the path of a task: the predecessors, the driving predecessors, the successors and the driven successors in table order, the dependencies of the path, and those without slack. Export does not draw the path
+- The core returns the reasons of the dates of a task, all of them when several set the same date: predecessors (without slack, by the same rule as the path, in the order they were added), the constraint, children (the direct ones, for the start and then for the finish), manual, started, or as placed. A manual or started task has only that reason. Days off are not a reason of their own, and the dates of predecessors and constraints include the move to working time. Added in 2.7.0
 
 ### Critical path and slack
 

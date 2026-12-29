@@ -135,8 +135,13 @@ public sealed partial class MusselGanttView
         await NotifyCollapsedResourcesAsync().ConfigureAwait(true);
     }
 
-    internal async Task OnScrolledAsync(int originDay, double leftDay, double top)
+    internal async Task OnScrolledAsync(int originDay, double leftDay, double top, double shownDays = 0)
     {
+        if (ExtendTimeRange(originDay + leftDay, shownDays))
+        {
+            StateHasChanged();
+        }
+
         var left = Hourly ? TimeAt((long)Math.Floor((originDay + leftDay) * TimeSpan.MinutesPerDay)) : DayAt(originDay, (int)Math.Floor(leftDay)).ToDateTime(TimeOnly.MinValue);
         var position = new GanttScrollPosition(left, Math.Max(0, top));
         shownPosition = position;

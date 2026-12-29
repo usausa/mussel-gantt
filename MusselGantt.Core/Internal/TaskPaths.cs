@@ -59,6 +59,32 @@ internal static class TaskPaths
         }
     }
 
+    public static IEnumerable<int> Children(GanttSnapshot snapshot, int row)
+    {
+        var end = row + snapshot.SizeAt(row);
+        for (var child = row + 1; child < end; child += snapshot.SizeAt(child))
+        {
+            yield return child;
+        }
+    }
+
+    public static List<(GanttLink Link, GanttTaskEnd End, DateTime Bound)> DrivingLinks(GanttSnapshot snapshot, int leaf)
+    {
+        var links = new List<(GanttLink Link, GanttTaskEnd End, DateTime Bound)>();
+        for (var node = leaf; node >= 0; node = snapshot.ParentAt(node))
+        {
+            foreach (var link in snapshot.IncomingAt(node))
+            {
+                if (TightBound(snapshot, link.Dependency, snapshot.RowOf(link.From), leaf) is { } tight)
+                {
+                    links.Add((link, tight.End, tight.Bound));
+                }
+            }
+        }
+
+        return links;
+    }
+
     private static ImmutableArray<GanttTask> Tasks(GanttSnapshot snapshot, Func<int, bool> include)
     {
         var builder = ImmutableArray.CreateBuilder<GanttTask>();
@@ -130,15 +156,6 @@ internal static class TaskPaths
         }
     }
 
-    private static IEnumerable<int> Children(GanttSnapshot snapshot, int row)
-    {
-        var end = row + snapshot.SizeAt(row);
-        for (var child = row + 1; child < end; child += snapshot.SizeAt(child))
-        {
-            yield return child;
-        }
-    }
-
     private static bool[] Driving(GanttSnapshot snapshot, List<int> leaves, bool[] self, HashSet<GanttLink> tight)
     {
         var marked = new bool[snapshot.Tasks.Length];
@@ -155,26 +172,18 @@ internal static class TaskPaths
 
         while (queue.TryDequeue(out var leaf))
         {
-            for (var node = leaf; node >= 0; node = snapshot.ParentAt(node))
+            foreach (var (link, _, _) in DrivingLinks(snapshot, leaf))
             {
-                foreach (var link in snapshot.IncomingAt(node))
+                var predecessor = snapshot.RowOf(link.From);
+                tight.Add(link);
+                Mark(marked, self, predecessor);
+                foreach (var anchor in Leaves(snapshot, predecessor).Where(x => Anchors(snapshot, predecessor, x, link.Dependency.Type)))
                 {
-                    var predecessor = snapshot.RowOf(link.From);
-                    if (!Tight(snapshot, link.Dependency, predecessor, leaf))
+                    Mark(marked, self, anchor);
+                    if (!seen[anchor] && Movable(snapshot, anchor))
                     {
-                        continue;
-                    }
-
-                    tight.Add(link);
-                    Mark(marked, self, predecessor);
-                    foreach (var anchor in Leaves(snapshot, predecessor).Where(x => Anchors(snapshot, predecessor, x, link.Dependency.Type)))
-                    {
-                        Mark(marked, self, anchor);
-                        if (!seen[anchor] && Movable(snapshot, anchor))
-                        {
-                            seen[anchor] = true;
-                            queue.Enqueue(anchor);
-                        }
+                        seen[anchor] = true;
+                        queue.Enqueue(anchor);
                     }
                 }
             }
@@ -208,7 +217,7 @@ internal static class TaskPaths
 
                     foreach (var follower in Leaves(snapshot, successor))
                     {
-                        if (!Movable(snapshot, follower) || !Tight(snapshot, link.Dependency, node, follower))
+                        if (!Movable(snapshot, follower) || (TightBound(snapshot, link.Dependency, node, follower) is null))
                         {
                             continue;
                         }
@@ -248,18 +257,18 @@ internal static class TaskPaths
             ? snapshot.Tasks[leaf].Finish == snapshot.Tasks[group].Finish
             : snapshot.Tasks[leaf].Start == snapshot.Tasks[group].Start;
 
-    private static bool Tight(GanttSnapshot snapshot, GanttDependency dependency, int predecessor, int leaf)
+    private static (GanttTaskEnd End, DateTime Bound)? TightBound(GanttSnapshot snapshot, GanttDependency dependency, int predecessor, int leaf)
     {
         var task = snapshot.Tasks[leaf];
         try
         {
             var work = snapshot.WorkAt(leaf);
             var (end, bound) = ScheduleRules.Bound(snapshot.LagWorkOf(task), work, dependency, snapshot.Tasks[predecessor], task);
-            return work.Compare(end == GanttTaskEnd.Start ? task.Start : task.Finish, bound) == 0;
+            return work.Compare(end == GanttTaskEnd.Start ? task.Start : task.Finish, bound) == 0 ? (end, bound) : null;
         }
         catch (GanttException)
         {
-            return false;
+            return null;
         }
     }
 }

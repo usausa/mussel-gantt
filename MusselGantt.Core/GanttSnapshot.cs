@@ -123,6 +123,8 @@ public sealed class GanttSnapshot : IElementReader
     public GanttScheduleStatus GetScheduleStatus(DateTime asOf) =>
         (Start is { } start) && (Finish is { } finish) ? ScheduleRules.Schedule(Work, start, finish, Work.Days(start, finish), false, Progress, asOf) : ScheduleRules.OnSchedule;
 
+    public ImmutableArray<GanttScheduleReason> GetScheduleReasons(string taskId) => RowOf(taskId) is >= 0 and var row ? ScheduleReasons.Find(this, row) : [];
+
     public GanttTaskPath GetTaskPath(string taskId) => RowOf(taskId) is >= 0 and var row ? TaskPaths.Find(this, row) : GanttTaskPath.Empty;
 
     public GanttCriticalPath GetCriticalPath(int slackLimit, bool multipleCriticalPaths) => CriticalPaths.Find(this, slackLimit, multipleCriticalPaths);

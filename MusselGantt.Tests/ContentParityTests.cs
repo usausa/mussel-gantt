@@ -31,6 +31,7 @@ public sealed partial class ContentParityTests : BunitContext
         static (random, _) => Set(static p => p.ShowTotalRow, random.Next(2) == 0),
         static (random, _) => Set(static p => p.ReadOnly, random.Next(4) == 0),
         static (random, _) => Set(static p => p.ProgressDate, random.Next(3) == 0 ? GanttProgressDate.Today : GanttProgressDate.StatusDate),
+        static (random, _) => Set(static p => p.ShowTaskPath, random.Next(2) == 0),
         static (random, _) => Set(static p => p.ViewMode, random.Next(5) == 0 ? GanttViewMode.Resources : GanttViewMode.Tasks),
         static (random, _) => Set(static p => p.Precision, random.Next(2) == 0 ? GanttPrecision.Hour : GanttPrecision.Day),
         static (random, _) => Set(static p => p.DurationUnit, random.Next(2) == 0 ? GanttDurationUnit.WorkingHours : null),

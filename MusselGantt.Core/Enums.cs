@@ -44,6 +44,16 @@ public enum GanttLateReason
     Finish
 }
 
+public enum GanttScheduleReasonKind
+{
+    Predecessor,
+    Constraint,
+    Child,
+    Manual,
+    Started,
+    AsPlaced
+}
+
 public enum GanttTaskEnd
 {
     Start,

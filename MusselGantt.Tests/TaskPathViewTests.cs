@@ -60,6 +60,72 @@ public sealed class TaskPathViewTests : BunitContext
     }
 
     [Fact]
+    public async Task TheTooltipsTellWhatSetsTheDatesOnlyWhileThePathIsShown()
+    {
+        var gantt = Create(
+            [
+                Task("first", Nov(2), Nov(3)),
+                Task("second", Nov(2), Nov(3)),
+                Task("both", Nov(4), Nov(5)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(4))) },
+                Task("manual", Nov(4), Nov(5)) with { Mode = GanttTaskMode.Manual },
+                Task("started", Nov(4), Nov(5)) with { Progress = 10 },
+                Task("g", Nov(2), Nov(2)),
+                Task("x", Nov(2), Nov(3), "g"),
+                Task("y", Nov(4), Nov(5), "g")
+            ],
+            [Link("second", "both"), Link("first", "both")]);
+        var view = RenderView(gantt);
+        Assert.DoesNotContain("Scheduling factors", view.Markup, StringComparison.Ordinal);
+
+        view.Render(static parameters => parameters.Add(static p => p.ShowTaskPath, true));
+
+        Assert.Null(Reasons(view, "first"));
+        Assert.Equal("1,2,Start No Earlier Than", Reasons(view, "both"));
+        Assert.Equal("Manually Scheduled", Reasons(view, "manual"));
+        Assert.Equal("In progress", Reasons(view, "started"));
+        Assert.Equal("7 (Start),8 (Finish)", Reasons(view, "g"));
+
+        await view.InvokeAsync(() => gantt.Replace(gantt.Find("first")! with { Finish = F(Nov(2)) }));
+        Assert.Equal("2,Start No Earlier Than", Reasons(view, "both"));
+
+        view.Render(static parameters => parameters.Add(static p => p.ShowTaskPath, false));
+        Assert.DoesNotContain("Scheduling factors", view.Markup, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(9, "2 (Start),3 (Start),4 (Start),5 (Start),6 (Start),7 (Start),8 (Start),9 (Start),10 (Start),10 (Finish)")]
+    [InlineData(10, "2 (Start),3 (Start),4 (Start),5 (Start),6 (Start),7 (Start),8 (Start),9 (Start),10 (Start),11 (Start),…")]
+    public void TheReasonsOfAGroupStopAtTen(int children, string expected)
+    {
+        var gantt = Create([Task("g", Nov(2), Nov(2)), .. Enumerable.Range(1, children).Select(x => Task($"c{x}", Nov(2), x == children ? Nov(4) : Nov(3), "g"))], []);
+
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ShowTaskPath, true));
+
+        Assert.Equal(expected, Reasons(view, "g"));
+    }
+
+    [Theory]
+    [InlineData(9, "1,2,3,4,5,6,7,8,9,Start No Earlier Than")]
+    [InlineData(10, "1,2,3,4,5,6,7,8,9,10,…")]
+    public void ThePredecessorsCountTowardsTheTenReasons(int predecessors, string expected)
+    {
+        var names = Enumerable.Range(1, predecessors).Select(static x => $"p{x}").ToList();
+        var gantt = Create([.. names.Select(static x => Task(x, Nov(2), Nov(3))), Task("next", Nov(4), Nov(5)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(4))) }], [.. names.Select(static x => Link(x, "next"))]);
+
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ShowTaskPath, true));
+
+        Assert.Equal(expected, Reasons(view, "next"));
+    }
+
+    [Fact]
+    public void ATooltipOfTheAppHasNoReasons()
+    {
+        var view = RenderView(Chain(), static parameters => parameters.Add(static p => p.ShowTaskPath, true).Add(static p => p.TooltipText, static x => x.Id));
+
+        Assert.Equal("build", view.Find(".mussel-gantt-task[data-id='build'] title").TextContent);
+    }
+
+    [Fact]
     public async Task TheLinksInsideTheChosenGroupStayPlain()
     {
         var gantt = Create(
@@ -157,6 +223,12 @@ public sealed class TaskPathViewTests : BunitContext
 
     private static Task Select(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
         view.InvokeAsync(() => view.Instance.SelectAsync(ids));
+
+    private static string? Reasons(IRenderedComponent<MusselGanttView> view, string id)
+    {
+        const string label = "Scheduling factors: ";
+        return view.Find($".mussel-gantt-task[data-id='{id}'] title").TextContent.Split('\n').FirstOrDefault(static x => x.StartsWith(label, StringComparison.Ordinal))?[label.Length..];
+    }
 
     private static string? LinkClass(IRenderedComponent<MusselGanttView> view, string from, string to) =>
         view.Find($".mussel-gantt-links path[data-from='{from}'][data-to='{to}']").GetAttribute("class");
