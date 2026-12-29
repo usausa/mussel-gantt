@@ -112,19 +112,21 @@ internal sealed class ChangeSet
     {
         var result = new ChangeSet();
         result.Targets.UnionWith(recorded.Targets);
+        var orders = new SiblingOrders(from.Index.Tasks, to.Index.Tasks);
         foreach (var id in recorded.Tasks.Keys.Distinct(StringComparer.Ordinal))
         {
-            Compare(result.Tasks, id, from.Find(id), to.Find(id), recorded.Tasks, SnapshotContent.PartsOf, SnapshotContent.Same);
+            var ordered = (recorded.Tasks.Updated.GetValueOrDefault(id) & GanttChangeParts.Order) != GanttChangeParts.None;
+            Compare(result.Tasks, id, from.Find(id), to.Find(id), ordered && orders.IsChanged(id), SnapshotContent.PartsOf, SnapshotContent.Same);
         }
 
         foreach (var key in recorded.Dependencies.Keys.Distinct())
         {
-            Compare(result.Dependencies, key, from.FindDependency(key.PredecessorId, key.SuccessorId), to.FindDependency(key.PredecessorId, key.SuccessorId), recorded.Dependencies, SnapshotContent.PartsOf, SnapshotContent.Same);
+            Compare(result.Dependencies, key, from.FindDependency(key.PredecessorId, key.SuccessorId), to.FindDependency(key.PredecessorId, key.SuccessorId), false, SnapshotContent.PartsOf, SnapshotContent.Same);
         }
 
         foreach (var id in recorded.Resources.Keys.Distinct(StringComparer.Ordinal))
         {
-            Compare(result.Resources, id, from.FindResource(id), to.FindResource(id), recorded.Resources, SnapshotContent.PartsOf, SnapshotContent.Same);
+            Compare(result.Resources, id, from.FindResource(id), to.FindResource(id), (recorded.Resources.Updated.GetValueOrDefault(id) & GanttChangeParts.Order) != GanttChangeParts.None, SnapshotContent.PartsOf, SnapshotContent.Same);
         }
 
         result.CalendarChanged = !SnapshotContent.SameCalendars(from, to);
@@ -150,7 +152,7 @@ internal sealed class ChangeSet
         TKey key,
         T? before,
         T? after,
-        ElementChanges<TKey> recorded,
+        bool ordered,
         Func<T, T, GanttChangeParts> partsOf,
         Func<T, T, bool> same)
         where T : class
@@ -172,7 +174,7 @@ internal sealed class ChangeSet
             return;
         }
 
-        var parts = partsOf(before, after) | (recorded.Updated.GetValueOrDefault(key) & GanttChangeParts.Order);
+        var parts = partsOf(before, after) | (ordered ? GanttChangeParts.Order : GanttChangeParts.None);
         if ((parts != GanttChangeParts.None) || !same(before, after))
         {
             result.Updated[key] = parts;

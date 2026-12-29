@@ -909,7 +909,7 @@ public sealed partial class MusselGanttView
         return builder.ToString();
     }
 
-    private static string CellText(TableRowData row, GanttColumnKind kind) => kind switch
+    private string CellText(TableRowData row, GanttColumnKind kind) => kind switch
     {
         GanttColumnKind.Name => row.Name,
         GanttColumnKind.Duration => row.Duration,
@@ -918,7 +918,9 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Predecessors => row.Predecessors,
         GanttColumnKind.Resources => row.Resources,
         GanttColumnKind.Progress => row.Progress.ToString(CultureInfo.InvariantCulture) + "%",
+        GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(row.Manual ? GanttTaskMode.Manual : row.Asap ? GanttTaskMode.AsSoonAsPossible : GanttTaskMode.Auto, uiCulture),
         GanttColumnKind.Notes => row.Notes,
+        GanttColumnKind.Slack => row.Slack,
         GanttColumnKind.BaselineStart => row.BaselineStart,
         GanttColumnKind.BaselineFinish => row.BaselineFinish,
         GanttColumnKind.StartVariance => row.StartVariance,

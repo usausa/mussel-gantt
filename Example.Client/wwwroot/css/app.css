@@ -103,6 +103,10 @@ body {
     font-weight: 500;
 }
 
+.drop-item + .drop-heading {
+    padding-top: 12px;
+}
+
 .drop-item {
     display: flex;
     flex: none;

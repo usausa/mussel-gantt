@@ -178,7 +178,7 @@ public sealed partial class MusselGanttView
                 }
 
                 var reason = TextFormats.ReadLag(lag, language, out var value);
-                replacement = old with { Type = type, Lag = value };
+                replacement = old with { Type = type, Lag = TextFormats.KeepLag(value, old) };
                 reason ??= (type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish) && Gantt.Snapshot.HasChildren(key.SuccessorId)
                     ? Reason(GanttReasonKind.GroupSuccessor)
                     : null;

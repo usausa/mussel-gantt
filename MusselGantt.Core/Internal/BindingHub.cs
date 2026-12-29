@@ -52,7 +52,7 @@ internal interface IResourceSide : IBindingSide
 
 internal interface IDependencySide : IBindingSide
 {
-    List<GanttDependency> Read();
+    List<GanttDependency> Read(GanttSnapshot current);
 }
 
 internal interface IAssignmentSide : IBindingSide
@@ -296,7 +296,7 @@ internal sealed class BindingHub(Gantt gantt)
             throw new GanttException($"The task '{missing}' does not exist.");
         }
 
-        foreach (var dependency in Dependencies?.Read() ?? [.. current.Dependencies.Where(x => (editor.Find(x.PredecessorId) is not null) && (editor.Find(x.SuccessorId) is not null))])
+        foreach (var dependency in Dependencies?.Read(current) ?? [.. current.Dependencies.Where(x => (editor.Find(x.PredecessorId) is not null) && (editor.Find(x.SuccessorId) is not null))])
         {
             editor.AddDependency(dependency);
         }

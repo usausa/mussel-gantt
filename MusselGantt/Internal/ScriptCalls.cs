@@ -137,6 +137,8 @@ internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool D
 
     public bool Drops { get; init; }
 
+    public bool Assigns { get; init; }
+
     public bool SingleDayBars { get; init; }
 }
 
@@ -240,6 +242,8 @@ internal sealed record ScriptMove(int Count, string? Reason, IReadOnlyList<Scrip
 internal sealed record DragRequest(GanttOperation Operation, string Id, long Value, bool CalendarDays, long StartVersion, int FromRow = -1, int ToRow = -1, int RowStamp = -1);
 
 internal sealed record NewTaskRequest(long Start, long Finish, bool CalendarDays);
+
+internal sealed record AssignRequest(string ResourceId, string? Name, string? Color, int Units, string? TaskId, int Row, int RowStamp);
 
 internal sealed record DropRequest(ScriptDropItem Item, long Start, bool CalendarDays, int Row, int RowStamp);
 

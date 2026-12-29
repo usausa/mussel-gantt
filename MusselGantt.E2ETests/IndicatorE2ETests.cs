@@ -49,9 +49,9 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
         Assert.Equal(render, await sample.DataAsync("render"));
         await sample.ScrollToAsync(away, scroll[1]);
         await Expect(Shown(sample, "left")).ToHaveCountAsync(ShownRows);
-        await sample.Toggle("plan").ClickAsync();
+        await sample.Toggle("design").ClickAsync();
         await Expect(Shown(sample, "left")).ToHaveCountAsync(ShownRows - 3);
-        await sample.Toggle("plan").ClickAsync();
+        await sample.Toggle("design").ClickAsync();
         await Expect(Shown(sample, "left")).ToHaveCountAsync(ShownRows);
         var indicator = sample.Page.Locator(".mussel-gantt-indicator[data-row='3']");
         Assert.Equal(title, await indicator.GetAttributeAsync("title"));

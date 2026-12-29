@@ -37,6 +37,16 @@ public sealed partial class MusselGanttView
         StateHasChanged();
     }
 
+    internal void OnZone(string? id, int offset)
+    {
+        zone = BrowserZone.Find(id, offset);
+        if ((TimeProvider is null) && BrowserZone.DiffersFromServer(zone))
+        {
+            RestartClock(TimeProvider.System);
+            StateHasChanged();
+        }
+    }
+
     internal void OnTextSize(double size)
     {
         if (size > 0)
@@ -109,31 +119,11 @@ public sealed partial class MusselGanttView
         await NotifyColumnsAsync().ConfigureAwait(true);
     }
 
-    internal async Task OnToggleAsync(string id)
-    {
-        if (!snapshot.HasChildren(id))
-        {
-            return;
-        }
+    internal Task OnToggleAsync(string id) =>
+        snapshot.HasChildren(id) ? SetCollapsedAsync(collapsed.SymmetricExcept([id])) : Task.CompletedTask;
 
-        var removed = collapsed.Remove(id);
-        collapsed = ReferenceEquals(removed, collapsed) ? collapsed.Add(id) : removed;
-        StateHasChanged();
-        await NotifyCollapsedAsync().ConfigureAwait(true);
-    }
-
-    internal async Task OnToggleResourceAsync(string id)
-    {
-        if (snapshot.FindResource(id) is null)
-        {
-            return;
-        }
-
-        var removed = collapsedResources.Remove(id);
-        collapsedResources = ReferenceEquals(removed, collapsedResources) ? collapsedResources.Add(id) : removed;
-        StateHasChanged();
-        await NotifyCollapsedResourcesAsync().ConfigureAwait(true);
-    }
+    internal Task OnToggleResourceAsync(string id) =>
+        snapshot.FindResource(id) is null ? Task.CompletedTask : SetCollapsedResourcesAsync(collapsedResources.SymmetricExcept([id]));
 
     internal async Task OnScrolledAsync(int originDay, double leftDay, double top, double shownDays = 0)
     {
@@ -173,6 +163,11 @@ public sealed partial class MusselGanttView
                 filterChanged = false;
                 await PruneSelectionAsync().ConfigureAwait(true);
                 await RefreshCommandsAsync().ConfigureAwait(true);
+            }
+
+            if (selectionStamp != rowStamp)
+            {
+                await PruneSelectionAsync().ConfigureAwait(true);
             }
 
             if (dayWidthClamped)
@@ -334,6 +329,7 @@ public sealed partial class MusselGanttView
             SnapUnit = (int)snap.Unit,
             ByResource = ByResource,
             Drops = Drops,
+            Assigns = Assigns,
             SingleDayBars = SingleDayBars
         };
     }

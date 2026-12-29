@@ -10,9 +10,9 @@
         </MudToggleGroup>
     </div>
     <div class="drop-page">
-        @if (works.Count > 0)
-        {
-            <div class="drop-list">
+        <div class="drop-list">
+            @if (works.Count > 0)
+            {
                 <span class="drop-heading">日時未定の作業</span>
                 @foreach (var work in works)
                 {
@@ -22,10 +22,18 @@
                         <span class="drop-length">@(work.Duration)日</span>
                     </MusselGanttDragSource>
                 }
-            </div>
-        }
+            }
+            <span class="drop-heading">リソース</span>
+            @foreach (var member in Members)
+            {
+                <MusselGanttResourceDragSource @key="member.Id" class="drop-item" ResourceId="@member.Id" Name="@member.Name" Units="member.Units">
+                    <span class="drop-name">@member.Name</span>
+                    <span class="drop-length">@(member.Units)%</span>
+                </MusselGanttResourceDragSource>
+            }
+        </div>
         <div class="gantt-host">
-            <MusselGanttView Gantt="gantt" @bind-ViewMode="mode" ShowTotalRow="true" TaskAdding="OnTaskAdding" TaskAdded="OnTaskAdded" />
+            <MusselGanttView Gantt="gantt" @bind-ViewMode="mode" ShowTotalRow="true" TaskAdding="OnTaskAdding" TaskAdded="OnTaskAdded" TaskChanging="OnTaskChanging" />
         </div>
     </div>
 </div>

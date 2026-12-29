@@ -25,6 +25,8 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
 
     private BoundSlot<TItem, double>? lag;
 
+    private bool isWholeLag;
+
     private BoundSlot<TItem, GanttLagUnit>? lagUnit;
 
     internal GanttDependencyBinding(BindingHub hub, string listName, Func<IList<TItem>?> source) =>
@@ -52,10 +54,17 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
 
     public GanttDependencyBinding<TItem> Type(Expression<Func<TItem, GanttDependencyType>> property) => Set(out type, BoundSlot<TItem, GanttDependencyType>.Of(property));
 
-    public GanttDependencyBinding<TItem> Lag(Expression<Func<TItem, int>> property) =>
-        Set(out lag, BoundSlot<TItem, double>.Of(property, static x => x, static (x, _) => (int)Math.Round(x, MidpointRounding.AwayFromZero)));
+    public GanttDependencyBinding<TItem> Lag(Expression<Func<TItem, int>> property)
+    {
+        isWholeLag = true;
+        return Set(out lag, BoundSlot<TItem, double>.Of(property, static x => x, static (x, _) => WholeLag(x)));
+    }
 
-    public GanttDependencyBinding<TItem> Lag(Expression<Func<TItem, double>> property) => Set(out lag, BoundSlot<TItem, double>.Of(property));
+    public GanttDependencyBinding<TItem> Lag(Expression<Func<TItem, double>> property)
+    {
+        isWholeLag = false;
+        return Set(out lag, BoundSlot<TItem, double>.Of(property));
+    }
 
     public GanttDependencyBinding<TItem> LagUnit(Expression<Func<TItem, GanttLagUnit>> property) => Set(out lagUnit, BoundSlot<TItem, GanttLagUnit>.Of(property));
 
@@ -71,7 +80,7 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
         bound.Names.UnionWith(names.OfType<string>());
     }
 
-    List<GanttDependency> IDependencySide.Read()
+    List<GanttDependency> IDependencySide.Read(GanttSnapshot current)
     {
         var next = bound.Source;
         var read = new List<(TItem Item, GanttDependencyKey Key)>();
@@ -79,7 +88,8 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
         var index = 0;
         foreach (var item in next ?? [])
         {
-            var dependency = ReadDependency(item, index);
+            var ends = ReadEnds(item, index);
+            var dependency = ReadDependency(item, ends, Find(current, ends));
             result.Add(dependency);
             read.Add((item, dependency.Key));
             index++;
@@ -235,17 +245,17 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
         {
             var key = bound.KeyOf(item);
             var index = bound.IndexOf(item);
-            var dependency = ReadDependency(item, index);
-            var exists = editor.FindDependency(key) is not null;
+            var existing = editor.FindDependency(key);
+            var dependency = ReadDependency(item, ReadEnds(item, index), existing);
             if (dependency.Key != key)
             {
                 added.Add((item, index, dependency));
-                if (exists)
+                if (existing is not null)
                 {
                     editor.RemoveDependency(key);
                 }
             }
-            else if (exists)
+            else if (existing is not null)
             {
                 replaced.Add(dependency);
             }
@@ -256,7 +266,7 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
             editor.ReplaceDependency(dependency);
         }
 
-        added.AddRange(taken.Arrived.Select(x => (x.Item, x.Index, ReadDependency(x.Item, x.Index))));
+        added.AddRange(taken.Arrived.Select(x => (x.Item, x.Index, ReadDependency(x.Item, ReadEnds(x.Item, x.Index), null))));
         foreach (var (item, index, dependency) in added)
         {
             editor.AddDependency(dependency);
@@ -286,14 +296,27 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
         return this;
     }
 
-    private GanttDependency ReadDependency(TItem item, int index) =>
+    private static int WholeLag(double value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
+
+    private GanttDependencyKey ReadEnds(TItem item, int index) =>
+        new(
+            predecessor!.Read(item) ?? throw new GanttException($"The dependency at {index} in the list has no predecessor."),
+            successor!.Read(item) ?? throw new GanttException($"The dependency at {index} in the list has no successor."));
+
+    private GanttDependency ReadDependency(TItem item, GanttDependencyKey ends, GanttDependency? current) =>
         new()
         {
-            PredecessorId = predecessor!.Read(item) ?? throw new GanttException($"The dependency at {index} in the list has no predecessor."),
-            SuccessorId = successor!.Read(item) ?? throw new GanttException($"The dependency at {index} in the list has no successor."),
-            Type = type?.Read(item) ?? GanttDependencyType.FinishToStart,
-            Lag = new GanttLag(lag?.Read(item) ?? 0, lagUnit?.Read(item) ?? GanttLagUnit.WorkingDays)
+            PredecessorId = ends.PredecessorId,
+            SuccessorId = ends.SuccessorId,
+            Type = type?.Read(item) ?? current?.Type ?? GanttDependencyType.FinishToStart,
+            Lag = ReadLag(item, current?.Lag ?? default)
         };
+
+    private GanttLag ReadLag(TItem item, GanttLag current)
+    {
+        var next = new GanttLag(lag?.Read(item) ?? current.Value, lagUnit?.Read(item) ?? current.Unit);
+        return isWholeLag && (next == current with { Value = WholeLag(current.Value) }) ? current : next;
+    }
 
     private void WriteDependency(TItem item, GanttDependency dependency)
     {

@@ -26,6 +26,10 @@ public sealed partial class MusselGanttView
 
     private int selectionTicket;
 
+    private int selectionStamp;
+
+    private int? selectionTurn;
+
     [Parameter]
     public GanttCommitMode CommitMode { get; set; }
 
@@ -74,6 +78,17 @@ public sealed partial class MusselGanttView
 
     internal bool Allows(string id, GanttTaskPermissions needed) =>
         (Gantt.Snapshot.Find(id) is { } task) && ((PermissionsOf(task) & needed) == needed);
+
+    internal async Task OnScriptSelectionAsync(JsonElement json)
+    {
+        selectionStamp = StampOf(json) ?? rowStamp;
+        selectionTurn = json.TryGetProperty("turn", out var turn) && turn.TryGetInt32(out var value) ? value : null;
+        await OnSelectionAsync(SelectionOf(json) ?? GanttSelection.Empty).ConfigureAwait(true);
+        if (selectionStamp != rowStamp)
+        {
+            await PruneSelectionAsync().ConfigureAwait(true);
+        }
+    }
 
     internal Task OnSelectionAsync(GanttSelection selection) => SetSelectionAsync(Normalize(selection));
 
@@ -226,8 +241,10 @@ public sealed partial class MusselGanttView
             ? (from, to)
             : null;
 
-    private bool SameRows(JsonElement element) =>
-        !element.TryGetProperty("stamp", out var stamp) || !stamp.TryGetInt32(out var value) || (value == rowStamp);
+    private bool SameRows(JsonElement element) => (StampOf(element) is not { } stamp) || (stamp == rowStamp);
+
+    private static int? StampOf(JsonElement element) =>
+        element.TryGetProperty("stamp", out var stamp) && stamp.TryGetInt32(out var value) ? value : null;
 
     private async Task<GateTurn?> EnterGateAsync()
     {
@@ -447,13 +464,37 @@ public sealed partial class MusselGanttView
     private async Task PruneSelectionAsync()
     {
         var pruned = Normalize(Selection);
-        if (Same(pruned, Selection))
+        var moved = selectionStamp != rowStamp;
+        selectionStamp = rowStamp;
+        if (Same(pruned, Selection) && (!moved || Same(pruned, GanttSelection.Empty)))
         {
             return;
         }
 
         await SetSelectionAsync(pruned).ConfigureAwait(true);
-        await PushSelectionAsync().ConfigureAwait(true);
+        var (first, last) = SelectedRange();
+        var row = !ByResource && (Selection.ActiveTaskId is { } active) ? layout.IndexOf(active) : -1;
+        await PushSelectionAsync(row, first, last, selectionTurn).ConfigureAwait(true);
+    }
+
+    private (int First, int Last) SelectedRange()
+    {
+        var ids = Selection.TaskIds;
+        if ((ids.Count == 0) || ByResource)
+        {
+            return (-1, -1);
+        }
+
+        var first = layout.IndexOf(ids[0]);
+        for (var i = 1; i < ids.Count; i++)
+        {
+            if (layout.IndexOf(ids[i]) != first + i)
+            {
+                return (-1, -1);
+            }
+        }
+
+        return (first, first + ids.Count - 1);
     }
 
     private async Task RenameAsync(ImmutableArray<GanttIdChange> renamed)
@@ -491,8 +532,8 @@ public sealed partial class MusselGanttView
         }
     }
 
-    private Task PushSelectionAsync(int row = -1) =>
-        RunScriptAsync("select", Selection.TaskIds, ScriptCalls.Flatten(Selection.Dependencies), Selection.ActiveTaskId, Selection.ActiveColumnId, Selection.WholeRows, row);
+    private Task PushSelectionAsync(int row = -1, int first = -1, int last = -1, int? turn = null) =>
+        RunScriptAsync("select", Selection.TaskIds, ScriptCalls.Flatten(Selection.Dependencies), Selection.ActiveTaskId, Selection.ActiveColumnId, Selection.WholeRows, row, first, last, turn);
 
     private async Task RunScriptAsync(string method, params object?[] arguments)
     {

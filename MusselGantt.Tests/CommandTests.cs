@@ -299,6 +299,45 @@ public sealed class CommandTests : BunitContext
         Assert.False(gantt.CanUndo);
     }
 
+    [Theory]
+    [InlineData(GanttViewMode.Tasks)]
+    [InlineData(GanttViewMode.Resources)]
+    public async Task TheToggleOfARowTellsWhetherAllRowsCanBeExpanded(GanttViewMode mode)
+    {
+        var gantt = Sample();
+        gantt.Add(new GanttResource { Id = "team", Name = "Team" });
+        gantt.Add(new GanttResource { Id = "kim", Name = "Kim", ParentId = "team" });
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.ViewMode, mode));
+        var enabled = new List<bool>();
+
+        for (var i = 0; i < 2; i++)
+        {
+            await view.InvokeAsync(() => mode == GanttViewMode.Tasks ? view.Instance.OnToggleAsync("g") : view.Instance.OnToggleResourceAsync("team"));
+            enabled.Add(view.Instance.Commands[GanttCommands.ExpandAll].IsEnabled);
+        }
+
+        Assert.Equal([true, false], enabled);
+    }
+
+    [Fact]
+    public async Task ACopiedRowHasTheTextOfEachShownColumn()
+    {
+        var gantt = Sample();
+        gantt.Replace(gantt.Find("c")! with { Mode = GanttTaskMode.Manual });
+        var controller = module.SetupModule("attach", static _ => true);
+        GanttColumn[] columns = [.. GanttColumn.Defaults.Where(static x => x.Kind is GanttColumnKind.Name or GanttColumnKind.Slack or GanttColumnKind.Mode).Select(static x => x with { Visible = true })];
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Columns, columns));
+
+        foreach (var (id, row) in new[] { ("a", 1), ("c", 4) })
+        {
+            await Select(view, id);
+            await Execute(view, GanttCommands.Copy);
+            var copied = (string)controller.Invocations["writeClipboard"][^1].Arguments[0]!;
+            Assert.Equal(view.Instance.CopyCells(row, row, columns[0].Id, columns[^1].Id), copied);
+            Assert.DoesNotContain(copied.TrimEnd().Split('\t'), String.IsNullOrEmpty);
+        }
+    }
+
     [Fact]
     public async Task CopyAndPasteAddsTheTreeWithNewIds()
     {

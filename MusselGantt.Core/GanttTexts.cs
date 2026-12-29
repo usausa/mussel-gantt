@@ -21,7 +21,8 @@ public sealed record GanttTexts
             [GanttReasonKind.NotAllowed] = "This task can't be changed.",
             [GanttReasonKind.TooLarge] = "The image is too large for the browser to draw.",
             [GanttReasonKind.FixedByConstraint] = "This task's date is fixed by its constraint.",
-            [GanttReasonKind.FixedByMode] = "The start date can't be changed because the task mode is As Soon As Possible."
+            [GanttReasonKind.FixedByMode] = "The start date can't be changed because the task mode is As Soon As Possible.",
+            [GanttReasonKind.AlreadyAssigned] = "'{0}' is already assigned to this task."
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {

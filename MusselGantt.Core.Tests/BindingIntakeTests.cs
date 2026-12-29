@@ -485,6 +485,69 @@ public sealed class BindingIntakeTests
         Assert.Equal(50, gantt.Find("1")!.Assignments[0].Units);
     }
 
+    [Theory]
+    [InlineData(0, 4, GanttLagUnit.WorkingHours)]
+    [InlineData(1, 4, GanttLagUnit.WorkingHours)]
+    [InlineData(1, 0.5, GanttLagUnit.WorkingDays)]
+    [InlineData(2, 2.4, GanttLagUnit.WorkingHours)]
+    public void RefreshKeepsWhatADependencyItemDoesNotHold(int bound, double lag, GanttLagUnit unit)
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5)), Item(3, "c", Nov(4), Nov(5))] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(project, b => b
+            .Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Name(static x => x.Title).Start(static x => x.Begin).Finish(static x => x.End))
+            .Dependencies(static x => x.PlainLinks, d =>
+            {
+                d.Predecessor(static x => x.From).Successor(static x => x.To).Create = static () => new PlainLink();
+                if (bound > 0)
+                {
+                    d.Lag(static x => x.Lag);
+                }
+
+                if (bound > 1)
+                {
+                    d.LagUnit(static x => x.Unit);
+                }
+            }));
+        var dependency = new GanttDependency { PredecessorId = "1", SuccessorId = "2", Type = GanttDependencyType.StartToStart, Lag = new GanttLag(lag, unit) };
+        gantt.Connect(dependency);
+        var start = gantt.Find("2")!.Start;
+
+        binding.Refresh();
+        Assert.Equal(dependency, Assert.Single(gantt.Snapshot.Dependencies));
+        Assert.Equal(start, gantt.Find("2")!.Start);
+
+        project.PlainLinks[0].To = 3;
+        binding.Refresh();
+        Assert.Equal(dependency with { SuccessorId = "3" }, Assert.Single(gantt.Snapshot.Dependencies));
+
+        project.PlainLinks = [.. project.PlainLinks];
+        binding.Refresh();
+        Assert.Equal(dependency with { SuccessorId = "3" }, Assert.Single(gantt.Snapshot.Dependencies));
+
+        if (bound > 0)
+        {
+            project.PlainLinks[0].Lag = 7;
+            binding.Refresh();
+            Assert.Equal(new GanttLag(7, unit), Assert.Single(gantt.Snapshot.Dependencies).Lag);
+        }
+    }
+
+    [Fact]
+    public void RefreshReadsAWholeLagWrittenToADoubleProperty()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))], PlainLinks = [new PlainLink { From = 1, To = 2, ExactLag = 2.4 }] };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(project, static b => b
+            .Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Name(static x => x.Title).Start(static x => x.Begin).Finish(static x => x.End))
+            .Dependencies(static x => x.PlainLinks, static d => d.Predecessor(static x => x.From).Successor(static x => x.To).Lag(static x => x.ExactLag)));
+
+        project.PlainLinks[0].ExactLag = 2;
+        binding.Refresh();
+
+        Assert.Equal(new GanttLag(2), gantt.Snapshot.Dependencies[0].Lag);
+    }
+
     [Fact]
     public void ADateOnItsOwnDayKeepsTheTimeWhenTheItemIsReadAgain()
     {
@@ -1167,6 +1230,8 @@ public sealed class BindingIntakeTests
         public ObservableCollection<Duty> Duties { get; set => Set(ref field, value); } = [];
 
         public ObservableCollection<PlainDuty> PlainDuties { get; set => Set(ref field, value); } = [];
+
+        public List<PlainLink> PlainLinks { get; set; } = [];
     }
 
     private sealed class Job : Notifier
@@ -1213,6 +1278,19 @@ public sealed class BindingIntakeTests
         public int MemberId { get; set => Set(ref field, value); }
 
         public int Units { get; set => Set(ref field, value); } = 100;
+    }
+
+    private sealed class PlainLink
+    {
+        public int From { get; set; }
+
+        public int To { get; set; }
+
+        public int Lag { get; set; }
+
+        public double ExactLag { get; set; }
+
+        public GanttLagUnit Unit { get; set; }
     }
 
     private sealed class PlainDuty

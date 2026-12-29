@@ -93,7 +93,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var page = sample.Page;
         var source = Source(sample, "外注作業");
         var from = await SamplePage.RectAsync(source);
-        var heading = await SamplePage.RectAsync(page.Locator(".drop-heading"));
+        var heading = await SamplePage.RectAsync(page.Locator(".drop-heading").First);
         var person = await SamplePage.RectAsync(Person(sample, "aoki"));
         var x = await TimelineXAsync(sample);
         await RecordFlightsAsync(page);

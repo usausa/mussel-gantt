@@ -15,7 +15,7 @@ public sealed class DragTests : BunitContext
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
-    private static readonly GanttOperation[] Operations = [GanttOperation.Move, GanttOperation.Start, GanttOperation.Finish, GanttOperation.Progress, GanttOperation.AddTask, GanttOperation.Drop];
+    private static readonly GanttOperation[] Operations = [GanttOperation.Move, GanttOperation.Start, GanttOperation.Finish, GanttOperation.Progress, GanttOperation.AddTask, GanttOperation.Drop, GanttOperation.Assign];
 
     private static readonly GanttTimeRange November = new(S(Nov(1)), S(Nov(30)));
 
@@ -84,7 +84,7 @@ public sealed class DragTests : BunitContext
                 .Add(static p => p.TaskCorrector, static context => context.After with { Progress = (context.After.Progress + 5) / 10 * 10 })
                 .Add(static p => p.TaskValidator, static context => context.Changes.After.Find(context.TaskIds[0])!.Finish > F(Nov(20)) ? "Too late" : null));
             var seen = 0;
-            for (var step = 0; step < 32; step++)
+            for (var step = 0; step < 40; step++)
             {
                 var task = random.Pick(gantt.Snapshot.Tasks);
                 var operation = random.Pick(Operations);
@@ -98,6 +98,7 @@ public sealed class DragTests : BunitContext
                 {
                     GanttOperation.AddTask => new NewTaskRequest(value, value + (precision == GanttPrecision.Day ? length : length * 720), calendarDays),
                     GanttOperation.Drop => new DropRequest(new ScriptDropItem(null, "new", null, length, GanttDurationUnit.WorkingDays), value, calendarDays, row, Stamp(view)),
+                    GanttOperation.Assign => new AssignRequest(random.Next(4) == 0 ? "new" : random.Pick(gantt.Snapshot.Resources).Id, "new", null, 50, task.Id, -1, -1),
                     GanttOperation.Progress => new DragRequest(operation, task.Id, random.Next(101), calendarDays, gantt.Snapshot.Version),
                     _ => new DragRequest(operation, task.Id, value, calendarDays, gantt.Snapshot.Version)
                 };
@@ -648,6 +649,7 @@ public sealed class DragTests : BunitContext
     {
         NewTaskRequest added => view.Instance.DragAddTask(added),
         DropRequest dropped => view.Instance.DragDrop(dropped),
+        AssignRequest assigned => view.Instance.DragAssign(assigned),
         DragRequest dragged => view.Instance.DragTask(dragged, selection),
         _ => throw new ArgumentOutOfRangeException(nameof(request))
     };
@@ -656,6 +658,7 @@ public sealed class DragTests : BunitContext
     {
         NewTaskRequest added => view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(added, seen, selection)),
         DropRequest dropped => view.InvokeAsync(() => view.Instance.CommitDropAsync(dropped, seen, selection)),
+        AssignRequest assigned => view.InvokeAsync(() => view.Instance.CommitAssignAsync(assigned, seen, selection)),
         DragRequest dragged => Commit(view, dragged.Operation, dragged.Id, dragged.Value, dragged.CalendarDays, selection, seen),
         _ => throw new ArgumentOutOfRangeException(nameof(request))
     };

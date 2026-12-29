@@ -28,14 +28,14 @@ internal static class ConstraintRules
     public static DateTime? LatestStart(WorkCalendar work, GanttTask task) => task.Constraint switch
     {
         { Type: GanttConstraintType.StartNoLaterThan } constraint => Effective(work, task, constraint),
-        { Type: GanttConstraintType.FinishNoLaterThan } constraint => ScheduleRules.StartFor(work, task, Effective(work, task, constraint)),
+        { Type: GanttConstraintType.FinishNoLaterThan } constraint => ScheduleRules.StartFor(work, task, Effective(work, task, constraint), false),
         _ => null
     };
 
     public static DateTime? FixedStart(WorkCalendar work, GanttTask task) => task.Constraint switch
     {
         { Type: GanttConstraintType.MustStartOn } constraint => Effective(work, task, constraint),
-        { Type: GanttConstraintType.MustFinishOn } constraint => ScheduleRules.StartFor(work, task, Effective(work, task, constraint)),
+        { Type: GanttConstraintType.MustFinishOn } constraint => ScheduleRules.StartFor(work, task, Effective(work, task, constraint), false),
         _ => null
     };
 

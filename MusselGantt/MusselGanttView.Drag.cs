@@ -69,7 +69,7 @@ public sealed partial class MusselGanttView
     private List<ScriptGhost> GhostsOf(GanttPreview preview)
     {
         var ghosts = new List<ScriptGhost>();
-        if (!preview.HasChanges || (layout.Count == 0))
+        if (!preview.HasChanges || !ShowsTimeline || (layout.Count == 0))
         {
             return ghosts;
         }
@@ -140,7 +140,7 @@ public sealed partial class MusselGanttView
     private List<ScriptGhostLink> GhostLinksOf(GanttPreview preview)
     {
         var lines = new List<ScriptGhostLink>();
-        if (preview.HasChanges && ShowDependencies && (layout.Count > 0))
+        if (preview.HasChanges && ShowDependencies && ShowsTimeline && (layout.Count > 0))
         {
             foreach (var link in layout.LinksCrossing(RenderFirst))
             {

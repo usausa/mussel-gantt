@@ -46,9 +46,20 @@ public sealed class FormatTests
     [InlineData("en-US", "M/d")]
     [InlineData("en-GB", "dd/MM")]
     [InlineData("de-DE", "dd.MM")]
+    [InlineData("bg-BG", "d.MM")]
+    [InlineData("hr-HR", "dd. MM.")]
     public void MonthDayPatternsDropTheYear(string culture, string expected)
     {
         Assert.Equal(expected, DateTexts.MonthDayPattern(CultureInfo.GetCultureInfo(culture)));
+    }
+
+    [Fact]
+    public void AMonthAndDayPatternKeepsTheMonthAndDayAfterTheTextOfTheYear()
+    {
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.DateTimeFormat.ShortDatePattern = "yyyy 'y' d.M";
+
+        Assert.Equal("'y' d.M", DateTexts.MonthDayPattern(culture));
     }
 
     [Theory]

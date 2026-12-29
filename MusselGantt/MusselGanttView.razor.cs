@@ -207,6 +207,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private TimeProvider? timerProvider;
 
+    private TimeZoneInfo? zone;
+
     private bool timerHourly;
 
     [Parameter]
@@ -1184,43 +1186,47 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private void StartClock()
     {
         var provider = TimeProvider ?? TimeProvider.System;
-        ReadClock(provider);
-        if (ReferenceEquals(provider, timerProvider) && (clock is not null) && (timerHourly == Hourly))
+        if (!ReferenceEquals(provider, timerProvider) || (clock is null) || (timerHourly != Hourly))
         {
+            RestartClock(provider);
             return;
         }
 
+        ReadClock();
+    }
+
+    private void RestartClock(TimeProvider provider)
+    {
         clock?.Dispose();
         timerProvider = provider;
         timerHourly = Hourly;
-        clock = provider.CreateTimer(static state => ((MusselGanttView)state!).OnClock(), this, UntilTick(provider, Hourly), Timeout.InfiniteTimeSpan);
+        clock = provider.CreateTimer(static state => ((MusselGanttView)state!).OnClock(), this, UntilTick(ReadClock(), Hourly), Timeout.InfiniteTimeSpan);
     }
 
-    private static TimeSpan UntilTick(TimeProvider provider, bool hourly)
+    private static TimeSpan UntilTick(DateTime current, bool hourly)
     {
-        var current = provider.GetLocalNow().DateTime;
         var next = hourly ? new DateTime(current.Ticks - (current.Ticks % TimeSpan.TicksPerMinute)).AddMinutes(1) : current.Date.AddDays(1);
         var wait = next - current;
         return wait > TimeSpan.Zero ? wait + TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(1);
     }
 
-    private void ReadClock(TimeProvider provider)
+    private DateTime ReadClock()
     {
-        var current = provider.GetLocalNow().DateTime;
+        var current = BrowserZone.Now(TimeProvider, zone);
         today = DateOnly.FromDateTime(current);
         now = new DateTime(current.Ticks - (current.Ticks % TimeSpan.TicksPerMinute));
+        return current;
     }
 
     private void OnClock() =>
         _ = InvokeAsync(() =>
         {
-            if (IsDisposed || (timerProvider is not { } provider))
+            if (IsDisposed)
             {
                 return;
             }
 
-            ReadClock(provider);
-            clock?.Change(UntilTick(provider, timerHourly), Timeout.InfiniteTimeSpan);
+            clock?.Change(UntilTick(ReadClock(), timerHourly), Timeout.InfiniteTimeSpan);
             StateHasChanged();
         });
 }

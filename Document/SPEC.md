@@ -47,6 +47,7 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Validator | A function of the app that checks what an operation will write, and refuses it with a reason |
 | Fill handle | The small square at the bottom right of the selected cells. Dragging it up or down fills the cells it passes |
 | Drag source (`MusselGanttDragSource`) | HTML of the app, such as a row of a list, that can be dragged to the timeline to add a task |
+| Resource drag source (`MusselGanttResourceDragSource`) | HTML of the app, such as a row of a list of people, that can be dragged to a task to add the person to its resources |
 | Binding | Connecting the model to lists of the app's own objects. Changes are written to the objects, and changes of the objects are taken in |
 | Snapshot | The state of the model at one time. The model never changes in place: each change makes a new snapshot, and undo makes one with the earlier values |
 
@@ -76,6 +77,7 @@ With `MusselGantt.Core` alone, a server, a worker or a command-line tool can cre
 | `MusselGanttView` | The view. It puts the table on the left and the timeline on the right, and handles cell editing, dragging bars, creating and editing dependencies, selection, scrolling and zooming |
 | `GanttCommandRegistry` | The command registry. Not a visual component. It holds the named operations (adding, deleting and indenting tasks, linking dependencies, undo and so on) and whether each is enabled |
 | `MusselGanttDragSource` | Wraps HTML of the app, such as a row of a list, so that a drag from it to the timeline of a view adds a task (Dropping from outside) |
+| `MusselGanttResourceDragSource` | Wraps HTML of the app, such as a row of a list of people, so that a drag from it to a task of a view adds the person to the resources of the task (Dropping from outside) |
 
 - A view works alone. The app adds tasks and dependencies through the API
 - Each view has a command registry. The keys of the view and the toolbar and menus of the app run the same commands. There are no toolbar, menu or property panel components (as in MusselDiagram)
@@ -301,7 +303,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 
 - A task counts its working time by its own calendar (the project calendar without one) together with the calendars of its resources: only the time when its calendar works and at least one of its resources works (by the calendar of the resource, or the project calendar for a resource without one). Ignore resource calendars uses the task calendar alone, and so do the times when the two have nothing in common. Added in 2.0.0
 - That calendar counts what belongs to the task: its duration, the snapping of its drags, the times of its constraints and deadline, its progress, slack, variances and delays
-- A lag counts by the calendar of the successor task, without the calendars of its resources (the project calendar when it has none), and the start it puts is then put on the working time of the successor with its resources. A lag in hours, minutes or calendar days counts the same way
+- A lag counts by the calendar of the successor task, without the calendars of its resources (the project calendar when it has none), and the start it puts is then put on the working time of the successor with its resources. A lag in hours, minutes or calendar days counts the same way. A lag is rounded to the minute, as a duration is (2.8.0)
 - A group cannot point to a calendar, and its duration and slack count by the project calendar
 - A calendar ID that points to no calendar is kept, also when written through the API, and the task or resource counts by the project calendar
 
@@ -467,7 +469,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 | Duration | A number and a unit | Duration format |
 | Start, finish | A date, and in the hour precision a time. ▼ and Alt+Down open a calendar | Date format |
 | Predecessors | A list of predecessors | Predecessor format |
-| Resources | A list of names, each with units in brackets when not 100% (`Sato [50%]`). ▼ and Alt+Down open a list where several can be checked. The checks in the list follow the typed names, and checking keeps the units written | Split by the list separator (Languages). Each name finds the first resource in the resource order with the same name, in any case and width. An unknown name adds a resource. Units are an integer of 0 or more in `[]` or full-width brackets, and `%` can be left out. A resource written without units keeps its units, and a new one gets 100. A whole text that matches a resource, brackets included (`Team [A]`), is a name. Units that cannot be read reject the cell, and add no resource |
+| Resources | A list of names, each with units in brackets when not 100% (`Sato [50%]`). ▼ and Alt+Down open a list where several can be checked. The checks in the list follow the typed names, and checking keeps the units written | Split by the list separator (Languages), after the longest name of a resource that fits at each place, so a name with a separator in it (`Acme, Inc.`) stays one (2.8.0). Each name finds the first resource in the resource order with the same name, in any case and width. An unknown name adds a resource. Units are an integer of 0 or more in `[]` or full-width brackets, and `%` can be left out. A resource written without units keeps its units, and a new one gets 100. A whole text that matches a resource, brackets included (`Team [A]`), is a name. Units that cannot be read reject the cell, and add no resource |
 | Progress | A number | An integer from 0 to 100. The trailing `%` can be left out |
 | Automatic or manual | ▼ and Alt+Down open a list of automatic, manual and as soon as possible | As a list in MusselSheet |
 | Notes | Text with line breaks. Alt+Enter adds a line break | As typed |
@@ -633,7 +635,7 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 - The horizontal scroll bar for time is at the bottom edge of the view, across the full width (under the table too). The scroll bar for the table columns shows only when the columns are wider than the table, under the table and above the time scroll bar
 - On touch, one finger scrolls (operations on bars are in Dragging bars). A sideways swipe over the table moves the table columns, without inertia
 - Commands go to today, to the selected task (the collapsed row it is inside when its row is not shown), and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them. Another goes sideways to the start of the bar of the top task among the rows in view (those shown by half or more), and in the resource view to the first task of the top lane in view (added in 2.6.0)
-- The time at the left edge and the vertical position are states of the view. They can be passed as parameters, and an event reports when they change. By default the view starts 2 days before the start of all the tasks (2 days before today without tasks), at the top. In the hour precision, it starts 2 hours before the start of all the tasks
+- The time at the left edge and the vertical position are states of the view. They can be passed as parameters, and an event reports when they change. By default the view starts 2 days before the start of all the tasks (2 days before today without tasks), at the top. A view drawn while it is hidden, such as in a closed dialog or another tab, goes there when it is shown. In the hour precision, it starts 2 hours before the start of all the tasks
 
 ### Off-screen indicators
 
@@ -663,7 +665,8 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 
 ### Today and the status date
 
-- The today line is drawn vertically through the middle of the column of today, and again when the date changes. In the hour precision it is at the current time, drawn again each minute. The view gets today from its `TimeProvider`. A parameter of the view turns it off (on by default)
+- The today line is drawn vertically through the middle of the column of today, and again when the date changes. In the hour precision it is at the current time, drawn again each minute. The view gets today from its `TimeProvider`, or in the time zone of the browser without one. A parameter of the view turns it off (on by default)
+- Without a `TimeProvider`, the browser gives the name of its time zone and its offset when the view is attached. When .NET does not know the name, the offset alone is used, and an offset beyond 14 hours leaves the time zone of the server. The first draw, before that, is in the time zone of the server, and the view draws again only when the offsets differ. Added in 2.8.0
 - The status date line is drawn at the right edge of the column of the day of the status date (the end of that day), and in the hour precision at its time, with a label in the header (the status date). Without a status date, neither shows
 - Progress is judged at the time of progress: the status date by default, or the end of the working time of the day before today when the `ProgressDate` parameter of the view is `Today` (today has not ended). Without that time, no delay shows
 - A task is late when its progress is below the expected progress: the working days from its start to that time over its duration (by the calendar of the task), rounded down to a whole percent. A milestone, or a task of no working days, expects 100 once its finish is on or before the date. A delay has one reason: the finish (its finish has passed), the start (0% after its start), or the progress. Groups and the total row are judged by their rolled-up dates and progress
@@ -960,14 +963,14 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 
 ## 🖐️ Dropping from outside
 
-Wrapping HTML of the app, such as a row of a list of work not yet planned, in `MusselGanttDragSource` lets the user drag it to the timeline of a view to add a task, in the form of MusselCalendar. Added in 2.1.0.
+Wrapping HTML of the app, such as a row of a list of work not yet planned, in `MusselGanttDragSource` lets the user drag it to the timeline of a view to add a task, in the form of MusselCalendar. Added in 2.1.0. Wrapping a row of a list of people in `MusselGanttResourceDragSource` lets the user drag a person to a task (People). Added in 2.8.0.
 
 ### Drag sources
 
 - A drag source holds a value (a string, such as the ID of the item in the app), a name, a color, and a duration with its unit. It takes no view: the view under the pointer takes the drag, again each time the pointer enters it, so one drag source places into any view
 - With the mouse and the pen, the drag starts after moving 4 px. On touch, it starts by moving after a long press (400 ms), and moving before that scrolls the page. Esc, a second finger, a lost focus of the window and a move without the button cancel it
 - While a pen is over a drag source, the source gets `data-pen` and does not pan (`touch-action: none`), so a pen drags it as a mouse does. Added in 2.3.0
-- Outside a view that takes it, a ghost of one row with the name follows the pointer in the color of the source (none without a name). When the drop is not taken or the drag is canceled, the ghost returns to the source in 200 ms, and disappears at once with reduced motion or when the source is not shown
+- Outside a view that takes it, a ghost of one row with the name follows the pointer in the color of the source (none without a name), in front of an open `<dialog>` or popover too. When the drop is not taken or the drag is canceled, the ghost returns to the source in 200 ms, and disappears at once with reduced motion or when the source is not shown
 
 ### Where the task goes
 
@@ -984,6 +987,15 @@ Wrapping HTML of the app, such as a row of a list of work not yet planned, in `M
 - On release, the item, the place and the version of the rows go to C# once. The view commits the cell being edited first and takes the focus. C# places the task again with the same rules, and refuses the drop as changed when the rows have changed since the drag started
 - The task is added with the same commit as a task drawn on the empty row: the corrector, the validator, the change preview, `TaskAdding` and `TaskAdded`, and one undo step (Commit and validation). The operation is `Drop`, and the value of the drag source goes to the corrector, the validator and both events, for the app to fill the new task and to remove the item from its list
 - The shadow stays until the answer, and the name cell of the added task gets selected. On rejection, the reason shows at the point of the release
+### People
+
+- A resource drag source holds the ID of a resource, a name, a color and units (100 by default). The drag starts, scrolls at the edges and is canceled as from the other drag source, and the ghost with the name stays beside the pointer
+- A person goes to a task, not to a date. A row of a task takes the drag anywhere on it, in the table and on the timeline, so a bar of a few pixels is no harder to hit. In the resource view, the rows of tasks take it in the same way, and the row of a person takes it only on a bar. The total row, the empty row and the header take nothing
+- A view takes it under the same conditions as a task (Where the task goes), and also without the timeline or with a read-only list of tasks. A task whose "other fields" are turned off refuses it. A group takes it, as in the resources column, and it adds nothing to the load
+- The row and the bar under the pointer are highlighted. The label beside the pointer shows the start, the finish and the duration with the person added, and the shadows show the bars that move with it, such as pushed successors. C# answers with the computation of the commit, once for each task the pointer comes to (Preview in Dragging bars)
+- A person already on the task is refused with the reason (`AlreadyAssigned`), in red like the refusals of the app, and the units stay
+- The release adds the person to the end of the resources of the task with the units of the source. When the Gantt has no resource with the ID, one with the name and the color of the source is added at the end of the resources, in the same undo step
+- The commit goes as for a drag that changes the resource of a bar: the corrector, the validator, the change preview, `TaskChanging` and `TaskChanged`, with the operation `Assign`. The selection stays
 
 ## 🎨 Colors
 
@@ -1187,7 +1199,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 
 | Operation | Before | After |
 |---|---|---|
-| Dragging bars and keys (move, start, finish, progress) | `TaskChanging` | `TaskChanged` |
+| Dragging bars and keys (move, start, finish, progress), and dropping a person on a task | `TaskChanging` | `TaskChanged` |
 | Cell commits (pastes, the ranges of Ctrl+D and Ctrl+Enter, fills, and input into the empty row included) | `CellCommitting` | `CellCommitted` |
 | Adding a task by dragging on the empty row, and dropping a drag source | `TaskAdding` | `TaskAdded` |
 | Creating a dependency (by dragging or by two clicks) | `Connecting` | `Connected` |
@@ -1206,7 +1218,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 ### Correcting tasks
 
 - `TaskCorrector` of the view is a synchronous function. It gets the operation, the task before (`null` for a new task), the task after the operation, the snapshot and, for a drop, the value of the drag source, and returns the task to use, made with `with`. It is the `Corrector` of MusselSheet, returning a task instead of a value. Added in 1.4.0
-- It is called for each task the operation changes directly: dragging bars (move, start, finish, progress), the keys and commands that move tasks or change their finish, cell commits (pastes, Ctrl+D, Ctrl+Enter and input into the empty row included), fills, and new tasks (drawn on the empty row, dropped, the insert command and pasted tasks). The operation tells them apart (`Command` for the insert command, `Fill` for fills, `Drop` for drops). The order of the calls is not fixed
+- It is called for each task the operation changes directly: dragging bars (move, start, finish, progress), the keys and commands that move tasks or change their finish, a person dropped on a task (`Assign`), cell commits (pastes, Ctrl+D, Ctrl+Enter and input into the empty row included), fills, and new tasks (drawn on the empty row, dropped, the insert command and pasted tasks). The operation tells them apart (`Command` for the insert command, `Fill` for fills, `Drop` for drops). The order of the calls is not fixed
 - It is not called for pushed successors and group roll-ups, moving rows, indenting, outdenting, moving up and down, automatic and manual, linking and unlinking, the dependency dialog, deleting (clearing cells with Delete included, as in MusselSheet), undo and redo, writes of the app and what a binding takes in, loading, and rescheduling
 - Pushes and roll-ups are computed from the corrected tasks, so the before event, what is written and the undo step all have the corrected values, and `Gantt.Changed` comes once. Since the start and the finish come back together, a corrector can move a task and keep its duration. It gets the operation and the task before, so it can correct in the direction the task moved (so that Alt+→ is not stuck)
 - A changed ID or parent refuses the operation. The corrected task passes the rules again: a finish before the start is refused as such, and other breaks (the dates of a milestone, progress out of range, a color, resources) as not allowed. The corrector is called for groups too, to correct their names and notes, but their corrected dates and progress are not used, since they come from the children
@@ -1345,6 +1357,7 @@ An app that keeps its schedule in its own classes (for a database, for example) 
 - Values that depend on each other, such as the start and the finish, are changed inside `BeginUpdate`, and are taken in together when the outermost scope ends. Values that break the rules throw, as with the methods
 - Inside `BeginUpdate`, the methods called in the scope do not write to the items the app changed. When the outermost scope ends, those items are read as they are, so their values win over those writes. Changed in 2.3.0 for assignments (the writes overwrote them)
 - Values the rules move (a start held at its constraint date, for example) are written back to the item. When the Gantt stays as it was, they are written back without `Gantt.Changed`
+- A property that is not bound keeps the value of the model when an item is read again: the type, the lag and the unit of a dependency too. An `int` lag that equals the lag of the model once rounded leaves it as it is. Fixed in 2.8.0 for dependencies (they went back to the defaults)
 - Replacing or resetting a list reads everything again and clears the history
 - Replacing an item in a list with another item with the same ID (at its index, or before one `Refresh()`) reads the other item again as the same task or resource, which keeps its child tasks, dependencies and assignments
 - An item that is in a list twice is refused until one of them leaves, and the changes of the other items are still taken in. Changed in 2.3.0 (the other changes of that list were refused)
@@ -1441,7 +1454,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - When the image would be larger than the canvas limits of the browser, nothing is exported and the reason (`TooLarge`) is returned
 - The results of export go from JS to C# as streams, and to the app as streams
 
-Reading and writing the MS Project format (MSPDI), PDF and printing are added later, when needed. The app builds CSV and Excel export from the model (cells go back and forth with Excel through the paste in Table input).
+Reading and writing the MS Project format (MSPDI) is added later, when needed. There is no PDF export or printing; use SVG. The app builds CSV and Excel export from the model (cells go back and forth with Excel through the paste in Table input).
 
 ## ⚡ Performance
 
@@ -1540,7 +1553,7 @@ The code of the core, the component and JS knows no language. A language is data
 | Reading dates | The date cells of the table | The date forms, eras, the text of an era's first year and the character readings (`DateForms`, `Eras`, `EraFirstYear`, `Readings`, `DateReadings`, in the same shape as the language data of MusselSheet). The same as Japanese of MusselSheet (7 forms, Meiji to Reiwa, `元`, `ー` read as `-` and `・` as `/`) |
 
 - In English, a date with the day of the week puts the abbreviated day first (the form `Sat 11/28/2026`, with the short date of the culture)
-- The month and day format (in the header and labels) is made from the short date format of the culture without the year
+- The month and day format (in the header and labels) is made from the short date format of the culture without the year and the word for it (`г.` in Bulgarian)
 - The first day of the week is a parameter of the view, whatever the language (Timeline)
 
 Right-to-left languages and headers in non-Gregorian calendars are added later, when needed.
@@ -1556,7 +1569,7 @@ The keyboard and screen readers work through the table. The timeline shows the s
 - Bars and lines take no focus. Dependencies are created and edited in the predecessor column of the table
 - The change preview takes the focus on Confirm when it shows. Enter confirms, Esc cancels, and Tab moves between the buttons (Commit and validation)
 - The focus shows as the frame of the active cell of the table and the frame of the selected bar
-- No key places a drag source. The app adds the same tasks with its own buttons through the API
+- No key places a drag source. The app adds the same tasks with its own buttons through the API, and people are added in the resources column
 
 ### ARIA and screen readers
 

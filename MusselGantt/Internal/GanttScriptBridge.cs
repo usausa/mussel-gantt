@@ -16,6 +16,15 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
     }
 
     [JSInvokable]
+    public void SetZone(string? id, int offset)
+    {
+        if (!view.IsDisposed)
+        {
+            view.OnZone(id, offset);
+        }
+    }
+
+    [JSInvokable]
     public void SetTextSize(double size)
     {
         if (!view.IsDisposed)
@@ -55,7 +64,7 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
 
     [JSInvokable]
     public Task SelectAsync(JsonElement selection) =>
-        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.OnSelectionAsync(view.SelectionOf(selection) ?? GanttSelection.Empty));
+        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.OnScriptSelectionAsync(selection));
 
     [JSInvokable]
     public async Task<JsonElement> CommitTaskAsync(string operation, string id, long value, bool calendarDays, long startVersion, int rejectionsSeen, JsonElement? selection) =>
@@ -90,6 +99,14 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
     [JSInvokable]
     public async Task<JsonElement> DragDropAsync(string? value, string? name, string? color, double? duration, int? unit, long start, bool calendarDays, int row, int rowStamp) =>
         ScriptJson.ToElement(await Run(() => Task.FromResult(view.DragDrop(DropOf(value, name, color, duration, unit, start, calendarDays, row, rowStamp)))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> CommitAssignAsync(string resourceId, string? name, string? color, int units, string? taskId, int row, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.CommitAssignAsync(new AssignRequest(resourceId, name, color, units, taskId, row, rowStamp), rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+
+    [JSInvokable]
+    public async Task<JsonElement> DragAssignAsync(string resourceId, string? name, string? color, int units, string? taskId, int row, int rowStamp) =>
+        ScriptJson.ToElement(await Run(() => Task.FromResult(view.DragAssign(new AssignRequest(resourceId, name, color, units, taskId, row, rowStamp)))).ConfigureAwait(true));
 
     [JSInvokable]
     public async Task<JsonElement> CommitConnectAsync(string predecessorId, string successorId, int type, long startVersion, int rejectionsSeen, JsonElement? selection) =>

@@ -44,6 +44,46 @@ public sealed class CellTests : BunitContext
         Assert.Equal(30, gantt.Find("c")!.Progress);
     }
 
+    [Theory]
+    [InlineData("Acme, Inc.,Bob", "r1:100|r2:100")]
+    [InlineData("Acme, Inc.", "r1:100")]
+    [InlineData("bob; ACME, INC.[50%]", "r2:100|r1:50")]
+    [InlineData("Ａｃｍｅ，　Ｉｎｃ．[50%], Bob", "r1:50|r2:100")]
+    [InlineData("Acme, Inc., Ltd., Bob", "r3:100|r2:100")]
+    [InlineData("Acme, Bob", "Acme:100|r2:100")]
+    [InlineData("Acme, Inc", "Acme:100|Inc:100")]
+    [InlineData(", Bob ,, Acme, Inc. ;", "r2:100|r1:100")]
+    [InlineData("Room [2], Bob", "r4:100|r2:100")]
+    public async Task ANameWithASeparatorIsReadAsOneResource(string text, string expected)
+    {
+        var gantt = Sample();
+        gantt.Add(new GanttResource { Id = "r1", Name = "Acme, Inc." });
+        gantt.Add(new GanttResource { Id = "r2", Name = "Bob" });
+        gantt.Add(new GanttResource { Id = "r3", Name = "Acme, Inc., Ltd." });
+        gantt.Add(new GanttResource { Id = "r4", Name = "Room [2]" });
+        var view = RenderView(gantt);
+
+        var result = await Commit(view, "c", "Resources", text);
+
+        Assert.True(result.Accepted);
+        Assert.Equal(expected, String.Join('|', gantt.Find("c")!.Assignments.Select(x => $"{(x.ResourceId.Length == 2 ? x.ResourceId : gantt.Snapshot.FindResource(x.ResourceId)!.Name)}:{x.Units}")));
+    }
+
+    [Fact]
+    public async Task ConfirmingTheResourcesWithoutAChangeKeepsTheAssignments()
+    {
+        var gantt = Sample();
+        gantt.Add(new GanttResource { Id = "r1", Name = "Kim" });
+        gantt.Add(new GanttResource { Id = "r2", Name = "Kim" });
+        gantt.Replace(gantt.Find("c")! with { Assignments = [new GanttAssignment("r2", 50)] });
+        var view = RenderView(gantt);
+
+        await Commit(view, "c", "Resources", "Kim[50%]");
+
+        Assert.Equal([new GanttAssignment("r2", 50)], gantt.Find("c")!.Assignments);
+        Assert.Equal(2, gantt.Snapshot.Resources.Length);
+    }
+
     [Fact]
     public async Task ATextThatCannotBeReadIsRefusedWithItsReason()
     {
@@ -390,6 +430,51 @@ public sealed class CellTests : BunitContext
         await Commit(view, "b", "Start", "11/3/2026");
         Assert.Equal(S(Nov(3)), gantt.Find("b")!.Start);
     }
+
+    [Theory]
+    [InlineData(8, 0, 11, 0, "0.38d")]
+    [InlineData(8, 0, 13, 7, "0.51d")]
+    public async Task ConfirmingADurationWithoutAChangeKeepsTheTimes(int fromHour, int fromMinute, int toHour, int toMinute, string shown)
+    {
+        var gantt = Create([new GanttTask { Id = "a", Name = "a", Start = At(Nov(2), fromHour, fromMinute), Finish = At(Nov(2), toHour, toMinute) }, Task("s", Nov(7), Nov(7))]);
+        var view = RenderView(gantt);
+        var before = gantt.Snapshot;
+        Assert.Equal(shown, EditText(view, "a", "Duration"));
+
+        Assert.True((await Commit(view, "a", "Duration", shown)).Accepted);
+        Assert.True((await Commit(view, "a", "Duration", shown[..^1])).Accepted);
+        Assert.True((await Commit(view, "s", "Duration", EditText(view, "s", "Duration"))).Accepted);
+        Assert.Same(before, gantt.Snapshot);
+
+        await Commit(view, "a", "Duration", "0.5");
+        Assert.Equal(At(Nov(2), 12), gantt.Find("a")!.Finish);
+
+        await Commit(view, "a", "Duration", "0.5h");
+        Assert.Equal(At(Nov(2), 8, 30), gantt.Find("a")!.Finish);
+    }
+
+    [Fact]
+    public async Task ConfirmingThePredecessorsWithoutAChangeKeepsTheLags()
+    {
+        var gantt = Create([new GanttTask { Id = "a", Name = "a", Start = At(Nov(2), 8), Finish = At(Nov(2), 17) }, new GanttTask { Id = "b", Name = "b", Start = At(Nov(2), 8), Finish = At(Nov(2), 12) }, Task("c", Nov(2), Nov(2))]);
+        gantt.Connect(Link("a", "b", GanttDependencyType.StartToStart) with { Lag = new GanttLag(0.125) });
+        var view = RenderView(gantt);
+        var before = gantt.Snapshot;
+        Assert.Equal("1SS+0.13d", EditText(view, "b", "Predecessors"));
+
+        Assert.True((await Commit(view, "b", "Predecessors", "1SS+0.13d")).Accepted);
+        Assert.True((await view.InvokeAsync(() => view.Instance.CommitDependencyAsync(new GanttDependencyKey("a", "b"), GanttDependencyType.StartToStart, "+0.13d", 0, null))).Accepted);
+        Assert.Same(before, gantt.Snapshot);
+
+        await Commit(view, "b", "Predecessors", "1SS+0.13d,3");
+        Assert.Equal(new GanttLag(0.125), gantt.Snapshot.FindDependency("a", "b")!.Lag);
+
+        await Commit(view, "b", "Predecessors", "1SS+0.13ed,3");
+        Assert.Equal(new GanttLag(0.13, GanttLagUnit.CalendarDays), gantt.Snapshot.FindDependency("a", "b")!.Lag);
+    }
+
+    private static string EditText(IRenderedComponent<MusselGanttView> view, string id, string column) =>
+        view.Find($".mussel-gantt-table .mussel-gantt-row[data-id='{id}'] [data-col='{column}']") is var cell && cell.GetAttribute("data-edit") is { } text ? text : cell.TextContent.Trim();
 
     private static Task<ScriptCommitResult> Commit(IRenderedComponent<MusselGanttView> view, string? id, string column, string text, int rejections = 0) =>
         view.InvokeAsync(() => view.Instance.CommitCellAsync(id, column, text, view.Instance.Gantt.Snapshot.Version, rejections, null));

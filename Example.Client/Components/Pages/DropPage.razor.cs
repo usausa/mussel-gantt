@@ -8,6 +8,16 @@ public sealed partial class DropPage
 
     private const string DefaultColor = "#2a78d6";
 
+    private static readonly Member[] Members =
+    [
+        new("aoki", "青木", 100),
+        new("sato", "佐藤", 100),
+        new("suzuki", "鈴木", 100),
+        new("tanaka", "田中", 100),
+        new("ito", "伊藤", 100),
+        new("kato", "加藤", 50)
+    ];
+
     private readonly Gantt gantt = SampleSchedules.Staffed(DateOnly.FromDateTime(DateTime.Today));
 
     private readonly List<Work> works =
@@ -33,6 +43,15 @@ public sealed partial class DropPage
         }
     }
 
+    private void OnTaskChanging(GanttTaskChangingEventArgs e)
+    {
+        if (Refuse && (e.Operation == GanttOperation.Assign))
+        {
+            e.Cancel = true;
+            e.Reason = RefusedReason;
+        }
+    }
+
     private void OnTaskAdded(GanttTaskAddedEventArgs e)
     {
         if (e.Operation == GanttOperation.Drop)
@@ -42,4 +61,6 @@ public sealed partial class DropPage
     }
 
     private sealed record Work(string Id, string Name, int Duration, string? Color);
+
+    private sealed record Member(string Id, string Name, int Units);
 }

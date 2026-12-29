@@ -9,13 +9,9 @@ using MusselGantt.Internal;
 
 public sealed partial class MusselGanttDragSource : IAsyncDisposable
 {
+    private readonly DragSourceScript script = new();
+
     private ElementReference root;
-
-    private IJSObjectReference? module;
-
-    private IJSObjectReference? source;
-
-    private bool disposed;
 
     [Inject]
     private IJSRuntime Runtime { get; set; } = default!;
@@ -49,45 +45,7 @@ public sealed partial class MusselGanttDragSource : IAsyncDisposable
 
     private string? UnitText => DurationUnit is { } unit ? ((int)unit).ToString(CultureInfo.InvariantCulture) : null;
 
-    public async ValueTask DisposeAsync()
-    {
-        disposed = true;
-        await ReleaseAsync().ConfigureAwait(true);
-    }
+    public ValueTask DisposeAsync() => script.DisposeAsync();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender)
-        {
-            return;
-        }
-
-        try
-        {
-            module = await Runtime.InvokeAsync<IJSObjectReference>("import", MusselGanttView.ModulePath).ConfigureAwait(true);
-            if (disposed)
-            {
-                await ReleaseAsync().ConfigureAwait(true);
-                return;
-            }
-
-            source = await module.InvokeAsync<IJSObjectReference>("attachSource", root).ConfigureAwait(true);
-            if (disposed)
-            {
-                await ReleaseAsync().ConfigureAwait(true);
-            }
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
-
-    private Task ReleaseAsync()
-    {
-        var attached = source;
-        var loaded = module;
-        source = null;
-        module = null;
-        return ScriptCalls.ReleaseAsync(attached, loaded);
-    }
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? script.AttachAsync(Runtime, root) : Task.CompletedTask;
 }

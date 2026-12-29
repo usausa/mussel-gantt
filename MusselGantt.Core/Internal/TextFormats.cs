@@ -233,7 +233,7 @@ internal static class TextFormats
                 return ([], Reason(GanttReasonKind.GroupSuccessor, item));
             }
 
-            builder.Add(new GanttDependency { PredecessorId = predecessor.Id, SuccessorId = taskId, Type = type, Lag = lag ?? default });
+            builder.Add(new GanttDependency { PredecessorId = predecessor.Id, SuccessorId = taskId, Type = type, Lag = KeepLag(lag ?? default, snapshot.FindDependency(predecessor.Id, taskId)) });
         }
 
         var dependencies = builder.ToImmutable();
@@ -249,8 +249,6 @@ internal static class TextFormats
 
         return (dependencies, null);
     }
-
-    public static IEnumerable<string> SplitList(string text, GanttLanguage language) => Split(text, language.ListSeparators);
 
     public static GanttReason? ReadProgress(string text, GanttLanguage language, out int progress)
     {
@@ -346,6 +344,11 @@ internal static class TextFormats
 
         return (date, time.ToString("H:mm", CultureInfo.InvariantCulture));
     }
+
+    public static GanttLag KeepLag(GanttLag lag, GanttDependency? current) =>
+        (current is not null) && (lag.Unit == current.Lag.Unit) && IsShownAs(current.Lag.Value, lag.Value) ? current.Lag : lag;
+
+    public static bool IsShownAs(double value, double shown) => Rounded(value).Equals(shown);
 
     public static GanttReason? ReadLag(string text, GanttLanguage language, out GanttLag lag)
     {
@@ -580,9 +583,11 @@ internal static class TextFormats
         return null;
     }
 
+    private static double Rounded(double value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+
     private static string Number(double value)
     {
-        var rounded = Math.Round(value, 2, MidpointRounding.AwayFromZero);
+        var rounded = Rounded(value);
         return (rounded == 0 ? 0 : rounded).ToString("0.##", CultureInfo.InvariantCulture);
     }
 

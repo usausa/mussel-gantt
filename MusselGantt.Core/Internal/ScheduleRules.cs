@@ -94,10 +94,10 @@ internal static class ScheduleRules
             return Max(startBound, finishBound);
         }
 
-        return Max(startBound, StartFor(work, task, bound));
+        return Max(startBound, StartFor(work, task, bound, true));
     }
 
-    public static DateTime StartFor(WorkCalendar work, GanttTask task, DateTime finish)
+    public static DateTime StartFor(WorkCalendar work, GanttTask task, DateTime finish, bool reach)
     {
         if (task.Kind == GanttTaskKind.Milestone)
         {
@@ -111,7 +111,24 @@ internal static class ScheduleRules
         }
 
         var start = work.AddDays(finish, -duration, TimeSide.Start);
-        return start > finish ? finish : start;
+        if (start > finish)
+        {
+            return finish;
+        }
+
+        var order = work.Compare(FinishFrom(work, start, duration), finish);
+        if (order == 0)
+        {
+            return start;
+        }
+
+        if (order > 0)
+        {
+            return reach ? start : work.AddTime(start, -TimeSpan.TicksPerMinute, TimeSide.Start);
+        }
+
+        var next = work.AddTime(start, TimeSpan.TicksPerMinute, TimeSide.Start);
+        return reach || (work.Compare(FinishFrom(work, next, duration), finish) <= 0) ? next : start;
     }
 
     public static DateTime? Max(DateTime? x, DateTime? y)

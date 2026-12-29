@@ -6,7 +6,7 @@ import {
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll, aimAxis,
     reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, visibleUnits, indicatorSide, parseLinkEnds, linkEdge,
-    dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
+    dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
     recountTimes, shiftRangeTimes, dropAmount, dropRange, parseColor, hexColor, exportPaint, exportOpacity, hatchPath, insetBox, GanttView
@@ -527,9 +527,10 @@ test('tab separated text quotes only the cells that need it and reads back the s
 });
 
 test('lists split on every separator and drop empty names', () => {
-    assert.deepEqual(splitList(' Kim, Lee;Park ,, ', [',', ';']), ['Kim', 'Lee', 'Park']);
-    assert.deepEqual(splitList('Kim,Lee', null), ['Kim', 'Lee']);
-    assert.deepEqual(splitList('', [',']), []);
+    const names = (text, separators) => [...assignedUnits(text, separators, []).keys()];
+    assert.deepEqual(names(' Kim, Lee;Park ,, ', [',', ';']), ['KIM', 'LEE', 'PARK']);
+    assert.deepEqual(names('Kim,Lee', null), ['KIM', 'LEE']);
+    assert.deepEqual(names('', [',']), []);
 });
 
 test('the next index skips the rows that do not accept', () => {
@@ -1087,4 +1088,132 @@ test('the end of a drag, a connection, a drop and a zoom looks at the edges agai
     view.zoom = {};
     view.endZoom();
     assert.equal(count, 4);
+});
+
+test('a view takes a person without the timeline and a task only with it', () => {
+    const accepts = (kind, state, parts = ['body']) => Object.assign(Object.create(GanttView.prototype), {
+        state: { drops: true, assigns: true, ...state },
+        part: name => (parts.includes(name) ? {} : null)
+    }).accepts({ kind });
+
+    assert.deepEqual([accepts('assign', {}), accepts('drop', {})], [true, true]);
+    assert.deepEqual([accepts('assign', { drops: false }, []), accepts('drop', {}, [])], [true, false]);
+    assert.deepEqual([accepts('assign', { assigns: false }), accepts('drop', { drops: false })], [false, false]);
+    assert.deepEqual([accepts('assign', { readOnly: true }), accepts('drop', { readOnly: true })], [false, false]);
+});
+
+function assignView({ rows, bars = [], byResource = false, table = true, body = true, total = false, adds = false }) {
+    const rect = (left, top, right, bottom) => ({ getBoundingClientRect: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }) });
+    return Object.assign(Object.create(GanttView.prototype), {
+        state: { byResource, total, adds },
+        scroller: { ...rect(0, 0, 500, 200), clientWidth: 500, clientHeight: 200 },
+        tableWidth: () => (table ? 100 : 0),
+        part: name => (name === 'table' && table ? rect(0, 40, 100, 240) : name === 'body' && body ? rect(table ? 100 : 0, 40, 500, 240) : null),
+        data: () => ({ rowHeight: 20, rows: rows.length, tops: null, rowStamp: 7 }),
+        rowAt: y => Math.floor(y / 20),
+        tableRow: row => (table ? { dataset: rows[row] === null ? {} : { id: rows[row] } } : null),
+        barsAt: row => bars.filter(x => x.row === row).map(x => ({ dataset: { id: x.id }, ...x })),
+        taskOf: bar => bar,
+        geometry: ({ left, right }) => ({ left, right })
+    });
+}
+
+test('a person goes to the task of the row wherever the pointer is on it', () => {
+    const view = assignView({ rows: [null, 'a', 'b', null], total: true, adds: true });
+    const at = (x, y) => view.assignTarget({ x, y });
+
+    assert.deepEqual(at(10, 65), { id: 'a', row: 1, stamp: 7, whole: true, key: 'a' });
+    assert.deepEqual(at(400, 85), { id: 'b', row: 2, stamp: 7, whole: true, key: 'b' });
+    assert.deepEqual([at(10, 45), at(10, 105), at(10, 125), at(10, 30), at(-1, 65), at(500, 65), at(10, 200)], [null, null, null, null, null, null, null]);
+});
+
+test('on the resource view the row of a person takes a person only on a bar', () => {
+    const view = assignView({ rows: [null, 'a'], bars: [{ id: 'a', row: 0, left: 50, right: 90 }], byResource: true });
+    const at = (x, y) => view.assignTarget({ x, y });
+
+    assert.deepEqual(at(170, 45), { id: 'a', row: 0, stamp: 7, whole: false, key: 'a' });
+    assert.deepEqual([at(148, 45)?.id, at(192, 45)?.id], ['a', 'a']);
+    assert.deepEqual([at(147, 45), at(193, 45), at(60, 45)], [null, null, null]);
+    assert.deepEqual(at(300, 65), { id: 'a', row: 1, stamp: 7, whole: true, key: 'a' });
+});
+
+test('without the table the row is asked and without the timeline the table is enough', () => {
+    const timeline = assignView({ rows: ['a', 'b'], bars: [{ id: 'a', row: 0, left: 50, right: 90 }], byResource: true, table: false });
+    assert.deepEqual(timeline.assignTarget({ x: 60, y: 45 }), { id: 'a', row: 0, stamp: 7, whole: false, key: 'a' });
+    assert.deepEqual(timeline.assignTarget({ x: 200, y: 65 }), { id: null, row: 1, stamp: 7, whole: true, key: ' 1' });
+
+    const table = assignView({ rows: ['a'], body: false });
+    assert.deepEqual(table.assignTarget({ x: 450, y: 45 }), { id: 'a', row: 0, stamp: 7, whole: true, key: 'a' });
+    assert.equal(assignView({ rows: ['a'], table: false, body: false }).assignTarget({ x: 10, y: 45 }), null);
+});
+
+function selectionView(rows) {
+    globalThis.CSS = { escape: x => x };
+    const view = Object.assign(Object.create(GanttView.prototype), { drawOverlay() {}, applySelection() {}, sent: [], selectionTurn: 0, track() {} });
+    view.rows = rows;
+    view.stamp = 1;
+    view.data = () => ({ rowStamp: view.stamp });
+    view.columns = () => ['Name', 'Start', 'Finish'];
+    view.rowElement = id => (view.rows.includes(id) ? { dataset: { id }, getAttribute: () => String(view.rows.indexOf(id) + 2) } : null);
+    view.root = { querySelector: x => {
+        const row = Number(/aria-rowindex="(\d+)"/.exec(x)?.[1] ?? 1) - 2;
+        return view.rows[row] === undefined ? null : { dataset: { id: view.rows[row] }, getAttribute: () => String(row + 2) };
+    } };
+    view.call = (_, payload) => view.sent.push(payload);
+    view.selection = { tasks: new Set(), excluded: new Set(), from: -1, to: -1, stamp: null, active: null, anchor: null, links: new Set(), rows: false, cols: null, focusCell: null };
+    return view;
+}
+
+test('rows chosen by a range keep their tasks and their anchor when the rows move', () => {
+    const view = selectionView(['a', 'b', 'c', 'd', 'e']);
+    view.selectTask('b', 1, {});
+    view.selectTask('c', 2, { shiftKey: true });
+
+    view.rows = ['a', 'd', 'b', 'c', 'e'];
+    view.stamp = 2;
+    assert.equal(view.selectionPayload().stamp, 1);
+    view.selectFromHost(['b', 'c'], [], 'c', 'Name', true, -1, 2, 3, view.selectionTurn);
+
+    const { tasks, from, active, anchor, rows } = view.selection;
+    assert.deepEqual([[...tasks], from, active.row, anchor.id, anchor.row, rows], [['b', 'c'], -1, 3, 'b', 2, true]);
+    assert.equal(view.selectionPayload().stamp, 2);
+});
+
+test('a range of cells follows its rows and drops its columns only when the rows are apart', () => {
+    const view = selectionView(['a', 'b', 'c', 'd']);
+    view.selectCell('c', 2, 'Start', {});
+    view.selectCell('b', 1, 'Finish', { shiftKey: true });
+
+    view.rows = ['n', 'a', 'b', 'c', 'd'];
+    view.stamp = 2;
+    view.selectFromHost(['b', 'c'], [], 'c', 'Start', false, -1, 2, 3, view.selectionTurn);
+
+    assert.deepEqual([view.selection.from, view.selection.to, view.selection.cols, view.selection.focusCell], [3, 2, ['Start', 'Finish'], { row: 2, col: 'Finish' }]);
+    assert.deepEqual([view.selection.active.row, view.selection.anchor.row, view.selectionPayload().stamp], [3, 3, 2]);
+
+    view.selectFromHost(['b', 'c'], [], 'c', 'Start', false, -1, -1, -1, view.selectionTurn);
+    assert.deepEqual([view.selection.from, view.selection.cols], [-1, null]);
+});
+
+test('a selection sent again does not replace a newer one', () => {
+    const view = selectionView(['a', 'b', 'c']);
+    view.selectTask('a', 0, {});
+    const turn = view.selectionTurn;
+    view.selectTask('c', 2, {});
+
+    view.selectFromHost(['a'], [], 'a', 'Name', true, -1, 0, 0, turn);
+    assert.deepEqual([...view.selection.tasks], ['c']);
+
+    view.selectFromHost(['a'], [], 'a', 'Name', true, -1, -1, -1, null);
+    assert.deepEqual([...view.selection.tasks], ['a']);
+});
+
+test('names with a separator are read as one of the resources', () => {
+    const names = ['Acme, Inc.', 'Bob', 'Acme, Inc., Ltd.'];
+    const read = text => [...assignedUnits(text, [',', ';'], names)];
+    assert.deepEqual(read('Acme, Inc.,Bob'), [['ACME, INC.', ''], ['BOB', '']]);
+    assert.deepEqual(read('bob; acme, inc.[50%]'), [['BOB', ''], ['ACME, INC.', '[50%]']]);
+    assert.deepEqual(read('Acme, Inc., Ltd., Bob'), [['ACME, INC., LTD.', ''], ['BOB', '']]);
+    assert.deepEqual(read('Acme, Bob, Inc'), [['ACME', ''], ['BOB', ''], ['INC', '']]);
+    assert.deepEqual(read(', Bob ,, Acme, Inc. ;'), [['BOB', ''], ['ACME, INC.', '']]);
 });

@@ -52,6 +52,15 @@ internal static partial class DateTexts
                 {
                     end++;
                 }
+
+                if ((end < tokens.Count) && (tokens[end].Kind == TokenKind.Literal) && !tokens.Skip(end).Any(static x => x.Kind == TokenKind.Field))
+                {
+                    end = tokens.Count;
+                    while ((start > 0) && (tokens[start - 1].Kind == TokenKind.Separator))
+                    {
+                        start--;
+                    }
+                }
             }
 
             tokens.RemoveRange(start, end - start);

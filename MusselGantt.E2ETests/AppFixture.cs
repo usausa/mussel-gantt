@@ -73,11 +73,16 @@ public sealed partial class AppFixture : IAsyncLifetime
         }
     }
 
-    public async Task<SamplePage> OpenAsync(string path, string mode, bool touch = false, int delay = 0)
+    public async Task<SamplePage> OpenAsync(string path, string mode, bool touch = false, int delay = 0, string? timeZone = null, string? script = null)
     {
-        var page = await OpenBlankAsync(true, touch).ConfigureAwait(false);
+        var page = await OpenBlankAsync(true, touch, timeZone).ConfigureAwait(false);
         try
         {
+            if (script is not null)
+            {
+                await page.Page.AddInitScriptAsync(script).ConfigureAwait(false);
+            }
+
             if (delay > 0)
             {
                 await SlowConnection.AddAsync(page.Page.Context, delay).ConfigureAwait(false);
@@ -94,14 +99,14 @@ public sealed partial class AppFixture : IAsyncLifetime
         }
     }
 
-    public async Task<SamplePage> OpenBlankAsync(bool javaScriptEnabled = true, bool touch = false)
+    public async Task<SamplePage> OpenBlankAsync(bool javaScriptEnabled = true, bool touch = false, string? timeZone = null)
     {
         if (browser is null)
         {
             Assert.Skip("Neither Edge nor Chrome was found, so the E2E test is skipped.");
         }
 
-        var context = await browser.NewContextAsync(new() { JavaScriptEnabled = javaScriptEnabled, HasTouch = touch, ViewportSize = new() { Width = 1280, Height = 900 } }).ConfigureAwait(false);
+        var context = await browser.NewContextAsync(new() { JavaScriptEnabled = javaScriptEnabled, HasTouch = touch, TimezoneId = timeZone, ViewportSize = new() { Width = 1280, Height = 900 } }).ConfigureAwait(false);
         var page = new SamplePage(context, await context.NewPageAsync().ConfigureAwait(false), Log);
         page.Watch();
         return page;

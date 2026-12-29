@@ -11,7 +11,7 @@ public sealed partial class MusselGanttView
     [Parameter]
     public bool DropEnabled { get; set; } = true;
 
-    private bool Drops => DropEnabled && !ReadOnly && Gantt.CanChangeTasks && ShowsTimeline;
+    private bool Drops => Assigns && Gantt.CanChangeTasks && ShowsTimeline;
 
     internal ScriptExternal ExternalRows(int stamp)
     {

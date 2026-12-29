@@ -58,11 +58,8 @@ internal static class Dates
         _ => MaxLag
     };
 
-    public static long TicksOf(GanttLag lag) => lag.Unit switch
-    {
-        GanttLagUnit.WorkingHours => (long)Math.Round(lag.Value * TimeSpan.TicksPerHour, MidpointRounding.AwayFromZero),
-        _ => (long)Math.Round(lag.Value * TimeSpan.TicksPerMinute, MidpointRounding.AwayFromZero)
-    };
+    public static long TicksOf(GanttLag lag) =>
+        (long)Math.Round(lag.Unit == GanttLagUnit.WorkingHours ? lag.Value * 60 : lag.Value, MidpointRounding.AwayFromZero) * TimeSpan.TicksPerMinute;
 
     public static GanttException OutOfRange() => new("The date is out of the range of DateTime.");
 }

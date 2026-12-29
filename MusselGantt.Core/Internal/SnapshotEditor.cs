@@ -457,11 +457,12 @@ internal sealed class SnapshotEditor : IElementReader
     {
         CheckDependency(dependency);
         var key = dependency.Key;
-        if ((FindDependency(key) is not null) || (FindDependency(new GanttDependencyKey(key.SuccessorId, key.PredecessorId)) is not null))
+        if (FindDependency(key) is not null)
         {
-            throw new GanttException($"A dependency between '{key.PredecessorId}' and '{key.SuccessorId}' already exists.");
+            throw ExistingDependency(key);
         }
 
+        CheckReverse(key);
         if (!draft.AddLink(dependency, order))
         {
             throw Cycle();
@@ -550,24 +551,26 @@ internal sealed class SnapshotEditor : IElementReader
             }
         }
 
-        foreach (var link in Tasks[slot].Incoming.Items.ToArray())
-        {
-            if (!seen.Contains(link.Dependency.PredecessorId))
-            {
-                RemoveDependency(link.Dependency.Key);
-            }
-        }
-
+        var added = list.Where(x => FindDependency(x.Key) is null).ToArray();
         foreach (var dependency in list)
         {
-            if (FindDependency(dependency.Key) is not null)
-            {
-                ReplaceDependency(dependency);
-            }
-            else
-            {
-                AddDependency(dependency);
-            }
+            CheckDependency(dependency);
+        }
+
+        foreach (var dependency in added)
+        {
+            CheckReverse(dependency.Key);
+        }
+
+        var removed = Tasks[slot].Incoming.Items.ToArray().Where(x => !seen.Contains(x.Dependency.PredecessorId)).ToArray();
+        if (!Relink(removed, [.. added.Select(static x => (x, (long?)null))]))
+        {
+            throw Cycle();
+        }
+
+        foreach (var dependency in list.Except(added))
+        {
+            ReplaceDependency(dependency);
         }
     }
 
@@ -851,6 +854,8 @@ internal sealed class SnapshotEditor : IElementReader
 
     private static GanttException Cycle() => new("The dependencies would make a cycle.") { Reason = new GanttReason(GanttReasonKind.Cycle) };
 
+    private static GanttException ExistingDependency(GanttDependencyKey key) => new($"A dependency between '{key.PredecessorId}' and '{key.SuccessorId}' already exists.");
+
     private static GanttException MissingDependency(GanttDependencyKey key) => new($"There is no dependency from '{key.PredecessorId}' to '{key.SuccessorId}'.");
 
     private static GanttException MissingResource(string id) => new($"The resource '{id}' does not exist.");
@@ -1006,6 +1011,14 @@ internal sealed class SnapshotEditor : IElementReader
         if ((task.Data is not null) && (task.Data is not JsonElement) && ((dataType is null) || !dataType.Type.IsInstanceOfType(task.Data)))
         {
             throw new GanttException($"The data of the task '{task.Id}' is not of the data type of the Gantt.");
+        }
+    }
+
+    private void CheckReverse(GanttDependencyKey key)
+    {
+        if (FindDependency(new GanttDependencyKey(key.SuccessorId, key.PredecessorId)) is not null)
+        {
+            throw ExistingDependency(key);
         }
     }
 
@@ -1305,13 +1318,14 @@ internal sealed class SnapshotEditor : IElementReader
         if (ConstraintRules.FixedStart(work, task) is not { } target)
         {
             var (lowerStart, lowerFinish) = ConstraintRules.Lower(work, task);
-            var earliest = ScheduleRules.EarliestStart(work, task, ScheduleRules.Max(startBound, lowerStart), ScheduleRules.Max(finishBound, lowerFinish));
+            finishBound = ScheduleRules.Max(finishBound, lowerFinish);
+            var earliest = ScheduleRules.EarliestStart(work, task, ScheduleRules.Max(startBound, lowerStart), finishBound);
             if ((task.Mode == GanttTaskMode.AsSoonAsPossible) && (earliest is not null))
             {
                 compacted.Add(slot);
             }
 
-            target = (task.Mode == GanttTaskMode.AsSoonAsPossible) || ((earliest is { } value) && (work.Compare(value, task.Start) > 0)) ? earliest ?? task.Start : task.Start;
+            target = (task.Mode == GanttTaskMode.AsSoonAsPossible) || ((earliest is { } value) && ((work.Compare(value, task.Start) > 0) || IsShort(work, task, finishBound))) ? earliest ?? task.Start : task.Start;
             if ((ConstraintRules.LatestStart(work, task) is { } latest) && (work.Compare(target, latest) > 0))
             {
                 target = latest;
@@ -1329,6 +1343,9 @@ internal sealed class SnapshotEditor : IElementReader
         pushed.Add(slot);
         return true;
     }
+
+    private static bool IsShort(WorkCalendar work, GanttTask task, DateTime? finishBound) =>
+        (finishBound is { } bound) && (work.Compare(task.Finish, bound) < 0);
 
     private bool Aggregate(int slot)
     {

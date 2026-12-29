@@ -7,6 +7,70 @@ using static MusselGantt.TestData;
 public sealed class EditTests
 {
     [Fact]
+    public void MovesThatCancelOutInsideBeginUpdateAreNotAChange()
+    {
+        var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(2), "g"), Task("b", Nov(2), Nov(2), "g"), Task("c", Nov(2), Nov(2)));
+        var before = gantt.Snapshot;
+        var events = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => events.Add(e);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.MoveDown("a");
+            gantt.MoveUp("a");
+            gantt.MoveUp("c");
+            gantt.MoveDown("c");
+        }
+
+        Assert.Empty(events);
+        Assert.Same(before, gantt.Snapshot);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.MoveDown("a");
+            gantt.MoveUp("c");
+            gantt.MoveDown("c");
+        }
+
+        var e = Assert.Single(events);
+        Assert.Equal(["a"], e.UpdatedTasks);
+        Assert.Equal(GanttChangeParts.Order, e.GetTaskChanges("a"));
+    }
+
+    [Fact]
+    public void AMoveAroundAnAddedTaskKeepsTheOrderOfTheOthers()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(2)), Task("b", Nov(2), Nov(2)), Task("c", Nov(2), Nov(2)));
+        var events = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => events.Add(e);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.Add(Task("d", Nov(2), Nov(2)), "b");
+            gantt.MoveUp("b");
+            gantt.Delete(["c"]);
+        }
+
+        Assert.Equal(["a", "b", "d"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Empty(Assert.Single(events).UpdatedTasks);
+        gantt.Undo();
+        Assert.Equal(["a", "b", "c"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        gantt.Redo();
+        Assert.Equal(["a", "b", "d"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+
+        events.Clear();
+        using (gantt.BeginUpdate())
+        {
+            gantt.Add(Task("e", Nov(2), Nov(2)), "a");
+            gantt.MoveUp("d");
+            gantt.MoveDown("d");
+        }
+
+        Assert.Equal(["e", "a", "b", "d"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Empty(Assert.Single(events).UpdatedTasks);
+    }
+
+    [Fact]
     public void APreviewShowsThePushWithoutWriting()
     {
         var gantt = Create(Task("a", Nov(2), Nov(3)), Task("b", Nov(4), Nov(5)));

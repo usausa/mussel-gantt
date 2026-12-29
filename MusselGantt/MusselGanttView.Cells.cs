@@ -296,7 +296,7 @@ public sealed partial class MusselGanttView
         GanttReason? refused = null;
         var skipped = 0;
         var made = new List<string>();
-        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var names = new Lazy<ResourceNames>(() => new ResourceNames(current, language));
         GanttPreview preview;
         try
         {
@@ -396,7 +396,7 @@ public sealed partial class MusselGanttView
         return reason;
     }
 
-    private GanttReason? WriteCell(SnapshotEditor editor, GanttTask task, GanttColumnKind kind, string text, GanttSnapshot current, Dictionary<string, string> names, bool fresh)
+    private GanttReason? WriteCell(SnapshotEditor editor, GanttTask task, GanttColumnKind kind, string text, GanttSnapshot current, Lazy<ResourceNames> names, bool fresh)
     {
         switch (kind)
         {
@@ -421,7 +421,12 @@ public sealed partial class MusselGanttView
                 return null;
             case GanttColumnKind.Resources:
             {
-                var reason = ReadResources(editor, text, current, names, task.Assignments, out var assignments);
+                if (String.Equals(text, TextFormats.Resources(current, task, language), StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                var reason = ReadResources(editor, text, names.Value, task.Assignments, out var assignments);
                 if (reason is null)
                 {
                     editor.ReplaceTask(task with { Assignments = assignments });
@@ -487,6 +492,12 @@ public sealed partial class MusselGanttView
                 if (reason is not null)
                 {
                     return reason;
+                }
+
+                var work = editor.WorkOf(task, false);
+                if ((unit == ShownDurationUnit) && TextFormats.IsShownAs(DurationValue(ScheduleRules.Duration(work, task), work.WorkingTime(task.Start, task.Finish)), value))
+                {
+                    return null;
                 }
 
                 if (unit == GanttDurationUnit.WorkingDays)
@@ -663,27 +674,6 @@ public sealed partial class MusselGanttView
         _ => "MFO"
     };
 
-    private static (string Name, string? Units) SplitUnits(string item)
-    {
-        var open = item.AsSpan().LastIndexOfAny('[', '［');
-        return (open > 0) && (item[^1] is ']' or '］') ? (item[..open].TrimEnd(), item[(open + 1)..^1]) : (item, null);
-    }
-
-    private static string? FindResourceId(string name, GanttSnapshot current, Dictionary<string, string> names)
-    {
-        var key = TextReading.ToHalfwidth(name).ToUpperInvariant();
-        if (!names.TryGetValue(key, out var id))
-        {
-            id = current.Resources.FirstOrDefault(x => String.Equals(TextReading.ToHalfwidth(x.Name).ToUpperInvariant(), key, StringComparison.Ordinal))?.Id;
-            if (id is not null)
-            {
-                names[key] = id;
-            }
-        }
-
-        return id;
-    }
-
     private static string? FindCalendarId(string text, GanttSnapshot current)
     {
         var key = TextReading.ToHalfwidth(text).Trim().ToUpperInvariant();
@@ -703,37 +693,36 @@ public sealed partial class MusselGanttView
         return 100;
     }
 
-    private GanttReason? ReadResources(SnapshotEditor editor, string text, GanttSnapshot current, Dictionary<string, string> names, ImmutableArray<GanttAssignment> kept, out ImmutableArray<GanttAssignment> assignments)
+    private GanttReason? ReadResources(SnapshotEditor editor, string text, ResourceNames names, ImmutableArray<GanttAssignment> kept, out ImmutableArray<GanttAssignment> assignments)
     {
         assignments = [];
         var items = new List<(string Name, int? Units)>();
-        foreach (var item in TextFormats.SplitList(text, language))
+        foreach (var (name, written) in names.Split(text))
         {
-            if ((FindResourceId(item, current, names) is null) && (SplitUnits(item) is (var name, { } written)))
+            if (written is null)
             {
-                var reason = TextFormats.ReadUnits(written, language, out var units);
-                if (reason is not null)
-                {
-                    return reason;
-                }
+                items.Add((name, null));
+                continue;
+            }
 
-                items.Add((name, units));
-            }
-            else
+            var reason = TextFormats.ReadUnits(written, language, out var units);
+            if (reason is not null)
             {
-                items.Add((item, null));
+                return reason;
             }
+
+            items.Add((name, units));
         }
 
         var builder = ImmutableArray.CreateBuilder<GanttAssignment>(items.Count);
         foreach (var (name, units) in items)
         {
-            var id = FindResourceId(name, current, names);
+            var id = names.Find(name);
             if (id is null)
             {
                 id = Gantt.NewResourceId();
                 editor.AddResource(new GanttResource { Id = id, Name = name }, null);
-                names[TextReading.ToHalfwidth(name).ToUpperInvariant()] = id;
+                names.Add(name, id);
             }
 
             if (builder.Any(x => String.Equals(x.ResourceId, id, StringComparison.Ordinal)))

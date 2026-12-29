@@ -1167,6 +1167,22 @@ rect.mussel-gantt-baseline-bar {
     fill: color-mix(in oklch, var(--mussel-gantt-selection) 35%, transparent);
 }
 
+.mussel-gantt-target-row {
+    fill: color-mix(in oklch, var(--mussel-gantt-selection) 15%, transparent);
+}
+
+.mussel-gantt-table .mussel-gantt-row[data-target] > div {
+    background-image: linear-gradient(color-mix(in oklch, var(--mussel-gantt-selection) 15%, transparent), color-mix(in oklch, var(--mussel-gantt-selection) 15%, transparent));
+}
+
+.mussel-gantt-target-row.mussel-gantt-target-bad {
+    fill: color-mix(in oklch, var(--mussel-gantt-violation) 15%, transparent);
+}
+
+.mussel-gantt-table .mussel-gantt-row[data-target="refused"] > div {
+    background-image: linear-gradient(color-mix(in oklch, var(--mussel-gantt-violation) 15%, transparent), color-mix(in oklch, var(--mussel-gantt-violation) 15%, transparent));
+}
+
 .mussel-gantt-target.mussel-gantt-target-bad {
     fill: color-mix(in oklch, var(--mussel-gantt-violation) 35%, transparent);
 }
@@ -1209,6 +1225,8 @@ rect.mussel-gantt-baseline-bar {
     cursor: not-allowed;
 }
 
+.mussel-gantt.mussel-gantt-assigning,
+.mussel-gantt.mussel-gantt-assigning *,
 .mussel-gantt.mussel-gantt-placing .mussel-gantt-body,
 .mussel-gantt.mussel-gantt-placing .mussel-gantt-body * {
     cursor: copy;
@@ -1283,6 +1301,14 @@ rect.mussel-gantt-baseline-bar {
     background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--mussel-gantt-line) calc(100% - 1px));
 }
 
+:where(.mussel-gantt-float > [popover], .mussel-gantt-drag-ghost) {
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: none;
+}
+
 .mussel-gantt-float {
     position: absolute;
     top: 0;
@@ -1290,6 +1316,13 @@ rect.mussel-gantt-baseline-bar {
     width: 0;
     height: 0;
     overflow: visible;
+}
+
+.mussel-gantt-zero {
+    position: fixed;
+    top: 0;
+    left: 0;
+    visibility: hidden;
 }
 
 .mussel-gantt-tag,

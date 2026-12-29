@@ -19,7 +19,8 @@ public static class JapaneseTexts
             [GanttReasonKind.NotAllowed] = "このタスクは変更できません",
             [GanttReasonKind.TooLarge] = "画像が大きすぎるため、ブラウザーで描画できません",
             [GanttReasonKind.FixedByConstraint] = "このタスクの日付は、制約で決まっています",
-            [GanttReasonKind.FixedByMode] = "タスクモードが「できるだけ早く」のため、開始日を変更できません"
+            [GanttReasonKind.FixedByMode] = "タスクモードが「できるだけ早く」のため、開始日を変更できません",
+            [GanttReasonKind.AlreadyAssigned] = "「{0}」は、すでにこのタスクに割り当てられています"
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {

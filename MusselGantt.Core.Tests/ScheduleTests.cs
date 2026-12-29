@@ -362,6 +362,95 @@ public sealed class ScheduleTests
         Assert.Equal((Nov(5), Nov(5)), DatesOf(gantt, "s"));
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(2)]
+    public void TheFinishReachesItsBoundOnDaysOfAnotherLength(double hours)
+    {
+        var calendar = new GanttCalendar { WeekDays = [new() { Day = DayOfWeek.Friday, WorkingTimes = [new(TimeSpan.FromHours(8), TimeSpan.FromHours(8 + hours))] }, .. Off(DayOfWeek.Saturday, DayOfWeek.Sunday)] };
+        var failures = new List<string>();
+        for (var length = 17; length < 1600; length += 97)
+        {
+            for (var bound = 0; bound < 5 * 1440; bound += 131)
+            {
+                var limit = At(Nov(6), 0).AddMinutes(bound);
+                var task = Task("b", Nov(2), Nov(2)) with { Finish = S(Nov(2)).AddMinutes(length) };
+                var gantt = new Gantt();
+                gantt.SetCalendar(calendar);
+                gantt.Add(new GanttTask { Id = "a", Start = At(Nov(5), 8), Finish = limit });
+                gantt.Add(task);
+                gantt.Add(task with { Id = "c", Constraint = new GanttConstraint(GanttConstraintType.FinishNoEarlierThan, limit) });
+                gantt.Add(task with { Id = "d", Start = task.Start.AddDays(14), Finish = task.Finish.AddDays(14), Mode = GanttTaskMode.AsSoonAsPossible, Constraint = new GanttConstraint(GanttConstraintType.FinishNoLaterThan, limit) });
+                gantt.Add(task with { Id = "e", Constraint = new GanttConstraint(GanttConstraintType.MustFinishOn, limit) });
+                gantt.Connect(Link("a", "b", GanttDependencyType.FinishToFinish));
+                gantt.Connect(new GanttDependency { PredecessorId = "a", SuccessorId = "d", Lag = new GanttLag(30) });
+                failures.AddRange(gantt.Snapshot.Violations.Where(static x => (x.TaskId is not ("d" or "e")) || ((x.TaskId == "d") && (x.Constraint is not null))).Select(x => $"{x.TaskId} of {length} to {limit:MM-dd HH:mm}: {gantt.Find(x.TaskId)!.Finish:MM-dd HH:mm}"));
+                if (gantt.Find("e")!.Finish > limit)
+                {
+                    failures.Add($"e of {length} to {limit:MM-dd HH:mm}: {gantt.Find("e")!.Finish:MM-dd HH:mm}");
+                }
+            }
+        }
+
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public void ATaskOnlyOnADayOffMovesToTheFinishItNeeds()
+    {
+        var gantt = Create(Task("a", Nov(9), Nov(9)), Task("b", Nov(7), Nov(7)), Task("c", Nov(7), Nov(7)), Task("d", Nov(7), Nov(7)));
+
+        gantt.Connect(Link("a", "b", GanttDependencyType.FinishToFinish));
+        gantt.Replace(gantt.Find("c")! with { Constraint = new GanttConstraint(GanttConstraintType.FinishNoEarlierThan, F(Nov(9))) });
+
+        Assert.Empty(gantt.Snapshot.Violations);
+        Assert.Equal((S(Nov(9)), F(Nov(9))), (gantt.Find("b")!.Start, gantt.Find("b")!.Finish));
+        Assert.Equal((S(Nov(9)), F(Nov(9))), (gantt.Find("c")!.Start, gantt.Find("c")!.Finish));
+
+        gantt.Connect(Link("a", "d", GanttDependencyType.StartToStart));
+        Assert.Equal(S(Nov(7)), gantt.Find("d")!.Start);
+    }
+
+    [Theory]
+    [InlineData(GanttDependencyType.FinishToFinish, 0.67, GanttLagUnit.WorkingHours, 40)]
+    [InlineData(GanttDependencyType.FinishToStart, 0.67, GanttLagUnit.WorkingHours, 40)]
+    [InlineData(GanttDependencyType.FinishToStart, 10.4, GanttLagUnit.WorkingMinutes, 10)]
+    public void ALagIsRoundedToTheMinute(GanttDependencyType type, double value, GanttLagUnit unit, int minutes)
+    {
+        var gantt = Create(new GanttTask { Id = "a", Start = At(Nov(2), 8), Finish = At(Nov(2), 11) }, new GanttTask { Id = "b", Start = At(Nov(2), 8), Finish = At(Nov(2), 9) });
+
+        gantt.Connect(new GanttDependency { PredecessorId = "a", SuccessorId = "b", Type = type, Lag = new GanttLag(value, unit) });
+
+        var task = gantt.Find("b")!;
+        Assert.Empty(gantt.Snapshot.Violations);
+        Assert.Equal(At(Nov(2), 11, minutes), type == GanttDependencyType.FinishToFinish ? task.Finish : task.Start);
+    }
+
+    [Fact]
+    public void RefusedPredecessorsLeaveTheOnesOfTheTask()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(2)), Task("b", Nov(3), Nov(3)), Task("c", Nov(3), Nov(3)));
+        gantt.Connect(Link("a", "b"));
+        gantt.Connect(Link("a", "c"));
+        var events = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => events.Add(e);
+
+        gantt.Write(null, GanttChangeOrigin.User, editor =>
+        {
+            editor.SetPredecessors("b", [Link("c", "b")]);
+            Assert.Throws<GanttException>(() => editor.SetPredecessors("c", [Link("a", "c", GanttDependencyType.StartToStart), Link("b", "c")]));
+            Assert.Equal("A dependency between 'b' and 'c' already exists.", Assert.Throws<GanttException>(() => editor.SetPredecessors("c", [Link("b", "c")])).Message);
+        });
+
+        var e = Assert.Single(events);
+        Assert.Equal([new GanttDependencyKey("a", "b")], e.DeletedDependencies);
+        Assert.Equal([new GanttDependencyKey("c", "b")], e.AddedDependencies);
+        Assert.Empty(e.UpdatedDependencies);
+        Assert.Equal(["a>c FinishToStart", "c>b FinishToStart"], gantt.Snapshot.Dependencies.Select(static x => $"{x.PredecessorId}>{x.SuccessorId} {x.Type}").Order());
+        gantt.Undo();
+        Assert.Equal(["a>b FinishToStart", "a>c FinishToStart"], gantt.Snapshot.Dependencies.Select(static x => $"{x.PredecessorId}>{x.SuccessorId} {x.Type}").Order());
+    }
+
     [Fact]
     public void ViolationsOfGroupSuccessorsAreFoundForEachDescendant()
     {

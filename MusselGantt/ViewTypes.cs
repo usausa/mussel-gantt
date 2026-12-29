@@ -82,7 +82,8 @@ public enum GanttOperation
     Command,
     Reorder,
     Fill,
-    Drop
+    Drop,
+    Assign
 }
 
 public enum GanttValidationMode

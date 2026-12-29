@@ -248,6 +248,53 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Mouse.UpAsync();
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task MovingASelectedRangeBackAndForthMovesTheSameRowsBothTimes(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode, false);
+        var before = await IdsAsync(sample);
+        var index = Array.IndexOf(before, "pages");
+        string[] moved = [.. before[..index], "join", "pages", "api", .. before[(index + 3)..]];
+        await sample.Cell("pages", "Number").ClickAsync();
+        await sample.Cell("api", "Number").ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+
+        var version = await sample.VersionAsync();
+        await sample.Keyboard.PressAsync("Alt+Shift+ArrowDown");
+        await sample.WaitForSettledAsync(version);
+        Assert.Equal(moved, await IdsAsync(sample));
+        version = await sample.VersionAsync();
+        await sample.Keyboard.PressAsync("Alt+Shift+ArrowUp");
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal(before, await IdsAsync(sample));
+        await Expect(sample.Page.Locator(".mussel-gantt-table .mussel-gantt-row.mussel-gantt-selected")).ToHaveCountAsync(2);
+        await Expect(sample.Row("pages")).ToHaveClassAsync(new Regex("mussel-gantt-selected"));
+        await Expect(sample.Row("api")).ToHaveClassAsync(new Regex("mussel-gantt-selected"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ACellRangeStaysOnItsRowsWhileTheyMove(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode, false);
+        var before = await IdsAsync(sample);
+        await sample.Cell("pages", "Name").ClickAsync();
+        await sample.Cell("api", "Name").ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+
+        foreach (var key in new[] { "Alt+Shift+ArrowDown", "Alt+Shift+ArrowUp" })
+        {
+            var version = await sample.VersionAsync();
+            await sample.Keyboard.PressAsync(key);
+            await sample.WaitForSettledAsync(version);
+            await Expect(sample.Page.Locator(".mussel-gantt-cell.mussel-gantt-range")).ToHaveCountAsync(2);
+            await Expect(sample.Row("pages").Locator(".mussel-gantt-cell.mussel-gantt-range[data-col='Name']")).ToHaveCountAsync(1);
+            await Expect(sample.Row("api").Locator(".mussel-gantt-cell.mussel-gantt-range[data-col='Name']")).ToHaveCountAsync(1);
+        }
+
+        Assert.Equal(before, await IdsAsync(sample));
+    }
+
     private static Task<string[]> IdsAsync(SamplePage sample) => sample.Rows.EvaluateAllAsync<string[]>("rows => rows.map(r => r.dataset.id)");
 
     private static float X(double[] shape) => (float)(shape[0] + (shape[2] / 2));

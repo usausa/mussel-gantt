@@ -58,7 +58,8 @@ public enum GanttReasonKind
     TooLarge,
     App,
     FixedByConstraint,
-    FixedByMode
+    FixedByMode,
+    AlreadyAssigned
 }
 
 public sealed record GanttReason(GanttReasonKind Kind, string? Message = null)

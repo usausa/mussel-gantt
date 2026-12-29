@@ -74,6 +74,7 @@ const SnapUnit = { minutes: 1, hours: 2, days: 3, weeks: 4, months: 5 };
 const Shape = { bar: 0, dot: 1, diamond: 2 };
 const TotalKey = 'total';
 const NoAnswer = { ghosts: [], links: [], task: null, dates: null, reason: null };
+const NoOffset = { x: 0, y: 0 };
 const HoldTolerance = 0.05;
 const LabelGap = 6;
 const GhostNames = ['--mussel-gantt-task-color', '--mussel-gantt-font', '--mussel-font-family'];
@@ -1127,23 +1128,51 @@ export function toTsv(rows) {
     return rows.map(row => row.map(cell => (/[\t\r\n]/.test(cell) || cell.startsWith('"') ? `"${cell.replace(/"/g, '""')}"` : cell)).join('\t') + '\r\n').join('');
 }
 
-export function splitList(text, separators) {
-    let parts = [text];
-    for (const separator of separators ?? [',']) {
-        parts = parts.flatMap(x => x.split(separator));
+function cutList(text, separators) {
+    const marks = (separators ?? [',']).filter(x => x);
+    const cuts = [];
+    let start = 0;
+    while (start <= text.length) {
+        let end = text.length;
+        let next = end + 1;
+        for (const mark of marks) {
+            const index = text.indexOf(mark, start);
+            if ((index >= 0) && (index < end)) {
+                end = index;
+                next = index + mark.length;
+            }
+        }
+
+        cuts.push({ start, end });
+        start = next;
     }
 
-    return parts.map(x => x.trim()).filter(x => x.length > 0);
+    return cuts;
 }
 
 export function assignedUnits(text, separators, names) {
     const known = new Set(names.map(x => x.toUpperCase()));
-    const units = new Map();
-    for (const item of splitList(text, separators)) {
+    const depth = Math.max(0, ...names.map(x => cutList(x, separators).length - 1));
+    const read = item => {
         const match = known.has(item.toUpperCase()) ? null : /^(.+?)\s*([[［][^[\]［］]*[\]］])$/.exec(item);
-        const key = (match ? match[1] : item).toUpperCase();
-        if (!units.has(key)) {
-            units.set(key, match ? match[2] : '');
+        return { key: (match ? match[1] : item).toUpperCase(), units: match ? match[2] : '' };
+    };
+    const units = new Map();
+    const cuts = cutList(text, separators);
+    for (let i = 0; i < cuts.length; i++) {
+        const { start } = cuts[i];
+        const last = Math.min(i + depth, cuts.length - 1);
+        let item = read(text.slice(start, cuts[i].end).trim());
+        for (let j = i + 1; j <= last; j++) {
+            const longer = read(text.slice(start, cuts[j].end).trim());
+            if (known.has(longer.key)) {
+                item = longer;
+                i = j;
+            }
+        }
+
+        if (item.key && !units.has(item.key)) {
+            units.set(item.key, item.units);
         }
     }
 
@@ -2084,7 +2113,7 @@ export function attach(root, dotnet, options, initial) {
         setMovable: value => view.setMovable(value),
         setResources: names => view.setResources(names),
         setCalendarNames: names => view.setCalendarNames(names),
-        select: (tasks, links, active, column, rows, row) => view.selectFromHost(tasks, links, active, column, rows, row),
+        select: (...args) => view.selectFromHost(...args),
         showReason: text => view.showReason(text),
         showPreview: lines => view.showPreview(lines),
         hidePreview: () => view.hidePreview(),
@@ -2122,6 +2151,14 @@ function svg(name, className) {
     }
 
     return element;
+}
+
+function putOnTop(element) {
+    if (typeof element.showPopover === 'function') {
+        element.removeAttribute('popover');
+        element.popover = 'manual';
+        element.showPopover();
+    }
 }
 
 function html(name, className, text) {
@@ -2173,7 +2210,7 @@ function sameText(a, b) {
 }
 
 function emptySelection() {
-    return { tasks: new Set(), excluded: new Set(), from: -1, to: -1, active: null, anchor: null, links: new Set(), rows: false, cols: null, focusCell: null };
+    return { tasks: new Set(), excluded: new Set(), from: -1, to: -1, stamp: null, active: null, anchor: null, links: new Set(), rows: false, cols: null, focusCell: null };
 }
 
 export class GanttView {
@@ -2199,6 +2236,7 @@ export class GanttView {
         this.state = initial.state;
         this.setCommands(initial.commands);
         this.selection = emptySelection();
+        this.selectionTurn = 0;
         this.marked = [];
         this.pending = [];
         this.commits = Promise.resolve();
@@ -2256,6 +2294,7 @@ export class GanttView {
         this.resizer = new ResizeObserver(() => {
             this.measureText();
             this.layout();
+            this.followTarget();
             this.request();
             this.placeIndicators();
         });
@@ -2280,6 +2319,9 @@ export class GanttView {
         });
         this.listen(window, 'resize', () => this.placeSink());
         this.listen(window, 'scroll', () => this.followScroll(), { capture: true, passive: true });
+        this.listen(document, 'fullscreenchange', () => this.raiseSink());
+        this.zero = html('div', 'mussel-gantt-zero');
+        this.float().append(this.zero);
         this.sink = this.createSink();
         this.notice = html('div', 'mussel-gantt-notice');
         this.notice.setAttribute('role', 'status');
@@ -2290,6 +2332,7 @@ export class GanttView {
         this.measureText();
         this.followTarget();
         this.request();
+        this.call('SetZone', Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, -new Date().getTimezoneOffset());
         views.set(root, this);
         root.setAttribute('data-attached', '');
     }
@@ -2565,7 +2608,7 @@ export class GanttView {
 
     followTarget() {
         const target = this.root.dataset.scroll;
-        if (target === this.target) {
+        if ((target === this.target) || (this.scroller.clientWidth === 0)) {
             return;
         }
 
@@ -3339,11 +3382,13 @@ export class GanttView {
         }
 
         const tasks = [...s.tasks].filter(x => !s.excluded.has(x));
-        return { tasks, links, active: s.active?.id ?? null, column: s.active?.col ?? null, rows: s.rows, from: s.from, to: s.to, stamp: this.data().rowStamp, excluded: [...s.excluded] };
+        return { tasks, links, active: s.active?.id ?? null, column: s.active?.col ?? null, rows: s.rows, from: s.from, to: s.to, stamp: s.stamp ?? this.data().rowStamp, turn: this.selectionTurn, excluded: [...s.excluded] };
     }
 
     setSelection(next) {
+        next.stamp = next.from >= 0 ? (next.stamp ?? this.data().rowStamp) : null;
         this.selection = next;
+        this.selectionTurn++;
         this.applySelection();
         this.drawOverlay();
         if (!this.selectionQueued) {
@@ -3355,7 +3400,12 @@ export class GanttView {
         }
     }
 
-    selectFromHost(tasks, links, active, column, rows, activeRow) {
+    selectFromHost(tasks, links, active, column, rows, activeRow, first = -1, last = -1, turn = null) {
+        if ((turn !== null) && (turn !== this.selectionTurn)) {
+            return;
+        }
+
+        const s = this.selection;
         const next = emptySelection();
         next.tasks = new Set(tasks ?? []);
         for (let i = 0; i + 1 < (links?.length ?? 0); i += 2) {
@@ -3363,15 +3413,31 @@ export class GanttView {
         }
 
         const row = active ? ((activeRow >= 0) ? activeRow : this.rowIndexOf(active)) : -1;
-        next.active = active ? { id: active, col: column ?? this.selection.active?.col ?? this.firstDataColumn(), row } : this.selection.active;
+        next.active = active ? { id: active, col: column ?? s.active?.col ?? this.firstDataColumn(), row } : s.active;
         next.anchor = active ? { id: active, row, col: next.active.col } : null;
         next.rows = Boolean(rows);
+        if (active && (active === s.active?.id) && next.tasks.has(s.anchor?.id)) {
+            const kept = this.rowIndexOf(s.anchor.id);
+            next.anchor = kept >= 0 ? { ...s.anchor, row: kept } : next.anchor;
+            if ((first >= 0) && !rows && s.cols && (s.from >= 0)) {
+                next.cols = s.cols;
+                [next.from, next.to] = s.from > s.to ? [last, first] : [first, last];
+                next.stamp = this.data().rowStamp;
+                next.focusCell = { row: next.to, col: s.cols[1] };
+            }
+        }
+
         this.selection = next;
         this.applySelection();
         this.drawOverlay();
     }
 
     rowIndexOf(id) {
+        const { active } = this.selection;
+        if ((active?.id === id) && (this.activeRowElement()?.getAttribute('aria-rowindex') === `${active.row + 2}`)) {
+            return active.row;
+        }
+
         const row = this.rowElement(id);
         if (row) {
             return Number(row.getAttribute('aria-rowindex')) - 2;
@@ -3424,6 +3490,7 @@ export class GanttView {
             next.excluded = new Set(s.excluded);
             next.from = s.from;
             next.to = s.to;
+            next.stamp = s.stamp;
             if (this.isSelected(id, row) && s.rows) {
                 next.tasks.delete(id);
                 if ((s.from >= 0) && (row >= Math.min(s.from, s.to)) && (row <= Math.max(s.from, s.to))) {
@@ -4069,6 +4136,7 @@ export class GanttView {
         if (!tag) {
             tag = html('div', 'mussel-gantt-tag');
             this.float().append(tag);
+            putOnTop(tag);
             if (holder) {
                 holder.tag = tag;
             }
@@ -4093,6 +4161,24 @@ export class GanttView {
 
     float() {
         return this.part('float') ?? this.root;
+    }
+
+    floatOrigin() {
+        const { left, top } = this.zero.getBoundingClientRect();
+        return { x: left, y: top };
+    }
+
+    raiseSink() {
+        if (document.activeElement !== this.sink) {
+            return;
+        }
+
+        putOnTop(this.sink);
+        for (const element of [this.drop, this.popup?.element]) {
+            if (element?.hasAttribute('popover')) {
+                putOnTop(element);
+            }
+        }
     }
 
     dateText(day) {
@@ -4467,6 +4553,10 @@ export class GanttView {
 
     questionOf(drag) {
         const { kind, task, press } = drag;
+        if (kind === 'assign') {
+            return ['DragAssignAsync', ...this.assignedItem(drag)];
+        }
+
         const alt = Boolean(drag.alt);
         if (kind === 'new') {
             return ['DragAddTaskAsync', drag.start, drag.finish, alt];
@@ -4499,7 +4589,7 @@ export class GanttView {
             const known = answer ?? NoAnswer;
             ask.heavy ||= Boolean(known.heavy);
             ask.answers.set(key, known);
-            if (drag.ghost) {
+            if (drag.ghost || (drag.kind === 'assign')) {
                 this.holdShadows(drag, known);
                 this.showAnswer(drag, this.answerAt(drag) ?? known);
                 this.placeShadows(drag);
@@ -4566,6 +4656,13 @@ export class GanttView {
     placeShadows(drag) {
         const task = drag.task;
         const answer = this.answerAt(drag);
+        if (drag.kind === 'assign') {
+            this.routeLines(drag);
+            this.fadePushed(drag);
+            this.tagAssign(drag, answer);
+            return;
+        }
+
         const places = this.answeredPlaces(drag, answer);
         const expected = new Map([task, ...drag.others].map(x => [x, answer ? { place: x.asked, dates: drag.dates } : this.expectedOf(drag, x)]));
         for (const [own, { place }] of expected) {
@@ -5303,8 +5400,9 @@ export class GanttView {
         const name = table.querySelector('.mussel-gantt-row .mussel-gantt-name');
         const start = name ? name.getBoundingClientRect().left + 4 + (line.reorder.level * 16) : rect.left;
         const left = Math.max(rect.left, Math.min(right - 16, start));
-        line.style.left = `${Math.round(left)}px`;
-        line.style.top = `${Math.round(rect.top + (line.reorder.k * this.data().rowHeight))}px`;
+        const origin = this.floatOrigin();
+        line.style.left = `${Math.round(left - origin.x)}px`;
+        line.style.top = `${Math.round(rect.top + (line.reorder.k * this.data().rowHeight) - origin.y)}px`;
         line.style.width = `${Math.max(0, Math.round(right - left))}px`;
     }
 
@@ -5338,10 +5436,11 @@ export class GanttView {
             this.fillHandle = handle;
         }
 
+        const origin = this.floatOrigin();
         this.fillHandle.hidden = false;
         this.fillHandle.classList.toggle('mussel-gantt-fill-touch', this.pointerType === 'touch');
-        this.fillHandle.style.left = `${Math.round(rect.right - 4)}px`;
-        this.fillHandle.style.top = `${Math.round(rect.bottom - 4)}px`;
+        this.fillHandle.style.left = `${Math.round(rect.right - 4 - origin.x)}px`;
+        this.fillHandle.style.top = `${Math.round(rect.bottom - 4 - origin.y)}px`;
     }
 
     beginFill(e) {
@@ -5414,9 +5513,10 @@ export class GanttView {
         const clipBottom = Math.max(0, top + height - (view.top + this.scroller.clientHeight));
         const clipLeft = Math.max(0, area.left - left);
         const clipRight = Math.max(0, right - Math.min(area.right, view.left + this.scroller.clientWidth));
+        const origin = this.floatOrigin();
         const style = drag.frame.style;
-        style.left = `${Math.round(left)}px`;
-        style.top = `${Math.round(top)}px`;
+        style.left = `${Math.round(left - origin.x)}px`;
+        style.top = `${Math.round(top - origin.y)}px`;
         style.width = `${Math.round(right - left)}px`;
         style.height = `${Math.round(height)}px`;
         style.clipPath = `inset(${Math.round(clipTop)}px ${Math.round(clipRight)}px ${Math.round(clipBottom)}px ${Math.round(clipLeft)}px)`;
@@ -5596,14 +5696,15 @@ export class GanttView {
         this.edgeFrame = 0;
     }
 
-    accepts() {
-        return Boolean(this.state.drops) && this.editable() && !this.drag && !this.press && !this.linking && !this.pinch && (this.editState !== 'committing') && Boolean(this.part('body'));
+    accepts(carry) {
+        const taken = carry.kind === 'assign' ? this.state.assigns : this.state.drops && this.part('body');
+        return Boolean(taken) && this.editable() && !this.drag && !this.press && !this.linking && !this.pinch && (this.editState !== 'committing');
     }
 
     enterExternal(carry) {
         this.setHovered(null);
         this.setCursor('');
-        this.external = { kind: 'drop', zone: 'move', carry, x: 0, y: 0, alt: false, aims: edgeAims(), target: null, task: { id: null }, placed: null, ghost: null, line: null, tag: null, rows: null, step: null, frame: 0, ...this.asking() };
+        this.external = { kind: carry.kind, zone: 'move', carry, x: 0, y: 0, alt: false, aims: edgeAims(), target: null, task: { id: null }, placed: null, ghost: null, line: null, tag: null, rows: null, mark: null, step: null, frame: 0, ...this.asking() };
         this.root.classList.add('mussel-gantt-receiving');
     }
 
@@ -5632,7 +5733,7 @@ export class GanttView {
             ex.frame = requestAnimationFrame(tick);
         }
 
-        return Boolean(ex.target) && !ex.target.reason;
+        return Boolean(ex.ghost);
     }
 
     timelineArea(d = this.data()) {
@@ -5648,8 +5749,10 @@ export class GanttView {
 
     externalStep(ex) {
         const area = this.timelineArea();
-        const inside = (ex.x >= area.left) && (ex.x < area.right) && (ex.y >= area.head) && (ex.y < area.bottom);
-        return aimEdges(ex.aims, ex.x, ex.y, area, inside, inside, ex.carry.touch ? TouchSlop : DragThreshold);
+        const inside = (ex.x < area.right) && (ex.y >= area.head) && (ex.y < area.bottom);
+        const timeline = inside && (ex.x >= area.left);
+        const vertical = ex.kind === 'assign' ? inside && (ex.x >= this.scroller.getBoundingClientRect().left) : timeline;
+        return aimEdges(ex.aims, ex.x, ex.y, area, timeline, vertical, ex.carry.touch ? TouchSlop : DragThreshold);
     }
 
     externalRows(ex, stamp) {
@@ -5710,14 +5813,134 @@ export class GanttView {
         return { row: above, value, stamp: d.rowStamp, reason, pair: null, boundary: { k, level }, top: Math.max(0, this.rowTop(k, d) - (d.rowHeight / 2)) };
     }
 
+    assignTarget(ex) {
+        const body = this.part('body');
+        const place = (this.part('table') ?? body)?.getBoundingClientRect();
+        if (!place) {
+            return null;
+        }
+
+        const d = this.data();
+        const area = this.timelineArea(d);
+        const left = this.scroller.getBoundingClientRect().left;
+        if ((ex.x < left) || (ex.x >= area.right) || (ex.y < area.top) || (ex.y >= area.bottom)) {
+            return null;
+        }
+
+        const y = ex.y - place.top;
+        const row = this.rowAt(y);
+        if ((row < (this.state.total ? 1 : 0)) || (row >= d.rows - (this.state.adds ? 1 : 0))) {
+            return null;
+        }
+
+        const line = this.tableRow(row);
+        const own = line?.dataset.id ?? null;
+        const bar = body && this.state.byResource && (own === null) && (ex.x >= area.left) ? this.barUnder(row, ex.x - body.getBoundingClientRect().left, y) : null;
+        const id = own ?? bar?.dataset.id ?? null;
+        if ((id === null) && line) {
+            return null;
+        }
+
+        return { id, row, stamp: d.rowStamp, whole: bar === null, key: id ?? ` ${row}` };
+    }
+
+    barUnder(row, x, y) {
+        for (const bar of this.barsAt(row, y)) {
+            const { left, right } = this.geometry(this.taskOf(bar));
+            if ((x >= left - 2) && (x <= right + 2)) {
+                return bar;
+            }
+        }
+
+        return null;
+    }
+
+    followAssign(ex, target) {
+        if ((target.key !== ex.ask.key) && !ex.ask.answers.has(target.key)) {
+            this.showAnswer(ex, NoAnswer);
+        }
+
+        this.followDrag(ex, target.key);
+    }
+
+    tagAssign(ex, answer) {
+        const target = ex.target && ((ex.target.id !== null) || answer?.task) ? ex.target : null;
+        const refused = isRefused(answer);
+        this.root.classList.toggle('mussel-gantt-refusing', refused);
+        this.root.classList.toggle('mussel-gantt-assigning', Boolean(target) && !refused);
+        this.markAssign(ex, target, refused);
+        if (refused || answer?.dates) {
+            const { start, finish, times, duration } = answer.dates ?? {};
+            const text = refused ? answer.reason : this.rangeText(start, finish, answer.task.shape === Shape.diamond, null, 'move', false, times, duration);
+            this.clientTag(text, ex.x + 12, ex.y - 11, refused, 0, ex);
+        } else {
+            ex.tag?.remove();
+            ex.tag = null;
+        }
+    }
+
+    markAssign(ex, target, bad) {
+        const key = target ? `${target.row} ${target.key} ${target.whole} ${bad} ${ex.ask.context} ${this.root.dataset.render}` : null;
+        if (ex.mark?.key === key) {
+            return;
+        }
+
+        this.clearAssign(ex);
+        if (!target) {
+            return;
+        }
+
+        const { row, id, whole } = target;
+        const line = whole ? this.tableRow(row) : null;
+        line?.setAttribute('data-target', bad ? 'refused' : 'taken');
+        const shapes = [];
+        const add = (kind, x, y, width, height) => {
+            const shape = svg('rect', bad ? `${kind} mussel-gantt-target-bad` : kind);
+            shape.setAttribute('x', x);
+            shape.setAttribute('y', y);
+            shape.setAttribute('width', width);
+            shape.setAttribute('height', height);
+            this.layers.targets.append(shape);
+            shapes.push(shape);
+        };
+        if (this.layers?.targets) {
+            if (whole) {
+                add('mussel-gantt-target-row', 0, this.rowTop(row), '100%', this.data().rowHeight);
+            }
+
+            for (const bar of this.root.querySelectorAll(`.mussel-gantt-chart .mussel-gantt-task[data-row="${row}"]`)) {
+                if ((id === null) || (bar.dataset.id === id)) {
+                    const g = this.geometry(this.taskOf(bar));
+                    add('mussel-gantt-target', g.left, g.top, Math.max(1, g.right - g.left), Math.max(1, g.bottom - g.top));
+                }
+            }
+        }
+
+        ex.mark = { key, line, shapes };
+    }
+
+    clearAssign(ex) {
+        ex.mark?.line?.removeAttribute('data-target');
+        for (const shape of ex.mark?.shapes ?? []) {
+            shape.remove();
+        }
+
+        ex.mark = null;
+    }
+
     updateExternal() {
         const ex = this.external;
         if (!ex) {
             return;
         }
 
-        const target = this.externalTarget(ex);
+        const target = ex.kind === 'assign' ? this.assignTarget(ex) : this.externalTarget(ex);
         ex.target = target;
+        if (target && (ex.kind === 'assign')) {
+            this.followAssign(ex, target);
+            return;
+        }
+
         if (target?.boundary && this.part('table')) {
             if (!ex.line) {
                 ex.line = html('div', 'mussel-gantt-reorder-line');
@@ -5742,7 +5965,8 @@ export class GanttView {
         clearTimeout(ex.ask.timer);
         ex.ask.key = null;
         ex.ask.shown = NoAnswer;
-        this.root.classList.remove('mussel-gantt-placing', 'mussel-gantt-refusing');
+        this.clearAssign(ex);
+        this.root.classList.remove('mussel-gantt-placing', 'mussel-gantt-assigning', 'mussel-gantt-refusing');
         if (target) {
             this.clientTag(target.reason, ex.x + 12, ex.y + 12, true, 0, ex);
         } else {
@@ -5795,7 +6019,8 @@ export class GanttView {
         cancelAnimationFrame(ex.frame);
         clearTimeout(ex.ask.timer);
         ex.tag?.remove();
-        this.root.classList.remove('mussel-gantt-receiving', 'mussel-gantt-placing', 'mussel-gantt-refusing');
+        this.clearAssign(ex);
+        this.root.classList.remove('mussel-gantt-receiving', 'mussel-gantt-placing', 'mussel-gantt-assigning', 'mussel-gantt-refusing');
         this.settleAgain();
     }
 
@@ -5821,7 +6046,7 @@ export class GanttView {
             return;
         }
 
-        if (this.accepts()) {
+        if (this.accepts(this.external.carry)) {
             this.updateExternal();
         } else {
             this.loseExternal();
@@ -5838,7 +6063,8 @@ export class GanttView {
         const { target, line } = ex;
         const answer = this.answerAt(ex);
         const point = { x: ex.x, y: ex.y };
-        if (!target || target.reason || isRefused(answer)) {
+        const lost = (ex.kind === 'assign') && (target?.id === null) && answer && !answer.task;
+        if (!target || target.reason || lost || isRefused(answer)) {
             this.leaveExternal();
             this.showReason(target?.reason ?? answer.reason, point);
             return false;
@@ -5855,8 +6081,14 @@ export class GanttView {
             entry.ghosts.push(line);
         }
 
-        this.commit(entry, () => this.dotnet.invokeMethodAsync('CommitDropAsync', ...this.droppedItem(ex), this.rejections, this.selectionPayload()));
+        const [method, item] = ex.kind === 'assign' ? ['CommitAssignAsync', this.assignedItem(ex)] : ['CommitDropAsync', this.droppedItem(ex)];
+        this.commit(entry, () => this.dotnet.invokeMethodAsync(method, ...item, this.rejections, this.selectionPayload()));
         return true;
+    }
+
+    assignedItem(ex) {
+        const { carry, target } = ex;
+        return [carry.resourceId, carry.name, carry.color, carry.units, target.id, target.row, target.stamp];
     }
 
     droppedItem(ex) {
@@ -6009,6 +6241,7 @@ export class GanttView {
             buttons.append(confirm, cancel);
             band.append(text, buttons);
             this.float().append(band);
+            putOnTop(band);
             if (this.dialog) {
                 this.dialog.element.hidden = true;
             }
@@ -6121,6 +6354,7 @@ export class GanttView {
         const reason = html('div', 'mussel-gantt-reason', text);
         const at = point ?? this.reasonPoint();
         this.float().append(reason);
+        putOnTop(reason);
         this.fitLeft(reason, at.x);
         reason.style.top = `${Math.round(Math.max(0, Math.min(at.y, window.innerHeight - reason.offsetHeight)))}px`;
         this.reason = { element: reason, timer: sticky ? 0 : setTimeout(() => this.hideReason(), ReasonDuration) };
@@ -6557,6 +6791,7 @@ export class GanttView {
         element.addEventListener('mousedown', ev => ev.preventDefault());
         element.addEventListener('contextmenu', ev => ev.preventDefault());
         this.float().append(element);
+        putOnTop(element);
         this.menu = { element, entries, index: -1 };
         const box = element.getBoundingClientRect();
         const left = x + box.width > window.innerWidth ? x - box.width : x;
@@ -6758,6 +6993,7 @@ export class GanttView {
         select.disabled = this.state.readOnly;
         lag.disabled = this.state.readOnly;
         this.float().append(element);
+        putOnTop(element);
         const rect = this.root.getBoundingClientRect();
         element.style.left = `${Math.round(rect.left + (rect.width / 2))}px`;
         element.style.top = `${Math.round(rect.top + (rect.height / 2))}px`;
@@ -6784,6 +7020,7 @@ export class GanttView {
         sink.setAttribute('autocapitalize', 'off');
         sink.setAttribute('aria-label', this.texts.cellInputLabel ?? '');
         this.float().append(sink);
+        this.listen(sink, 'focus', () => this.raiseSink());
         this.listen(sink, 'input', e => this.sinkInput(e));
         this.listen(sink, 'compositionstart', () => this.compositionStart());
         this.listen(sink, 'compositionend', () => {
@@ -6894,9 +7131,10 @@ export class GanttView {
         }
 
         const rect = cell.getBoundingClientRect();
+        const origin = this.floatOrigin();
         element.hidden = false;
-        element.style.left = `${Math.round(rect.left)}px`;
-        element.style.top = `${Math.round(rect.top)}px`;
+        element.style.left = `${Math.round(rect.left - origin.x)}px`;
+        element.style.top = `${Math.round(rect.top - origin.y)}px`;
         element.style.width = `${Math.round(rect.width)}px`;
         element.style.height = `${Math.round(rect.height)}px`;
     }
@@ -7701,8 +7939,16 @@ export class GanttView {
         }
 
         this.drop.hidden = false;
-        this.drop.style.left = `${Math.round(rect.right - 16)}px`;
-        this.drop.style.top = `${Math.round(rect.top)}px`;
+        const raised = this.drop.hasAttribute('popover');
+        if (this.isEditing() && !raised) {
+            putOnTop(this.drop);
+        } else if (!this.isEditing() && raised) {
+            this.drop.removeAttribute('popover');
+        }
+
+        const origin = this.drop.hasAttribute('popover') ? NoOffset : this.floatOrigin();
+        this.drop.style.left = `${Math.round(rect.right - 16 - origin.x)}px`;
+        this.drop.style.top = `${Math.round(rect.top - origin.y)}px`;
         this.drop.style.height = `${Math.round(rect.height)}px`;
     }
 
@@ -7772,6 +8018,7 @@ export class GanttView {
         }
 
         this.float().append(element);
+        putOnTop(element);
         popup.element = element;
         const cell = this.activeCell();
         if (cell) {
@@ -8348,10 +8595,10 @@ export class GanttView {
     }
 }
 
-function viewAt(x, y) {
+function viewAt(x, y, carry) {
     const root = document.elementFromPoint(x, y)?.closest('.mussel-gantt');
     const view = root ? views.get(root) : null;
-    return view?.accepts() ? view : null;
+    return view?.accepts(carry) ? view : null;
 }
 
 function returnGhost(ghost, source, from) {
@@ -8520,11 +8767,15 @@ class DragSource {
         const duration = data.musselDuration === undefined ? null : Number(data.musselDuration);
         const unit = data.musselUnit === undefined ? null : Number(data.musselUnit);
         const name = data.musselName ?? null;
+        const units = Number(data.musselUnits ?? 100);
         this.carry = {
+            kind: data.musselResource === undefined ? 'drop' : 'assign',
             source: this,
             view: null,
             touch,
             value: data.musselValue ?? null,
+            resourceId: data.musselResource ?? null,
+            units: Number.isInteger(units) ? units : 100,
             name,
             color: data.musselColor ?? null,
             duration: Number.isFinite(duration) ? duration : null,
@@ -8545,6 +8796,7 @@ class DragSource {
 
         ghost.style.setProperty('--mussel-gantt-drag-color', color ?? '');
         document.body.append(ghost);
+        putOnTop(ghost);
         return ghost;
     }
 
@@ -8552,7 +8804,7 @@ class DragSource {
         const c = this.carry;
         c.x = x;
         c.y = y;
-        const view = viewAt(x, y);
+        const view = viewAt(x, y, c);
         if (view !== c.view) {
             c.view?.leaveExternal();
             c.view = view;
