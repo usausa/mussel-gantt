@@ -33,6 +33,14 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public ILocator Bar(string id) => page.Locator($".mussel-gantt-bars .mussel-gantt-task[data-id='{id}']");
 
+    public async Task<ILocator> BarsOnRowAsync(int row, string selector = "")
+    {
+        var block = await page.EvaluateAsync<int>(
+            "row => Math.max(...[...document.querySelectorAll('.mussel-gantt-bars > [data-block]')].map(x => Number(x.dataset.block)).filter(x => x <= row))",
+            row).ConfigureAwait(false);
+        return page.Locator($".mussel-gantt-bars > [data-block='{block}'] > .mussel-gantt-task[data-row='{row - block}']{selector}");
+    }
+
     public ILocator Toggle(string id) => Row(id).Locator(".mussel-gantt-toggle");
 
     public ILocator ColumnHeader(string column) => page.Locator($".mussel-gantt-colhead[data-col='{column}']");
@@ -139,7 +147,8 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
             """
             ([from, to]) => {
                 const path = document.querySelector(`.mussel-gantt-chart .mussel-gantt-link[data-from="${from}"][data-to="${to}"]`);
-                const chart = document.querySelector('.mussel-gantt-chart').getBoundingClientRect();
+                const box = document.querySelector('.mussel-gantt-chart').getBoundingClientRect();
+                const chart = { x: box.x, y: box.y + (path.parentNode.transform.baseVal.consolidate()?.matrix.f ?? 0) };
                 const items = path.getAttribute('d').match(/[MHV]\s*-?[\d.]+(\s+-?[\d.]+)?/g);
                 const points = [];
                 let x = 0;

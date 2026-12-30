@@ -68,7 +68,11 @@ internal enum RowKind
     Unassigned
 }
 
-internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number, int Level, bool Group, string Name)
+internal readonly record struct RowHead(int Index, int Height, bool Expanded, string Number, string Predecessors, int Position, int SetSize);
+
+internal sealed record TableRowItem(TableRowData Data, RowHead Head, ViewColumns Columns, object Key);
+
+internal sealed record TableRowData(RowKind Kind, GanttTask? Task, int Level, bool Group, string Name)
 {
     public bool Toggle { get; init; }
 
@@ -81,8 +85,6 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public string Start { get; init; } = string.Empty;
 
     public string Finish { get; init; } = string.Empty;
-
-    public string Predecessors { get; init; } = string.Empty;
 
     public string Resources { get; init; } = string.Empty;
 
@@ -153,10 +155,6 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, string Number
     public string ModeText { get; init; } = string.Empty;
 
     public string NotesText { get; init; } = string.Empty;
-
-    public int Position { get; init; }
-
-    public int SetSize { get; init; }
 
     public TentativeCells Tentative { get; init; }
 
@@ -241,6 +239,8 @@ internal sealed record BarRowData(string Id, BarShape Shape, double Left, double
 
     public string Classes { get; init; } = string.Empty;
 }
+
+internal sealed record BarRowItem(BarRowData Data, int Index, int Top, int Lane, int Mark, int Resource, bool Dimmed, int RowHeight, string Hatch, object Key);
 
 internal enum ConstraintSide
 {

@@ -689,7 +689,7 @@ public sealed class DragTests : BunitContext
         view.FindAll(".mussel-gantt-bars .mussel-gantt-task").DistinctBy(static x => x.GetAttribute("data-id")).ToDictionary(static x => x.GetAttribute("data-id") ?? "total", BarOf, StringComparer.Ordinal);
 
     private static Dictionary<string, (string Path, bool Bad)> Lines(IRenderedComponent<MusselGanttView> view) =>
-        view.FindAll(".mussel-gantt-links .mussel-gantt-link").ToDictionary(static x => $"{x.GetAttribute("data-from")}>{x.GetAttribute("data-to")}", static x => (x.GetAttribute("d")!, x.ClassList.Contains("mussel-gantt-link-bad")), StringComparer.Ordinal);
+        view.FindAll(".mussel-gantt-links .mussel-gantt-link").ToDictionary(static x => $"{x.GetAttribute("data-from")}>{x.GetAttribute("data-to")}", static x => (PlacedContent.PathOf(x), x.ClassList.Contains("mussel-gantt-link-bad")), StringComparer.Ordinal);
 
     private static (string Path, bool Bad) LineOf(IRenderedComponent<MusselGanttView> view, ScriptGhostLink link)
     {
@@ -720,7 +720,7 @@ public sealed class DragTests : BunitContext
         : new Bar(ghost.Shape, (ghost.Left + ghost.Right) / 2, 0, 0, IsBad(ghost));
 
     private static (int Row, int Lane)[] PlacesOf(IRenderedComponent<MusselGanttView> view, params string[] ids) =>
-        [.. view.FindAll(".mussel-gantt-bars .mussel-gantt-task").Where(x => ids.Contains(x.GetAttribute("data-id"))).Select(static x => ((int)Number(x.GetAttribute("data-row")), (int)Number(x.GetAttribute("data-lane") ?? "0"))).Order()];
+        [.. view.FindAll(".mussel-gantt-bars .mussel-gantt-task").Where(x => ids.Contains(x.GetAttribute("data-id"))).Select(static x => (PlacedContent.RowOf(x), (int)Number(x.GetAttribute("data-lane") ?? "0"))).Order()];
 
     private static double Number(string? text) => Double.Parse(text!, CultureInfo.InvariantCulture);
 

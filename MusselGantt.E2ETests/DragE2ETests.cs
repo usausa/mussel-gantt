@@ -1015,7 +1015,13 @@ public sealed class DragE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
     private static async Task<Dictionary<string, string>> RoutesAsync(SamplePage sample, string selector) =>
         JsonSerializer.Deserialize<Dictionary<string, string>>(await sample.Page.EvaluateAsync<string>(
-            "selector => JSON.stringify(Object.fromEntries([...document.querySelectorAll(selector)].map(x => [`${x.dataset.from}>${x.dataset.to}`, `${x.getAttribute('d')} ${x.getAttribute('marker-end')} ${getComputedStyle(x).stroke}`])))",
+            """
+            selector => JSON.stringify(Object.fromEntries([...document.querySelectorAll(selector)].map(x => {
+                const top = x.parentNode.transform.baseVal.consolidate()?.matrix.f ?? 0;
+                const path = x.getAttribute('d').replace(/(M\S+ |V)(-?[\d.]+)/g, (_, before, y) => before + (Number(y) + top));
+                return [`${x.dataset.from}>${x.dataset.to}`, `${path} ${x.getAttribute('marker-end')} ${getComputedStyle(x).stroke}`];
+            })))
+            """,
             selector).ConfigureAwait(true))!;
 
     private static Task<double[]> LineEndsAsync(SamplePage sample, string from, string to) =>

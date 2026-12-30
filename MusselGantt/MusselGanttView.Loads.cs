@@ -2,8 +2,6 @@ namespace MusselGantt;
 
 using System.Globalization;
 
-using Microsoft.AspNetCore.Components.Rendering;
-
 using MusselGantt.Internal;
 
 public sealed partial class MusselGanttView
@@ -12,40 +10,31 @@ public sealed partial class MusselGanttView
 
     private const double LoadTextGap = 4;
 
+    private const double LoadInset = 3;
+
     private readonly Dictionary<(string Id, DateTime Start), GanttResourceLoad> loads = [];
 
     private object? loadsKey;
 
-    private void AddLoads(RenderTreeBuilder builder, ChartFrame frame, DateOnly first, DateOnly last)
+    private LoadItem[] LoadItems(RowBlock block, List<(DateTime Start, DateTime? End)> cells, DateOnly last)
     {
-        PrepareLoads();
-        var cells = TimeScale.TimeCells(TimeScale.Lower(band), first, last, FirstDayOfWeek).ToList();
-        for (var block = frame.FirstRow / BlockSize; block <= frame.LastRow / BlockSize; block++)
+        var items = new List<LoadItem>();
+        for (var i = 0; i < block.Count; i++)
         {
-            var start = block * BlockSize;
-            var end = Math.Min(frame.LastRow, start + BlockSize - 1);
-            var items = new List<LoadItem>();
-            for (var index = start; index <= end; index++)
+            if (layout[block.First + i] == RowLayout.ResourceRow)
             {
-                if (layout[index] == RowLayout.ResourceRow)
-                {
-                    AddLoadItems(items, index, cells, last);
-                }
+                AddLoadItems(items, block.First + i, TopIn(block, i), cells, last);
             }
-
-            builder.OpenComponent<GanttLoadBlock>(900);
-            builder.SetKey(block);
-            builder.AddComponentParameter(901, nameof(GanttLoadBlock.Items), items);
-            builder.AddComponentParameter(902, nameof(GanttLoadBlock.RowHeight), RowHeight);
-            builder.CloseComponent();
         }
+
+        block.Loads = BlockItems.Merge(block.Loads, [.. items]);
+        return block.Loads;
     }
 
-    private void AddLoadItems(List<LoadItem> items, int index, List<(DateTime Start, DateTime? End)> cells, DateOnly last)
+    private void AddLoadItems(List<LoadItem> items, int index, int top, List<(DateTime Start, DateTime? End)> cells, DateOnly last)
     {
         var resource = snapshot.Resources[layout.ResourceAt(index)];
         var mark = LoadMarked(index, resource);
-        var top = RowTop(index);
         foreach (var (start, end) in cells)
         {
             var load = LoadOf(resource.Id, start, end ?? DateTime.MaxValue);
@@ -59,7 +48,7 @@ public sealed partial class MusselGanttView
             var percent = load.Capacity > TimeSpan.Zero ? (int)Math.Round(100.0 * load.Work.Ticks / load.Capacity.Ticks) : 0;
             var label = percent.ToString(CultureInfo.InvariantCulture) + "%";
             var text = !mark && (load.Capacity > TimeSpan.Zero) && (TimeScale.TextWidth(label, textSize) <= right - left - LoadTextGap);
-            items.Add(new LoadItem(left, right - left, top, percent, load.Overallocated, mark, text, LoadTooltip(resource, load, label)));
+            items.Add(new LoadItem(left, right - left, mark ? top : top + LoadInset, RowHeight - (2 * LoadInset), percent, load.Overallocated, mark, text, LoadTooltip(resource, load, label)));
         }
     }
 

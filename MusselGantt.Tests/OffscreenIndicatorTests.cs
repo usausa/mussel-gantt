@@ -57,7 +57,7 @@ public sealed class OffscreenIndicatorTests : BunitContext
         await view.InvokeAsync(() => gantt.Replace(gantt.Find("t35")! with { Name = "renamed" }));
 
         Assert.Equal([before[0], before[1], before[2] + 1], blocks.Select(static x => x.RenderCount));
-        Assert.StartsWith("renamed\n", view.Find(".mussel-gantt-indicator[data-row='35']").GetAttribute("title"), StringComparison.Ordinal);
+        Assert.StartsWith("renamed\n", view.Find("[data-block='32'] .mussel-gantt-indicator[data-row='3']").GetAttribute("title"), StringComparison.Ordinal);
     }
 
     [Fact]

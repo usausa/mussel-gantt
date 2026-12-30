@@ -138,6 +138,8 @@ internal sealed class RowLayout
 
     public int AnchorOf(int taskRow) => rows.AnchorOf(taskRow);
 
+    public int IndexAt(int taskRow) => IsShown(taskRow) ? rows.AnchorOf(taskRow) : -1;
+
     public int AnchorOf(string id) => Snapshot.RowOf(id) is >= 0 and var row ? rows.AnchorOf(row) : -1;
 
     public bool IsFiltered(string id) => (Snapshot.RowOf(id) is >= 0 and var row) && (rows.AnchorOf(row) < 0);

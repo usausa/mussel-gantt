@@ -45,7 +45,7 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(Shown(sample, "right")).ToHaveCountAsync(0);
         var render = await sample.DataAsync("render");
         await sample.ScrollToAsync(away - 200, scroll[1]);
-        await Expect(sample.Page.Locator(".mussel-gantt-indicator[data-row='0'][data-side]")).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator("[data-block='0'] > .mussel-gantt-indicator[data-row='0'][data-side]")).ToHaveCountAsync(0);
         Assert.Equal(render, await sample.DataAsync("render"));
         await sample.ScrollToAsync(away, scroll[1]);
         await Expect(Shown(sample, "left")).ToHaveCountAsync(ShownRows);
@@ -53,7 +53,7 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(Shown(sample, "left")).ToHaveCountAsync(ShownRows - 3);
         await sample.Toggle("design").ClickAsync();
         await Expect(Shown(sample, "left")).ToHaveCountAsync(ShownRows);
-        var indicator = sample.Page.Locator(".mussel-gantt-indicator[data-row='3']");
+        var indicator = sample.Page.Locator("[data-block='0'] > .mussel-gantt-indicator[data-row='3']");
         Assert.Equal(title, await indicator.GetAttributeAsync("title"));
         var box = await SamplePage.RectAsync(indicator);
         var row = await SamplePage.RectAsync(sample.Row("survey"));
@@ -68,13 +68,13 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
         box = await SamplePage.RectAsync(indicator);
         Assert.Equal(timeline[1], box[0] + box[2], 1);
         await sample.Page.SetViewportSizeAsync(1100, 900);
-        await sample.Page.WaitForFunctionAsync("right => Math.abs(document.querySelector(\".mussel-gantt-indicator[data-row='3']\").getBoundingClientRect().right - right) < 1", timeline[1] - 180);
+        await sample.Page.WaitForFunctionAsync("right => Math.abs(document.querySelector(\"[data-block='0'] > .mussel-gantt-indicator[data-row='3']\").getBoundingClientRect().right - right) < 1", timeline[1] - 180);
 
         await indicator.ClickAsync();
         await sample.WaitForWindowAsync();
 
         Assert.Equal(((start - origin) * width) - (2 * width), (await sample.ScrollAsync())[0], 1);
-        await Expect(sample.Page.Locator(".mussel-gantt-indicator[data-row='3'][data-side]")).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator("[data-block='0'] > .mussel-gantt-indicator[data-row='3'][data-side]")).ToHaveCountAsync(0);
         await Expect(sample.Bar("needs")).ToHaveClassAsync(new Regex("mussel-gantt-selected"));
         await Expect(sample.Bar("survey")).Not.ToHaveClassAsync(new Regex("mussel-gantt-selected"));
     }
@@ -116,7 +116,7 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
         var table = await sample.Table.EvaluateAsync<double>("e => e.offsetWidth");
         await sample.ScrollToAsync(((await sample.NumberAsync("project-start") - origin) * width) - (scroll[2] - table) + 50, scroll[1]);
         await sample.WaitForWindowAsync();
-        await Expect(sample.Page.Locator(".mussel-gantt-indicator[data-row='2'][data-side]")).ToHaveCountAsync(0);
+        await Expect(sample.Page.Locator("[data-block='0'] > .mussel-gantt-indicator[data-row='2'][data-side]")).ToHaveCountAsync(0);
         var splitter = await SamplePage.RectAsync(sample.Splitter);
         var x = (float)(splitter[0] + (splitter[2] / 2));
         var y = (float)(splitter[1] + 300);
@@ -125,7 +125,7 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(x + 100, y, new() { Steps = 5 });
 
-        await Expect(sample.Page.Locator(".mussel-gantt-indicator[data-row='2'][data-side='right']")).ToHaveCountAsync(1);
+        await Expect(sample.Page.Locator("[data-block='0'] > .mussel-gantt-indicator[data-row='2'][data-side='right']")).ToHaveCountAsync(1);
         await sample.Mouse.UpAsync();
     }
 
@@ -140,7 +140,7 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
         var scroll = await sample.ScrollAsync();
         var away = ((await sample.NumberAsync("project-finish") - origin) * width) + 400;
         var target = ((start - origin) * width) - (2 * width);
-        var indicator = sample.Page.Locator(".mussel-gantt-indicator[data-row='3']");
+        var indicator = sample.Page.Locator("[data-block='0'] > .mussel-gantt-indicator[data-row='3']");
         await sample.ScrollToAsync(away, scroll[1]);
         await sample.WaitForWindowAsync();
         await Expect(indicator).ToHaveAttributeAsync("data-side", "left");

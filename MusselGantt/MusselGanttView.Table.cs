@@ -23,7 +23,7 @@ public sealed partial class MusselGanttView
 
     private object? overallocationsKey;
 
-    private static readonly TableRowData EmptyRowData = new(RowKind.Empty, null, string.Empty, 0, false, string.Empty) { Permissions = GanttTaskPermissions.All };
+    private static readonly TableRowData EmptyRowData = new(RowKind.Empty, null, 0, false, string.Empty) { Permissions = GanttTaskPermissions.All };
 
     private TableRowData? previousTotalRow;
 
@@ -48,18 +48,17 @@ public sealed partial class MusselGanttView
 
     private RenderFragment TableRows => builder =>
     {
-        if (layout.Count == 0)
+        foreach (var block in blocks.Items)
         {
-            return;
-        }
-
-        for (var block = FirstBlock; block <= LastBlock; block++)
-        {
-            builder.OpenComponent<GanttTableBlock>(0);
-            builder.SetKey(block);
-            builder.AddComponentParameter(1, nameof(GanttTableBlock.Rows), TableBlock(block));
-            builder.AddComponentParameter(2, nameof(GanttTableBlock.Columns), viewColumns);
+            var place = block.PlaceAt(RowTop(block.First));
+            builder.OpenElement(0, "div");
+            builder.SetKey(block.Key);
+            builder.AddAttribute(1, "class", "mussel-gantt-block");
+            builder.AddAttribute(2, "style", place.Style);
+            builder.OpenComponent<GanttTableBlock>(3);
+            builder.AddComponentParameter(4, nameof(GanttTableBlock.Items), TableItems(block));
             builder.CloseComponent();
+            builder.CloseElement();
         }
     };
 
@@ -79,21 +78,49 @@ public sealed partial class MusselGanttView
 
     private int RowSpan(int index) => layout.UnitsAt(index) * RowHeight;
 
-    private TableBlockRow[] TableBlock(int block)
+    private object StampFor<TKey, TInputs, TContent>(RowBlock block, KeptContents<TKey, TInputs, TContent> contents, bool everyVersion)
+        where TKey : notnull
+        where TInputs : struct, IEquatable<TInputs>
+        where TContent : class =>
+        layout.ByResource ? new object() : everyVersion || ((block.First == 0) && layout.Options.Total) ? contents.Latest : contents.Stamp;
+
+    private bool AsksEveryVersion => (TaskPermissions is not null) || (TaskClass is not null) || showCriticalPath || viewColumns.HasSlack;
+
+    private TableRowItem[] TableItems(RowBlock block)
     {
-        var first = block * BlockSize;
-        var last = Math.Min(layout.Count - 1, first + BlockSize - 1);
-        var rows = new TableBlockRow[last - first + 1];
-        for (var index = first; index <= last; index++)
+        var key = new TableKey(block.Rows, StampFor(block, tableRows, AsksEveryVersion), snapshot.Index.Rows, layout.Options, viewColumns);
+        if (block.Table.Has(key))
         {
-            var data = TableRow(index);
-            var expanded = data.Kind == RowKind.Resource ? !collapsedResources.Contains(data.ResourceId!) : (data.Task is not { } task) || !collapsed.Contains(task.Id);
-            var units = layout.UnitsAt(index);
-            rows[index - first] = new TableBlockRow(data, index, expanded, KeyOf(index), RowTop(index), units > 1 ? units * RowHeight : 0);
+            return block.Table.Value!;
         }
 
-        return rows;
+        var items = new TableRowItem[block.Count];
+        for (var i = 0; i < items.Length; i++)
+        {
+            var index = block.First + i;
+            var data = TableRow(index);
+            items[i] = new TableRowItem(data, HeadOf(index, data), viewColumns, KeyOf(index));
+        }
+
+        return block.Table.Set(key, BlockItems.Merge(block.Table.Value, items));
     }
+
+    private RowHead HeadOf(int index, TableRowData data)
+    {
+        var height = layout.UnitsAt(index) is > 1 and var units ? units * RowHeight : 0;
+        if (data.Task is not { } task)
+        {
+            var expanded = (data.Kind != RowKind.Resource) || !collapsedResources.Contains(data.ResourceId!);
+            return new RowHead(index, height, expanded, data.Kind == RowKind.Total ? "0" : string.Empty, string.Empty, 0, 0);
+        }
+
+        var row = layout[index];
+        return new RowHead(index, height, !collapsed.Contains(task.Id), NumberText(task), PredecessorsText(task), snapshot.PositionAt(row), snapshot.SiblingCountAt(row));
+    }
+
+    private string NumberText(GanttTask task) => TextFormats.Number(snapshot, task.Id, Numbering);
+
+    private string PredecessorsText(GanttTask task) => TextFormats.Predecessors(snapshot, task.Id, Numbering, language);
 
     internal string HeaderText(GanttColumn column) =>
         column.Header ?? (column.Kind == GanttColumnKind.Custom ? column.Id : Gantt.EffectiveOptions.ColumnName(column.Kind, uiCulture));
@@ -146,7 +173,8 @@ public sealed partial class MusselGanttView
             return data;
         }
 
-        var inputs = InputsOf(task, row) with { Rows = snapshot.Index.Rows };
+        var numbered = (filtered is not null) || ((snapshot.SizeAt(row) == 1) && !snapshot.GetTaskViolations(task.Id).IsEmpty);
+        var inputs = InputsOf(task, row) with { Rows = numbered ? snapshot.Index.Rows : null };
         return tableRows.TryKeep(task.Id, inputs, out data) ? data : tableRows.Add(task.Id, inputs, CreateTableRow(task, row, inputs));
     }
 
@@ -157,7 +185,7 @@ public sealed partial class MusselGanttView
             return cached;
         }
 
-        if (rowVariants.Count > (4 * layout.Count) + BlockSize)
+        if (rowVariants.Count > (4 * layout.Count) + RowBlocks.Size)
         {
             rowVariants.Clear();
         }
@@ -171,11 +199,11 @@ public sealed partial class MusselGanttView
         var resourceIndex = layout.ResourceAt(index);
         if (resourceIndex < 0)
         {
-            return Variant(UnassignedKey, new TableRowData(RowKind.Unassigned, null, string.Empty, layout.LevelAt(index), true, Gantt.EffectiveOptions.UnassignedRowName(uiCulture)) { ResourceId = string.Empty });
+            return Variant(UnassignedKey, new TableRowData(RowKind.Unassigned, null, layout.LevelAt(index), true, Gantt.EffectiveOptions.UnassignedRowName(uiCulture)) { ResourceId = string.Empty });
         }
 
         var resource = snapshot.Resources[resourceIndex];
-        return Variant(KeyOf(index), new TableRowData(RowKind.Resource, null, string.Empty, layout.LevelAt(index), true, resource.Name)
+        return Variant(KeyOf(index), new TableRowData(RowKind.Resource, null, layout.LevelAt(index), true, resource.Name)
         {
             Toggle = layout.IsParentAt(index),
             ResourceId = resource.Id,
@@ -225,13 +253,12 @@ public sealed partial class MusselGanttView
         var deadlineDay = task.Deadline is { } due ? Dates.EndDay(due) : (DateOnly?)null;
         var constraintDay = constraint is { } fixedDate ? Dates.ConstraintDay(fixedDate, milestone) : (DateOnly?)null;
         var constraintEnd = constraint is { } typed ? ConstraintRules.AtFinish(typed.Type, milestone) : milestone;
-        return new TableRowData(RowKind.Task, task, TextFormats.Number(snapshot, task.Id, Numbering), snapshot.LevelAt(row), group, task.Name)
+        return new TableRowData(RowKind.Task, task, snapshot.LevelAt(row), group, task.Name)
         {
             Toggle = group && layout.CanToggle(row),
             Duration = DurationText(snapshot.DurationAt(row), snapshot.WorkAt(row).WorkingTime(task.Start, task.Finish)),
             Start = DateTimeText(task.Start, milestone),
             Finish = DateTimeText(task.Finish, true),
-            Predecessors = TextFormats.Predecessors(snapshot, task.Id, Numbering, language),
             Resources = TextFormats.Resources(snapshot, task, language),
             Progress = task.Progress,
             Manual = task.Mode == GanttTaskMode.Manual,
@@ -262,8 +289,6 @@ public sealed partial class MusselGanttView
             FinishDay = finishDay.DayNumber,
             StartClock = Hourly ? TextFormats.ClockText(task.Start, milestone) : null,
             FinishClock = Hourly ? TextFormats.ClockText(task.Finish, true) : null,
-            Position = snapshot.PositionAt(row),
-            SetSize = snapshot.SiblingCountAt(row),
             Permissions = inputs.Permissions,
             StartIssue = Issues(violations, GanttTaskEnd.Start),
             FinishIssue = Issues(violations, GanttTaskEnd.Finish),
@@ -279,7 +304,7 @@ public sealed partial class MusselGanttView
     private TableRowData CreateTotalRow()
     {
         var options = Gantt.EffectiveOptions;
-        var data = new TableRowData(RowKind.Total, null, "0", 0, true, options.TotalRowName(uiCulture)) { Progress = snapshot.Progress, Classes = TaskClasses.Join(null, snapshot.Progress, null, false) };
+        var data = new TableRowData(RowKind.Total, null, 0, true, options.TotalRowName(uiCulture)) { Progress = snapshot.Progress, Classes = TaskClasses.Join(null, snapshot.Progress, null, false) };
         if ((snapshot.Start is { } start) && (snapshot.Finish is { } finish))
         {
             var status = progressAsOf is { } asOf ? snapshot.GetScheduleStatus(asOf) : null;

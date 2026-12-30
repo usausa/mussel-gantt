@@ -99,7 +99,8 @@ public sealed class ViewTests : BunitContext
         var rows = view.FindAll(".mussel-gantt-table .mussel-gantt-row");
         Assert.Equal(32, rows.Count);
         Assert.Equal("t96", rows[0].GetAttribute("data-id"));
-        Assert.Contains("top:2688px", rows[0].GetAttribute("style"), StringComparison.Ordinal);
+        Assert.Equal(("98", "top:2688px"), (rows[0].GetAttribute("aria-rowindex"), rows[0].ParentElement!.GetAttribute("style")));
+        Assert.Equal(("96", "translate(0,2688)"), (view.Find(".mussel-gantt-bars > g").GetAttribute("data-block"), view.Find(".mussel-gantt-bars > g").GetAttribute("transform")));
         Assert.Equal(("96", "127"), (view.Find(".mussel-gantt").GetAttribute("data-first"), view.Find(".mussel-gantt").GetAttribute("data-last")));
     }
 
@@ -280,12 +281,46 @@ public sealed class ViewTests : BunitContext
     }
 
     [Fact]
+    public async Task AddingRemovingAndIndentingARowKeepTheContentsOfTheOthers()
+    {
+        var gantt = Create(
+            Enumerable.Range(0, 60).Select(static i => Task($"t{i}", Nov(2 + (i % 5)), Nov(12))),
+            Enumerable.Range(0, 59).Where(static i => i % 3 == 0).Select(static i => Link($"t{i}", $"t{i + 1}", GanttDependencyType.FinishToFinish)));
+        var view = RenderView(gantt);
+        await CheckAsync(() => gantt.Add(Task("new", Nov(2), Nov(3)), beforeId: "t5"), "new");
+        await CheckAsync(() => gantt.Delete(["new"]));
+        await CheckAsync(() => gantt.Move("t9", "t8"), "t8", "t9");
+
+        async Task CheckAsync(Action write, params string[] changed)
+        {
+            var cells = Cells();
+            var bars = Bars();
+            var counts = bars.ToDictionary(static x => x.Key, static x => x.Value.RenderCount, StringComparer.Ordinal);
+
+            await view.InvokeAsync(write).ConfigureAwait(true);
+
+            string[] kept = [.. counts.Keys.Intersect(Bars().Keys, StringComparer.Ordinal).Except(changed, StringComparer.Ordinal)];
+            var (cellsAfter, barsAfter) = (Cells(), Bars());
+            Assert.InRange(kept.Length, 40, 60);
+            Assert.All(kept, x => Assert.Same(cells[x].Instance, cellsAfter[x].Instance));
+            Assert.All(kept, x => Assert.Same(bars[x].Instance, barsAfter[x].Instance));
+            Assert.All(kept.Where(static x => Int32.Parse(x[1..], CultureInfo.InvariantCulture) >= RowBlocks.Size), x => Assert.Equal(counts[x], barsAfter[x].RenderCount));
+        }
+
+        Dictionary<string, IRenderedComponent<GanttTableCells>> Cells() =>
+            view.FindComponents<GanttTableCells>().Where(static x => x.Instance.Data.Task is not null).ToDictionary(static x => x.Instance.Data.Task!.Id, StringComparer.Ordinal);
+
+        Dictionary<string, IRenderedComponent<GanttBarRow>> Bars() =>
+            view.FindComponents<GanttBarRow>().ToDictionary(static x => x.Instance.Items.Data.Id, StringComparer.Ordinal);
+    }
+
+    [Fact]
     public void OnlyChangedRowsRenderAgain()
     {
         var gantt = Sample();
         var view = RenderView(gantt);
-        var rows = view.FindComponents<GanttTableRow>().ToDictionary(static x => x.Instance.Data.Task?.Id ?? string.Empty, static x => x);
-        var bars = view.FindComponents<GanttBarRow>().ToDictionary(static x => x.Instance.Data.Id, static x => x);
+        var rows = view.FindComponents<GanttTableCells>().ToDictionary(static x => x.Instance.Data.Task?.Id ?? string.Empty, static x => x);
+        var bars = view.FindComponents<GanttBarRow>().ToDictionary(static x => x.Instance.Items.Data.Id, static x => x);
         var before = rows.ToDictionary(static x => x.Key, static x => x.Value.RenderCount);
         var barsBefore = bars.ToDictionary(static x => x.Key, static x => x.Value.RenderCount);
 
@@ -346,7 +381,7 @@ public sealed class ViewTests : BunitContext
         Assert.Equal(JsonValueKind.Object, initial.GetProperty("calendar").ValueKind);
         Assert.Equal(JsonValueKind.Array, initial.GetProperty("resources").ValueKind);
         Assert.Equal(JsonValueKind.Array, initial.GetProperty("calendarNames").ValueKind);
-        Assert.All(["setState", "setCalendar", "setResources", "setCalendarNames", "setTexts", "setCommands"], x => Assert.Empty(controller.Invocations[x]));
+        Assert.All(["setState", "setCalendar", "setResources", "setCalendarNames", "setTexts", "setCommands", "changeCommands"], x => Assert.Empty(controller.Invocations[x]));
     }
 
     [Theory]

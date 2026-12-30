@@ -387,7 +387,7 @@ public sealed partial class MusselGanttView
         builder.AddAttribute(44, "width", Svg.Number(width));
         builder.AddAttribute(45, "height", Svg.Number(body));
         builder.AddAttribute(46, "viewBox", $"{Svg.Number(left)} 0 {Svg.Number(width)} {Svg.Number(body)}");
-        AddChart(builder, new ChartFrame(frame.FirstDay, frame.LastDay, 0, rows - 1, body, arrows, $"{id}-hatch-", null));
+        AddChart(builder, new ChartFrame(frame.FirstDay, frame.LastDay, RowBlocks.Of(layout, 0, rows - 1), body, arrows, $"{id}-hatch-", null));
         builder.CloseElement();
         var frameLines = new StringBuilder();
         frameLines.Append("M0 ").Append(Svg.Number(head)).Append('H').Append(Svg.Number(total));
@@ -477,7 +477,7 @@ public sealed partial class MusselGanttView
         var lines = new StringBuilder();
         for (var index = 1; index <= rows; index++)
         {
-            lines.Append("M0 ").Append(Svg.Number(head + (layout.Top(index) * RowHeight) - 0.5)).Append('H').Append(Svg.Number(columnsWidth));
+            lines.Append("M0 ").Append(Svg.Number(head + RowTop(index) - 0.5)).Append('H').Append(Svg.Number(columnsWidth));
         }
 
         var heads = new StringBuilder();
@@ -506,7 +506,7 @@ public sealed partial class MusselGanttView
         switch (column.Kind)
         {
             case GanttColumnKind.Number:
-                AddExportText(builder, 200, "mussel-gantt-export-text mussel-gantt-export-muted mussel-gantt-export-center", (left + right) / 2, middle, data.Number);
+                AddExportText(builder, 200, "mussel-gantt-export-text mussel-gantt-export-muted mussel-gantt-export-center", (left + right) / 2, middle, data.Task is { } numbered ? NumberText(numbered) : data.Kind == RowKind.Total ? "0" : string.Empty);
                 break;
             case GanttColumnKind.Name:
             {
@@ -536,7 +536,7 @@ public sealed partial class MusselGanttView
                 AddExportDate(builder, data.Finish, data.FinishIssue is not null, left, middle);
                 break;
             case GanttColumnKind.Predecessors:
-                AddExportText(builder, 212, "mussel-gantt-export-text", left + ExportPadding, middle, data.Predecessors);
+                AddExportText(builder, 212, "mussel-gantt-export-text", left + ExportPadding, middle, data.Task is { } successor ? PredecessorsText(successor) : string.Empty);
                 break;
             case GanttColumnKind.Resources:
                 AddExportText(builder, 215, "mussel-gantt-export-text", left + ExportPadding, middle, data.Resources);

@@ -1,6 +1,7 @@
 namespace MusselGantt;
 
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 
@@ -16,6 +17,8 @@ public sealed partial class MusselGanttView
     private const double BaseMarkHalf = 3;
 
     private const double RowCalendarDayWidth = 4;
+
+    private static readonly object EvenRows = new();
 
     private BarRowData? totalBar;
 
@@ -45,7 +48,7 @@ public sealed partial class MusselGanttView
         builder.AddAttribute(2, "width", Svg.Number(Axis.Width));
         builder.AddAttribute(3, "height", Svg.Number(BodyHeight));
         AddDefs(builder, Arrows);
-        AddChart(builder, new ChartFrame(FirstDay, LastDay, RenderFirst, layout.Count == 0 ? -1 : RenderLast, BodyHeight, Arrows, HatchPrefix, CurrentTaskPath()));
+        AddChart(builder, new ChartFrame(FirstDay, LastDay, blocks, BodyHeight, Arrows, HatchPrefix, CurrentTaskPath()));
         builder.CloseElement();
     };
 
@@ -56,35 +59,51 @@ public sealed partial class MusselGanttView
             return;
         }
 
-        for (var block = FirstBlock; block <= LastBlock; block++)
+        foreach (var block in blocks.Items)
         {
-            var first = block * BlockSize;
-            var last = Math.Min(RenderLast, first + BlockSize - 1);
-            var items = new List<IndicatorItem>(last - first + 1);
-            for (var index = first; index <= last; index++)
-            {
-                var row = layout[index];
-                if ((RowBar(row) is { } data) && (data.Right > 0) && (data.Left < Axis.Width))
-                {
-                    items.Add(new IndicatorItem(index, data.Left, data.Right, data.Tooltip, KeyOf(index), data.Tentative, RowTop(index)));
-                }
-            }
-
-            builder.OpenComponent<GanttIndicatorBlock>(0);
-            builder.SetKey(block);
-            builder.AddComponentParameter(1, nameof(GanttIndicatorBlock.Items), items);
-            builder.AddComponentParameter(2, nameof(GanttIndicatorBlock.RowHeight), RowHeight);
+            var place = block.PlaceAt(RowTop(block.First));
+            builder.OpenElement(0, "div");
+            builder.SetKey(block.Key);
+            builder.AddAttribute(1, "class", "mussel-gantt-block");
+            builder.AddAttribute(2, "data-block", place.Number);
+            builder.AddAttribute(3, "style", place.Style);
+            builder.OpenComponent<GanttIndicatorBlock>(4);
+            builder.AddComponentParameter(5, nameof(GanttIndicatorBlock.Items), IndicatorItems(block));
             builder.CloseComponent();
+            builder.CloseElement();
         }
 
         if (ShowDependencies && !ByResource)
         {
-            builder.OpenComponent<GanttLinkIndicators>(3);
-            builder.AddComponentParameter(4, nameof(GanttLinkIndicators.Ends), linkEndsText ??= LinkEnds);
-            builder.AddComponentReferenceCapture(5, value => linkIndicators = (GanttLinkIndicators)value);
+            builder.OpenComponent<GanttLinkIndicators>(6);
+            builder.AddComponentParameter(7, nameof(GanttLinkIndicators.Ends), linkEndsText ??= LinkEnds);
+            builder.AddComponentReferenceCapture(8, value => linkIndicators = (GanttLinkIndicators)value);
             builder.CloseComponent();
         }
     };
+
+    private IndicatorItem[] IndicatorItems(RowBlock block)
+    {
+        var bars = BarsOf(block);
+        var key = new IndicatorKey(block.Rows, StampFor(block, barRows, false), bars, Axis.Width, RowHeight);
+        if (block.Indicators.Has(key))
+        {
+            return block.Indicators.Value!;
+        }
+
+        var items = new List<IndicatorItem>(bars.Length);
+        for (var i = 0; i < bars.Length; i++)
+        {
+            if ((bars[i] is { } data) && (data.Right > 0) && (data.Left < Axis.Width))
+            {
+                items.Add(new IndicatorItem(i, data.Left, data.Right, data.Tooltip, KeyOf(block.First + i), data.Tentative, TopIn(block, i)));
+            }
+        }
+
+        return block.Indicators.Set(key, BlockItems.Merge(block.Indicators.Value, [.. items]));
+    }
+
+    private int TopIn(RowBlock block, int offset) => RowTop(block.First + offset) - RowTop(block.First);
 
     private Func<string?>? linkEndsText;
 
@@ -92,7 +111,13 @@ public sealed partial class MusselGanttView
 
     private ((RowLayout Layout, TimeAxis Axis, bool Hourly, int RowHeight, bool SingleDayBars, double BarHeight, string Id) Key, string? Text)? linkEnds;
 
-    private readonly KeptContents<GanttLink, LineInputs, LinkData> links = new();
+    private readonly Kept<(object Rows, int First, int Last, double Left, double Right, int RowHeight), string> rowLines = new();
+
+    private readonly Kept<BoundaryKey, string> lowerLines = new();
+
+    private readonly Kept<BoundaryKey, string> upperLines = new();
+
+    private BarRowItem[]? origins;
 
     private (GanttSnapshot Snapshot, string Id, TaskPathView View)? taskPath;
 
@@ -163,62 +188,54 @@ public sealed partial class MusselGanttView
         var last = Axis.DateAt(frame.LastDay);
         var left = Axis.X(first);
         var right = Axis.XEnd(last);
-        var rows = frame.LastRow >= frame.FirstRow;
-        var top = RowTop(frame.FirstRow);
+        var rows = frame.Blocks.Items.Count > 0;
+        var top = rows ? RowTop(frame.FirstRow) : 0;
         var bottom = rows ? RowTop(frame.LastRow) + RowSpan(frame.LastRow) : 0;
-        builder.OpenComponent<GanttOffDaysView>(4);
-        builder.AddComponentParameter(5, nameof(GanttOffDaysView.Axis), Axis);
-        builder.AddComponentParameter(14, nameof(GanttOffDaysView.Hourly), Hourly);
-        builder.AddComponentParameter(6, nameof(GanttOffDaysView.FirstDay), frame.FirstDay);
-        builder.AddComponentParameter(7, nameof(GanttOffDaysView.LastDay), frame.LastDay);
-        builder.AddComponentParameter(8, nameof(GanttOffDaysView.Work), snapshot.Work);
-        builder.AddComponentParameter(9, nameof(GanttOffDaysView.Height), frame.Height);
+        builder.OpenComponent<GanttOffDaysView>(1);
+        builder.AddComponentParameter(2, nameof(GanttOffDaysView.Axis), Axis);
+        builder.AddComponentParameter(3, nameof(GanttOffDaysView.Hourly), Hourly);
+        builder.AddComponentParameter(4, nameof(GanttOffDaysView.FirstDay), frame.FirstDay);
+        builder.AddComponentParameter(5, nameof(GanttOffDaysView.LastDay), frame.LastDay);
+        builder.AddComponentParameter(6, nameof(GanttOffDaysView.Work), snapshot.Work);
+        builder.AddComponentParameter(7, nameof(GanttOffDaysView.Height), frame.Height);
         builder.CloseComponent();
+        var area = new BarArea(left, right, RowHeight, frame.Hatch, frame.Path);
         if (rows)
         {
+            builder.OpenRegion(10);
             AddRowCalendars(builder, frame, first, last);
+            builder.CloseRegion();
+            AddLayer<GanttBandBlock>(builder, 11, "mussel-gantt-bands", frame, block => BandItems(block, left, right));
+            if (layout.ByResource)
+            {
+                PrepareLoads();
+                var cells = TimeScale.TimeCells(TimeScale.Lower(band), first, last, FirstDayOfWeek).ToList();
+                AddLayer<GanttLoadBlock>(builder, 12, "mussel-gantt-loads", frame, block => LoadItems(block, cells, last));
+            }
+
+            builder.OpenRegion(13);
+            AddGridLines(builder, frame, first, last, left, right, top, bottom);
+            builder.CloseRegion();
+            builder.OpenRegion(14);
+            AddMarkers(builder, first, last, top, bottom);
+            builder.CloseRegion();
+            if (ShownBaseline() is not null)
+            {
+                AddLayer<GanttBaselineBlock>(builder, 15, "mussel-gantt-baselines", frame, block => BaselineItems(block, area));
+            }
         }
 
-        AddBands(builder, frame, left, right);
-        if (rows && layout.ByResource)
-        {
-            AddLoads(builder, frame, first, last);
-        }
-
-        AddGridLines(builder, frame, first, last, left, right, top, bottom);
-        AddMarkers(builder, first, last, top, bottom);
-        if (rows && (ShownBaseline() is not null))
-        {
-            builder.OpenElement(800, "g");
-            builder.AddAttribute(801, "class", "mussel-gantt-baselines");
-            AddBaselines(builder, frame, left, right);
-            builder.CloseElement();
-        }
-
-        builder.OpenElement(10, "g");
-        builder.AddAttribute(11, "class", "mussel-gantt-links");
-        if (ShowDependencies && rows)
-        {
-            AddLinks(builder, frame, left, right);
-        }
-
-        builder.CloseElement();
+        AddLinks(builder, 16, frame, left, right);
         if (rows && (ShownPreview is not null))
         {
-            builder.OpenElement(820, "g");
-            builder.AddAttribute(821, "class", "mussel-gantt-origins");
+            builder.OpenRegion(17);
             AddOrigins(builder, frame, left, right);
-            builder.CloseElement();
+            builder.CloseRegion();
         }
 
-        builder.OpenElement(12, "g");
-        builder.AddAttribute(13, "class", "mussel-gantt-bars");
-        if (rows)
-        {
-            AddBars(builder, frame, left, right);
-        }
+        AddLayer<GanttBarBlock>(builder, 18, "mussel-gantt-bars", frame, block => ShapeItems(block, area));
 
-        builder.CloseElement();
+        builder.OpenRegion(19);
         if (ShowToday && (today >= first) && (today <= last))
         {
             AddVerticalLine(builder, 20, "mussel-gantt-today", Hourly ? Axis.X(now) : Axis.X(today) + (Axis.DayWidth / 2), top, bottom);
@@ -233,6 +250,37 @@ public sealed partial class MusselGanttView
         {
             AddProgressLine(builder, frame, Place.End(asOf), top, bottom);
         }
+
+        builder.CloseRegion();
+    }
+
+    private void AddLayer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TBlock>(RenderTreeBuilder builder, int sequence, string classes, ChartFrame frame, Func<RowBlock, object> itemsOf)
+        where TBlock : IComponent
+    {
+        builder.OpenRegion(sequence);
+        builder.OpenElement(0, "g");
+        builder.AddAttribute(1, "class", classes);
+        foreach (var block in frame.Blocks.Items)
+        {
+            AddBlock<TBlock>(builder, block, itemsOf(block));
+        }
+
+        builder.CloseElement();
+        builder.CloseRegion();
+    }
+
+    private void AddBlock<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TBlock>(RenderTreeBuilder builder, RowBlock block, object items)
+        where TBlock : IComponent
+    {
+        var place = block.PlaceAt(RowTop(block.First));
+        builder.OpenElement(2, "g");
+        builder.SetKey(block.Key);
+        builder.AddAttribute(3, "data-block", place.Number);
+        builder.AddAttribute(4, "transform", place.Transform);
+        builder.OpenComponent<TBlock>(5);
+        builder.AddComponentParameter(6, "Items", items);
+        builder.CloseComponent();
+        builder.CloseElement();
     }
 
     private void AddProgressLine(RenderTreeBuilder builder, ChartFrame frame, double x, double top, double bottom)
@@ -240,11 +288,14 @@ public sealed partial class MusselGanttView
         var half = RowHeight / 2.0;
         var points = new StringBuilder();
         points.Append(Svg.Number(x)).Append(',').Append(Svg.Number(top));
-        for (var index = frame.FirstRow; index <= frame.LastRow; index++)
+        foreach (var block in frame.Blocks.Items)
         {
-            var data = RowBar(layout[index]);
-            var bend = (data is not null) && (data.Schedule != GanttScheduleState.OnSchedule) ? data.Point : x;
-            points.Append(' ').Append(Svg.Number(bend)).Append(',').Append(Svg.Number(RowTop(index) + half));
+            var bars = BarsOf(block);
+            for (var i = 0; i < bars.Length; i++)
+            {
+                var bend = (bars[i] is { } data) && (data.Schedule != GanttScheduleState.OnSchedule) ? data.Point : x;
+                points.Append(' ').Append(Svg.Number(bend)).Append(',').Append(Svg.Number(RowTop(block.First + i) + half));
+            }
         }
 
         points.Append(' ').Append(Svg.Number(x)).Append(',').Append(Svg.Number(bottom));
@@ -357,10 +408,18 @@ public sealed partial class MusselGanttView
         }
     }
 
-    private void AddBands(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
+    private BandItem[] BandItems(RowBlock block, double left, double right)
     {
-        for (var index = frame.FirstRow; index <= frame.LastRow; index++)
+        var key = new BandKey(block.Rows, StampFor(block, barRows, false), left, right, RowHeight);
+        if (block.Bands.Has(key))
         {
+            return block.Bands.Value!;
+        }
+
+        var items = new List<BandItem>();
+        for (var i = 0; i < block.Count; i++)
+        {
+            var index = block.First + i;
             var row = layout[index];
             string? color;
             if (row is RowLayout.TotalRow or RowLayout.UnassignedRow)
@@ -380,19 +439,10 @@ public sealed partial class MusselGanttView
                 continue;
             }
 
-            builder.OpenElement(400, "rect");
-            builder.AddAttribute(401, "class", "mussel-gantt-band");
-            builder.AddAttribute(402, "x", Svg.Number(left));
-            builder.AddAttribute(403, "y", Svg.Number(RowTop(index)));
-            builder.AddAttribute(404, "width", Svg.Number(right - left));
-            builder.AddAttribute(405, "height", RowSpan(index));
-            if (color is not null)
-            {
-                builder.AddAttribute(406, "style", $"--mussel-gantt-c:{color}");
-            }
-
-            builder.CloseElement();
+            items.Add(new BandItem(left, right - left, TopIn(block, i), RowSpan(index), color));
         }
+
+        return block.Bands.Set(key, BlockItems.Merge(block.Bands.Value, [.. items]));
     }
 
     private void AddGridLines(RenderTreeBuilder builder, ChartFrame frame, DateOnly first, DateOnly last, double left, double right, double top, double bottom)
@@ -404,23 +454,29 @@ public sealed partial class MusselGanttView
 
         if (GridLines is GanttGridLines.Lower or GanttGridLines.Both)
         {
-            AddBoundaries(builder, 500, "mussel-gantt-grid-lower", TimeScale.Lower(band), first, last, top, bottom);
+            AddBoundaries(builder, 500, "mussel-gantt-grid-lower", lowerLines, TimeScale.Lower(band), first, last, top, bottom);
         }
 
         if (GridLines is GanttGridLines.Upper or GanttGridLines.Both)
         {
-            AddBoundaries(builder, 510, "mussel-gantt-grid-upper", TimeScale.Upper(band), first, last, top, bottom);
+            AddBoundaries(builder, 510, "mussel-gantt-grid-upper", upperLines, TimeScale.Upper(band), first, last, top, bottom);
         }
 
-        var rows = new StringBuilder();
-        for (var index = frame.FirstRow; index <= frame.LastRow; index++)
+        var key = (layout.Uniform ? EvenRows : layout, frame.FirstRow, frame.LastRow, left, right, RowHeight);
+        if (!rowLines.Has(key))
         {
-            rows.Append('M').Append(Svg.Number(left)).Append(' ').Append(Svg.Number(RowTop(index) + RowSpan(index))).Append('H').Append(Svg.Number(right));
+            var rows = new StringBuilder();
+            for (var index = frame.FirstRow; index <= frame.LastRow; index++)
+            {
+                rows.Append('M').Append(Svg.Number(left)).Append(' ').Append(Svg.Number(RowTop(index) + RowSpan(index))).Append('H').Append(Svg.Number(right));
+            }
+
+            rowLines.Set(key, rows.ToString());
         }
 
         builder.OpenElement(520, "path");
         builder.AddAttribute(521, "class", "mussel-gantt-grid-rows");
-        builder.AddAttribute(522, "d", rows.ToString());
+        builder.AddAttribute(522, "d", rowLines.Value);
         builder.CloseElement();
     }
 
@@ -474,69 +530,115 @@ public sealed partial class MusselGanttView
         builder.CloseElement();
     }
 
-    private void AddBoundaries(RenderTreeBuilder builder, int sequence, string classes, TimeUnit unit, DateOnly first, DateOnly last, double top, double bottom)
+    private void AddBoundaries(RenderTreeBuilder builder, int sequence, string classes, Kept<BoundaryKey, string> kept, TimeUnit unit, DateOnly first, DateOnly last, double top, double bottom)
     {
-        var path = new StringBuilder();
-        foreach (var (start, _) in TimeScale.TimeCells(unit, first, last, FirstDayOfWeek))
+        var key = new BoundaryKey(unit, FirstDayOfWeek, first, last, Axis.Origin, Axis.DayWidth, top, bottom);
+        if (!kept.Has(key))
         {
-            if (Dates.Day(start) >= first)
+            var path = new StringBuilder();
+            foreach (var (start, _) in TimeScale.TimeCells(unit, first, last, FirstDayOfWeek))
             {
-                path.Append('M').Append(Svg.Number(Axis.X(start))).Append(' ').Append(Svg.Number(top)).Append('V').Append(Svg.Number(bottom));
+                if (Dates.Day(start) >= first)
+                {
+                    path.Append('M').Append(Svg.Number(Axis.X(start))).Append(' ').Append(Svg.Number(top)).Append('V').Append(Svg.Number(bottom));
+                }
             }
+
+            kept.Set(key, path.ToString());
         }
 
         builder.OpenElement(sequence, "path");
         builder.AddAttribute(sequence + 1, "class", classes);
-        builder.AddAttribute(sequence + 2, "d", path.ToString());
+        builder.AddAttribute(sequence + 2, "d", kept.Value);
         builder.CloseElement();
     }
 
-    private void AddLinks(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
+    private void AddLinks(RenderTreeBuilder builder, int sequence, ChartFrame frame, double left, double right)
     {
-        links.Begin(layout, (Axis, Hourly, RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null));
-        foreach (var link in layout.LinksCrossing(frame.FirstRow))
+        builder.OpenRegion(sequence);
+        builder.OpenElement(0, "g");
+        builder.AddAttribute(1, "class", "mussel-gantt-links");
+        if (ShowDependencies && (frame.Blocks.Items.Count > 0))
         {
-            if (LinkIn(link, left, right) is { } item)
+            var above = frame.Blocks.Above;
+            var crossing = above.Routes.Set(new LineKey(above.Lines, lineStamp, null), LinesOf(above, [.. layout.LinksCrossing(frame.FirstRow)]));
+            builder.OpenComponent<GanttLinkBlock>(7);
+            builder.AddComponentParameter(8, nameof(GanttLinkBlock.Items), LinkItems(above, crossing, frame, left, right));
+            builder.CloseComponent();
+            foreach (var block in frame.Blocks.Items)
             {
-                GanttLinkBlock.Add(builder, item, frame.Arrows, frame.Path);
+                AddBlock<GanttLinkBlock>(builder, block, LinkItems(block, LinesOf(block), frame, left, right));
             }
         }
 
-        for (var block = frame.FirstRow / BlockSize; block <= frame.LastRow / BlockSize; block++)
+        builder.CloseElement();
+        builder.CloseRegion();
+    }
+
+    private LineItem[] LinesOf(RowBlock block)
+    {
+        var key = new LineKey(block.Lines, lineStamp, showCriticalPath ? colors : null);
+        return block.Routes.Has(key)
+            ? block.Routes.Value!
+            : block.Routes.Set(key, LinesOf(block, layout.LinksStartingIn(block.First, block.Last)));
+    }
+
+    private LineItem[] LinesOf(RowBlock block, ReadOnlySpan<GanttLink> links)
+    {
+        var kept = ReferenceEquals(block.RouteStamp, lineStamp) ? block.Routes.Value ?? [] : [];
+        block.RouteStamp = lineStamp;
+        var top = RowTop(block.First);
+        var items = new LineItem[links.Length];
+        var next = 0;
+        for (var i = 0; i < items.Length; i++)
         {
-            var first = block * BlockSize;
-            var items = new List<LinkItem>();
-            foreach (var link in layout.LinksStartingIn(first, first + BlockSize - 1))
+            var link = links[i];
+            var from = snapshot.RowOf(link.From);
+            var to = snapshot.RowOf(link.To);
+            var inputs = new LineInputs(snapshot.NodeAt(from), snapshot.NodeAt(to), RowTop(layout.AnchorOf(from)) - top, RowTop(layout.AnchorOf(to)) - top, showCriticalPath && Critical.IsCritical(link));
+            var at = next;
+            while ((at < kept.Length) && !ReferenceEquals(kept[at].Link, link))
             {
-                if (LinkIn(link, left, right) is { } item)
+                at++;
+            }
+
+            if (at < kept.Length)
+            {
+                next = at + 1;
+                if (kept[at].Inputs.Equals(inputs))
                 {
-                    items.Add(item);
+                    items[i] = kept[at];
+                    continue;
                 }
             }
 
-            builder.OpenComponent<GanttLinkBlock>(1);
-            builder.SetKey(block);
-            builder.AddComponentParameter(2, nameof(GanttLinkBlock.Links), items);
-            builder.AddComponentParameter(3, nameof(GanttLinkBlock.Markers), frame.Arrows);
-            builder.AddComponentParameter(4, nameof(GanttLinkBlock.Path), frame.Path);
-            builder.CloseComponent();
+            items[i] = new LineItem(link, inputs, CreateLink(link, from, to, inputs));
         }
+
+        return BlockItems.Merge(block.Routes.Value, items);
     }
 
-    private LinkItem? LinkIn(GanttLink link, double left, double right)
+    private static LinkItem[] LinkItems(RowBlock block, LineItem[] lines, ChartFrame frame, double left, double right)
     {
-        if (!links.TryGet(link, out var data))
+        var key = new LinkKey(lines, left, right, frame.Arrows, frame.Path);
+        if (block.Links.Has(key))
         {
-            var from = snapshot.RowOf(link.From);
-            var to = snapshot.RowOf(link.To);
-            var inputs = new LineInputs(snapshot.NodeAt(from), snapshot.NodeAt(to), RowTop(layout.AnchorOf(from)), RowTop(layout.AnchorOf(to)), showCriticalPath && Critical.IsCritical(link));
-            if (!links.TryKeep(link, inputs, out data))
-            {
-                data = links.Add(link, inputs, CreateLink(link, from, to, inputs));
-            }
+            return block.Links.Value!;
         }
 
-        return (data.High + Geometry.LineOut < left) || (data.Low - Geometry.LineOut > right) ? null : new LinkItem(link.Dependency, data);
+        var items = new List<LinkItem>(lines.Length);
+        foreach (var (link, _, data) in lines)
+        {
+            if ((data.High + Geometry.LineOut < left) || (data.Low - Geometry.LineOut > right))
+            {
+                continue;
+            }
+
+            var look = frame.Path?.LookOf(link.Dependency.Key, data.Bad, data.Critical) ?? TaskPathView.PlainLook(data.Bad, data.Critical);
+            items.Add(new LinkItem(link.Dependency, data, look, frame.Arrows.UrlOf(look)));
+        }
+
+        return block.Links.Set(key, BlockItems.Merge(block.Links.Value, [.. items]));
     }
 
     private string? LinkEnds()
@@ -591,9 +693,16 @@ public sealed partial class MusselGanttView
             var other = layout.AnchorOf(snapshot.RowOf(slot));
             if ((other >= 0) && seen.Add(other))
             {
-                others.Add(EndAt(other, LinkIn(link, Double.NegativeInfinity, Double.PositiveInfinity)!.Value.Data.Path));
+                others.Add(EndAt(other, PathOf(link)));
             }
         }
+    }
+
+    private string PathOf(GanttLink link)
+    {
+        var from = snapshot.RowOf(link.From);
+        var to = snapshot.RowOf(link.To);
+        return RouteOf(link, from, to, RowTop(layout.AnchorOf(from)), RowTop(layout.AnchorOf(to)));
     }
 
     private ScriptLinkEnd EndAt(int index, string? path) =>
@@ -601,11 +710,17 @@ public sealed partial class MusselGanttView
 
     private LinkData CreateLink(GanttLink link, int from, int to, LineInputs inputs)
     {
-        var half = RowHeight / 2.0;
         var (exitRight, enterLeft) = SidesOf(link.Dependency.Type);
         var x1 = EndX(snapshot, from, exitRight);
         var x2 = EndX(snapshot, to, !enterLeft);
-        return new LinkData(Math.Min(x1, x2), Math.Max(x1, x2), Geometry.Route(x1, inputs.FromTop + half, exitRight, x2, inputs.ToTop + half, enterLeft, RowHeight), snapshot.IsViolated(link), inputs.Critical);
+        return new LinkData(Math.Min(x1, x2), Math.Max(x1, x2), RouteOf(link, from, to, inputs.FromTop, inputs.ToTop), snapshot.IsViolated(link), inputs.Critical);
+    }
+
+    private string RouteOf(GanttLink link, int from, int to, int fromTop, int toTop)
+    {
+        var half = RowHeight / 2.0;
+        var (exitRight, enterLeft) = SidesOf(link.Dependency.Type);
+        return Geometry.Route(EndX(snapshot, from, exitRight), fromTop + half, exitRight, EndX(snapshot, to, !enterLeft), toTop + half, enterLeft, RowHeight);
     }
 
     private static (bool ExitRight, bool EnterLeft) SidesOf(GanttDependencyType type) =>
@@ -640,124 +755,140 @@ public sealed partial class MusselGanttView
     private bool IsMark(GanttSnapshot source, GanttTask task, int row) =>
         (source.SizeAt(row) == 1) && ((task.Kind == GanttTaskKind.Milestone) || (!SingleDayBars && Place.SameSlot(task.Start, task.Finish)));
 
-    private void AddBars(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
+    private BarRowData?[] BarsOf(RowBlock block)
     {
-        for (var block = frame.FirstRow / BlockSize; block <= frame.LastRow / BlockSize; block++)
+        var stamp = StampFor(block, barRows, AsksEveryVersion || (TooltipText is not null) || showTaskPath);
+        var key = new BarKey(block.Rows, stamp, block.ShowsNumbers ? snapshot.Index.Rows : null);
+        if (block.Bars.Has(key))
         {
-            var first = block * BlockSize;
-            var last = Math.Min(frame.LastRow, first + BlockSize - 1);
-            var items = new List<BarBlockItem>(last - first + 1);
-            for (var index = first; index <= last; index++)
-            {
-                var data = RowBar(layout[index]);
-                if ((data is not null) && (Reach(data).Right >= left) && (Reach(data).Left <= right))
-                {
-                    items.Add(new BarBlockItem(data, index, KeyOf(index), RowTop(index), 0, 0));
-                }
-                else if (data is null)
-                {
-                    AddStackedBars(items, index, left, right);
-                }
-            }
-
-            builder.OpenComponent<GanttBarBlock>(700);
-            builder.SetKey(block);
-            builder.AddComponentParameter(701, nameof(GanttBarBlock.Bars), items);
-            builder.AddComponentParameter(702, nameof(GanttBarBlock.RowHeight), RowHeight);
-            builder.AddComponentParameter(703, nameof(GanttBarBlock.Hatch), frame.Hatch);
-            builder.AddComponentParameter(704, nameof(GanttBarBlock.Path), frame.Path);
-            builder.CloseComponent();
+            return block.Bars.Value!;
         }
+
+        var bars = new BarRowData?[block.Count];
+        var numbered = false;
+        for (var i = 0; i < bars.Length; i++)
+        {
+            bars[i] = RowBar(layout[block.First + i]);
+            numbered |= bars[i] is { Violated: true };
+        }
+
+        block.ShowsNumbers = numbered;
+        return block.Bars.Set(key with { Table = numbered ? snapshot.Index.Rows : null }, BlockItems.Merge(block.Bars.Value, bars));
     }
 
-    private void AddStackedBars(List<BarBlockItem> items, int index, double left, double right)
+    private BarRowItem[] ShapeItems(RowBlock block, BarArea area)
     {
-        var lanes = layout.LanesAt(index);
-        if (lanes.Count == 0)
+        var bars = BarsOf(block);
+        var key = new ShapeKey(block.Rows, StampFor(block, barRows, false), bars, area);
+        if (block.Shapes.Has(key))
         {
-            return;
+            return block.Shapes.Value!;
         }
 
-        var resourceId = ResourceIdAt(index);
-        for (var i = 0; i < lanes.Count; i++)
+        var items = new List<BarRowItem>(bars.Length);
+        for (var i = 0; i < bars.Length; i++)
         {
-            var (row, lane) = lanes[i];
-            var data = BarRow(row);
-            if ((Reach(data).Right >= left) && (Reach(data).Left <= right))
+            var index = block.First + i;
+            var top = TopIn(block, i);
+            if (bars[i] is { } bar)
             {
-                items.Add(new BarBlockItem(data, index, (resourceId, data.Id), RowTop(index) + (lane * RowHeight), lane, i + 1));
+                Add(bar, i, top, 0, layout[index], KeyOf(index));
+                continue;
+            }
+
+            foreach (var (row, lane) in layout.LanesAt(index))
+            {
+                var stacked = BarRow(row);
+                Add(stacked, i, top + (lane * RowHeight), lane, row, (ResourceIdAt(index), stacked.Id));
+            }
+        }
+
+        return block.Shapes.Set(key, BlockItems.Merge(block.Shapes.Value, [.. items]));
+
+        void Add(BarRowData data, int offset, int top, int lane, int row, object id)
+        {
+            var (from, to) = Reach(data);
+            if ((to >= area.Left) && (from <= area.Right))
+            {
+                var dimmed = (area.Path is { } path) && (data.Id.Length > 0) && !path.Keeps(data.Id);
+                items.Add(new BarRowItem(data, offset, top, lane, row < 0 ? -1 : snapshot.Index.Rows.SlotAt(row), layout.ResourceAt(block.First + offset), dimmed, RowHeight, area.Hatch, id));
             }
         }
     }
 
     private void AddOrigins(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
     {
-        var items = new List<BarBlockItem>();
+        var items = new List<BarRowItem>();
         for (var index = frame.FirstRow; index <= frame.LastRow; index++)
         {
-            if ((layout[index] >= 0) && (BarRow(layout[index]) is { Origin: { } origin }) && (origin.Right >= left) && (origin.Left <= right))
+            if (layout[index] is >= 0 and var row)
             {
-                items.Add(new BarBlockItem(origin, index, KeyOf(index), RowTop(index), 0, 0));
+                Add(BarRow(row).Origin, index, RowTop(index), KeyOf(index));
+                continue;
             }
 
-            var lanes = layout.LanesAt(index);
-            for (var i = 0; i < lanes.Count; i++)
+            foreach (var (stacked, lane) in layout.LanesAt(index))
             {
-                var (row, lane) = lanes[i];
-                var data = BarRow(row);
-                if ((data.Origin is { } stacked) && (stacked.Right >= left) && (stacked.Left <= right))
-                {
-                    items.Add(new BarBlockItem(stacked, index, (ResourceIdAt(index), data.Id), RowTop(index) + (lane * RowHeight), lane, i + 1));
-                }
+                var data = BarRow(stacked);
+                Add(data.Origin, index, RowTop(index) + (lane * RowHeight), (ResourceIdAt(index), data.Id));
             }
         }
 
-        builder.OpenComponent<GanttBarBlock>(830);
-        builder.AddComponentParameter(831, nameof(GanttBarBlock.Bars), items);
-        builder.AddComponentParameter(832, nameof(GanttBarBlock.RowHeight), RowHeight);
-        builder.AddComponentParameter(833, nameof(GanttBarBlock.Hatch), frame.Hatch);
+        origins = BlockItems.Merge(origins, [.. items]);
+        builder.OpenElement(0, "g");
+        builder.AddAttribute(1, "class", "mussel-gantt-origins");
+        builder.OpenComponent<GanttBarBlock>(2);
+        builder.AddComponentParameter(3, nameof(GanttBarBlock.Items), origins);
         builder.CloseComponent();
-    }
+        builder.CloseElement();
 
-    private void AddBaselines(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
-    {
-        for (var block = frame.FirstRow / BlockSize; block <= frame.LastRow / BlockSize; block++)
+        void Add(BarRowData? origin, int index, int top, object id)
         {
-            var first = block * BlockSize;
-            var last = Math.Min(frame.LastRow, first + BlockSize - 1);
-            var items = new List<BaselineItem>();
-            for (var index = first; index <= last; index++)
+            if ((origin is not null) && (origin.Right >= left) && (origin.Left <= right))
             {
-                var row = layout[index];
-                if (row >= 0)
-                {
-                    AddBaseline(items, frame, row, index, KeyOf(index), RowTop(index), left, right);
-                    continue;
-                }
-
-                foreach (var (stacked, lane) in layout.LanesAt(index))
-                {
-                    AddBaseline(items, frame, stacked, index, (ResourceIdAt(index), snapshot.Tasks[stacked].Id), RowTop(index) + (lane * RowHeight), left, right);
-                }
+                items.Add(new BarRowItem(origin, index, top, 0, -1, -1, false, RowHeight, frame.Hatch, id));
             }
-
-            builder.OpenComponent<GanttBaselineBlock>(810);
-            builder.SetKey(block);
-            builder.AddComponentParameter(811, nameof(GanttBaselineBlock.Items), items);
-            builder.AddComponentParameter(812, nameof(GanttBaselineBlock.RowHeight), RowHeight);
-            builder.CloseComponent();
         }
     }
 
-    private void AddBaseline(List<BaselineItem> items, ChartFrame frame, int row, int index, object key, int top, double left, double right)
+    private BaselineItem[] BaselineItems(RowBlock block, BarArea area)
     {
-        if ((BarRow(row) is not { BaseLeft: { } baseLeft } data) || (data.BaseRight < left) || (baseLeft > right))
+        var bars = BarsOf(block);
+        var key = new ShapeKey(block.Rows, StampFor(block, barRows, false), bars, area);
+        if (block.Baselines.Has(key))
+        {
+            return block.Baselines.Value!;
+        }
+
+        var items = new List<BaselineItem>();
+        for (var i = 0; i < bars.Length; i++)
+        {
+            var index = block.First + i;
+            var top = TopIn(block, i);
+            if (layout[index] >= 0)
+            {
+                AddBaseline(items, area, bars[i]!, KeyOf(index), top);
+                continue;
+            }
+
+            foreach (var (stacked, lane) in layout.LanesAt(index))
+            {
+                AddBaseline(items, area, BarRow(stacked), (ResourceIdAt(index), snapshot.Tasks[stacked].Id), top + (lane * RowHeight));
+            }
+        }
+
+        return block.Baselines.Set(key, BlockItems.Merge(block.Baselines.Value, [.. items]));
+    }
+
+    private static void AddBaseline(List<BaselineItem> items, BarArea area, BarRowData data, object key, int top)
+    {
+        if ((data.BaseLeft is not { } left) || (data.BaseRight < area.Left) || (left > area.Right))
         {
             return;
         }
 
-        var dimmed = (frame.Path is not null) && !frame.Path.Keeps(data.Id);
-        items.Add(new BaselineItem(data.Id, index, baseLeft, data.BaseRight, data.BaseMark, data.Shape != BarShape.Bar, dimmed, data.Classes, key, top));
+        var dimmed = (area.Path is not null) && !area.Path.Keeps(data.Id);
+        items.Add(new BaselineItem(data.Id, left, data.BaseRight, data.BaseMark, data.Shape != BarShape.Bar, dimmed, data.Classes, key, top));
     }
 
     private BarRowData? RowBar(int row) => row switch
@@ -1096,5 +1227,12 @@ public sealed partial class MusselGanttView
         return TextFormats.Fill(options.Text(uiCulture, static x => x.ScheduleReasonsFormat), String.Join(language.ListSeparator, items));
     }
 
-    private readonly record struct ChartFrame(int FirstDay, int LastDay, int FirstRow, int LastRow, double Height, LinkMarkers Arrows, string Hatch, TaskPathView? Path);
+    private readonly record struct ChartFrame(int FirstDay, int LastDay, RowBlocks Blocks, double Height, LinkMarkers Arrows, string Hatch, TaskPathView? Path)
+    {
+        public int FirstRow => Blocks.Items[0].First;
+
+        public int LastRow => Blocks.Items[^1].Last;
+    }
+
+    private readonly record struct BoundaryKey(TimeUnit Unit, DayOfWeek WeekStart, DateOnly First, DateOnly Last, DateOnly Origin, double DayWidth, double Top, double Bottom);
 }

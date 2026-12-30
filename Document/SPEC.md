@@ -113,7 +113,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 
 ### Tasks
 
-- The start and the finish are times (`DateTime`, a wall-clock time without a time zone; `Kind` is not used). The finish is the time work ends: a one-day task starts at the start of the working time of its day and finishes at its end (8:00 and 17:00 by default), so the date of the finish is its last day. A finish at 0:00 of a calendar that works up to 24:00 shows as the day before (24:00), and so does a milestone at 0:00 with its constraint. Added in 2.0.0 (dates before)
+- The start and the finish are times (`DateTime`, a wall-clock time without a time zone; `Kind` is not used). The finish is the time work ends: a one-day task starts at the start of the working time of its day and finishes at its end (8:00 and 17:00 by default), so the date of the finish is its last day. A finish at 0:00 of a calendar that works up to 24:00 shows as the day before (24:00), and so does a milestone at 0:00 with its constraint
 - A task without children always has a start and a finish, and the finish is never before the start. There are no tasks without dates
 - The duration is the working time from the start to the finish, by the calendar of the task (Counting working time in Scheduling)
 - A milestone starts and finishes at the same time, and its duration is 0. It has no children. Showing a task with a duration as a mark is added later, when needed
@@ -123,8 +123,8 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 - The constraint is a type and a time, and optional (Constraints in Scheduling). A group cannot take one, and a task that becomes a group keeps its constraint, which does nothing while it is a group
 - Notes are text that can hold line breaks
 - The color is a CSS color string, and is optional. Which color a task is drawn in is in Colors
-- Assignments are a list of resource IDs with units, with each resource once. Units are a percentage, an integer of 0 or more (100 by default). They count only in loads and do not change durations or dates (Resource view). Added in 2.0.0
-- The calendar is the ID of a calendar, and optional (the project calendar without one). Ignore resource calendars is off by default. A group cannot take a calendar or ignore resource calendars, and a task that becomes a group keeps them, which do nothing while it is a group (Task and resource calendars in Scheduling). Added in 2.0.0
+- Assignments are a list of resource IDs with units, with each resource once. Units are a percentage, an integer of 0 or more (100 by default). They count only in loads and do not change durations or dates (Resource view)
+- The calendar is the ID of a calendar, and optional (the project calendar without one). Ignore resource calendars is off by default. A group cannot take a calendar or ignore resource calendars, and a task that becomes a group keeps them, which do nothing while it is a group (Task and resource calendars in Scheduling)
 
 ### Hierarchy
 
@@ -141,17 +141,17 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 - There is only one dependency between the same two tasks
 - A dependency that makes a cycle cannot be added, and neither can a change of parents that makes one. How cycles are counted is in Scheduling
 - The dependency types are FS, SS, FF and SF
-- A lag is a value, fractions included, and a unit. The units are working days, calendar days, working hours and working minutes (`d`, `ed`, `h` and `m` in MS Project; hours and minutes added in 2.0.0), and a negative value is a lead. There are no units of weeks, months or a percentage of the predecessor's duration (added later, when needed)
+- A lag is a value, fractions included, and a unit. The units are working days, calendar days, working hours and working minutes (`d`, `ed`, `h` and `m` in MS Project), and a negative value is a lead. There are no units of weeks, months or a percentage of the predecessor's duration (added later, when needed)
 
 ### Resources
 
-- Resources have an order, and a parent (a team) that is optional. The parents have no cycle. Added in 2.0.0
-- A resource has a calendar (the project calendar without one) and maximum units, a percentage of 0 or more (100 by default; a team of three people is 300). Added in 2.0.0
+- Resources have an order, and a parent (a team) that is optional. The parents have no cycle
+- A resource has a calendar (the project calendar without one) and maximum units, a percentage of 0 or more (100 by default; a team of three people is 300)
 - Deleting a resource also removes it from the assignments of the tasks, and its children go to its nearest remaining ancestor
 
 ### Calendars
 
-- A Gantt has a list of calendars and the project calendar, one of them. Tasks and resources point to a calendar by ID. Without one, or when the calendar is missing, they use the project calendar (loading warns). Added in 2.0.0 (one calendar before)
+- A Gantt has a list of calendars and the project calendar, one of them. Tasks and resources point to a calendar by ID. Without one, or when the calendar is missing, they use the project calendar (loading warns)
 - A calendar has working times: ranges within 0:00 to 24:00 in whole minutes, in order without overlaps (8:00 to 12:00 and 13:00 to 17:00 by default). Each day of the week can have its own ranges, and a day of the week with no range is non-working (Saturday and Sunday by default). At least one day of the week works. Work across midnight is written on each day (22:00 to 24:00, and 0:00 to 6:00 of the next day)
 - A date has at most one date entry. The entry makes the date non-working (a holiday and so on), working (work on a day off, with its own ranges or the default ones), or leaves it to the day of the week, and it has a name and a color (both optional)
 - The working time of a date comes from its date entry when the entry makes it non-working or working, and otherwise from its day of the week
@@ -217,11 +217,11 @@ Through the methods of a snapshot.
 | Dependencies | The predecessors and successors of a task, the dependency between two tasks, violations of dependencies and constraints (Scheduling) |
 | Progress by a time | Whether a task, a group or the whole schedule is on schedule, late or ahead at a time, the expected progress, the working days off, the reason of a delay (start, progress or finish), and the late tasks in table order (Timeline) |
 | Assignments | The resources assigned to a task, the tasks a resource is assigned to, the children of a resource |
-| Loads | The work, the capacity and whether a resource is overallocated over a time range (a team adds up its members). Added in 2.0.0 |
+| Loads | The work, the capacity and whether a resource is overallocated over a time range (a team adds up its members) |
 | Calendars | The calendars, a calendar by ID, and by the project calendar: whether a date is a working day, the name and color of a date, the previous and next working days, counting working days (the working days between two dates, a date plus working days) |
-| Critical path | The critical tasks and groups, the critical dependencies, and the slack and late finish of each task (Dependency lines. Added in 1.1.0) |
-| Deadlines | The tasks whose finish is after their deadline, in table order (Drawing bars. Added in 1.2.0) |
-| Baseline | The comparison with a kept snapshot: the task as it was there (a group with the dates from its children there), and the variances of the start and the finish in working days (with fractions) by the calendar of the task now, later being positive, and of the duration (each counted by its own calendar). Empty for a task missing from either. `Gantt.ToJson` also writes a kept snapshot (Drawing bars. Added in 1.2.0) |
+| Critical path | The critical tasks and groups, the critical dependencies, and the slack and late finish of each task (Dependency lines) |
+| Deadlines | The tasks whose finish is after their deadline, in table order (Drawing bars) |
+| Baseline | The comparison with a kept snapshot: the task as it was there (a group with the dates from its children there), and the variances of the start and the finish in working days (with fractions) by the calendar of the task now, later being positive, and of the duration (each counted by its own calendar). Empty for a task missing from either. `Gantt.ToJson` also writes a kept snapshot (Drawing bars) |
 
 ### Use without a view
 
@@ -239,7 +239,7 @@ Through the methods of a snapshot.
 | Task | In scheduling |
 |---|---|
 | An automatic task without children whose progress is 0 (a moving task) | When it is earlier than the earliest date its dependencies require, it is moved there (a push). When it is later, it stays (gaps are not closed) |
-| A task without children that starts as soon as possible, whose progress is 0 (a moving task too) | Always at the earliest date its dependencies and lower bounds (Constraints) require, so it also comes back when they move earlier. Without any of them, it stays. Added in 1.5.0 |
+| A task without children that starts as soon as possible, whose progress is 0 (a moving task too) | Always at the earliest date its dependencies and lower bounds (Constraints) require, so it also comes back when they move earlier. Without any of them, it stays |
 | A manual task | Does not move. When it does not meet a dependency or a constraint, it stays as a violation |
 | A task whose progress is above 0 | Does not move, even when automatic. When it does not meet a dependency or a constraint, it stays as a violation |
 | A group | Computed from its descendants (Group roll-up) |
@@ -250,7 +250,7 @@ Through the methods of a snapshot.
 
 ### Counting working time
 
-- Working time is counted in the working times of the calendar (Calendars in Model). A duration in working days counts each working day as 1, however long its working time is, and a part of a day as its share of the working time of that day: with the default times, 13:00 to 17:00 of the next day is 0.5 + 1 = 1.5 days. Working hours and minutes count the working time itself. Added in 2.0.0 (whole working days before)
+- Working time is counted in the working times of the calendar (Calendars in Model). A duration in working days counts each working day as 1, however long its working time is, and a part of a day as its share of the working time of that day: with the default times, 13:00 to 17:00 of the next day is 0.5 + 1 = 1.5 days. Working hours and minutes count the working time itself
 - A time outside the working time is the same point as the end of the working time before it and the start of the one after it (17:00 and 8:00 of the next working day are the same point). Placing a start there counts from the next start of working time, and a finish from the previous end
 - A task of n working days finishes n working days after its start. With the default times, 1 day from Monday 8:00 finishes on Monday at 17:00, and 2 days from Monday 13:00 on Wednesday at 12:00
 - Moving a task with its duration kept computes the finish again from the new start, to the minute and never before the start. An ordinary task with a duration of 0 (a task in non-working time only) keeps its elapsed time
@@ -267,7 +267,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 | FF | Finish ≥ A + lag | Time ≥ A + lag |
 | SF | Finish ≥ A + lag | Time ≥ A + lag |
 
-- The finish of a task and the next start of working time are the same point, so an FS successor with no lag starts at the next working time after the finish of its predecessor (Friday 17:00 to Monday 8:00), and the days stay as they were with dates (W(A, 1) then). Added in 2.0.0
+- The finish of a task and the next start of working time are the same point, so an FS successor with no lag starts at the next working time after the finish of its predecessor (Friday 17:00 to Monday 8:00), and the days stay as they were with dates (W(A, 1) then)
 - A milestone is a point in time. As a successor, it goes to A + lag, or to the next start of working time when that point is outside the working time
 - When the unit of the lag is calendar days, A + lag is the elapsed time of the lag (24 hours a day) after A, put on the working time on the side of the end (the next start for a start, the previous end for a finish)
 - A moving task with a lower limit on its finish keeps its duration, and is placed at the earliest start whose finish reaches the limit
@@ -301,9 +301,9 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 
 ### Task and resource calendars
 
-- A task counts its working time by its own calendar (the project calendar without one) together with the calendars of its resources: only the time when its calendar works and at least one of its resources works (by the calendar of the resource, or the project calendar for a resource without one). Ignore resource calendars uses the task calendar alone, and so do the times when the two have nothing in common. Added in 2.0.0
+- A task counts its working time by its own calendar (the project calendar without one) together with the calendars of its resources: only the time when its calendar works and at least one of its resources works (by the calendar of the resource, or the project calendar for a resource without one). Ignore resource calendars uses the task calendar alone, and so do the times when the two have nothing in common
 - That calendar counts what belongs to the task: its duration, the snapping of its drags, the times of its constraints and deadline, its progress, slack, variances and delays
-- A lag counts by the calendar of the successor task, without the calendars of its resources (the project calendar when it has none), and the start it puts is then put on the working time of the successor with its resources. A lag in hours, minutes or calendar days counts the same way. A lag is rounded to the minute, as a duration is (2.8.0)
+- A lag counts by the calendar of the successor task, without the calendars of its resources (the project calendar when it has none), and the start it puts is then put on the working time of the successor with its resources. A lag in hours, minutes or calendar days counts the same way. A lag is rounded to the minute, as a duration is
 - A group cannot point to a calendar, and its duration and slack count by the project calendar
 - A calendar ID that points to no calendar is kept, also when written through the API, and the task or resource counts by the project calendar
 
@@ -316,7 +316,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 ### Group roll-up
 
 - The start is the earliest start of the descendants, and the finish the latest finish. Manual tasks and milestones count too
-- Progress is the sum of "working time × progress" over the descendant tasks without children, divided by the sum of their working times and rounded down to an integer. The working times are counted in minutes by the calendar of each task, not in working days. When they add up to 0 (only milestones, for example), it is 100 only when all are 100, and otherwise 0. Changed in 2.3.0 (the weights were working days)
+- Progress is the sum of "working time × progress" over the descendant tasks without children, divided by the sum of their working times and rounded down to an integer. The working times are counted in minutes by the calendar of each task, not in working days. When they add up to 0 (only milestones, for example), it is 100 only when all are 100, and otherwise 0
 - The progress of the whole schedule uses the same formula over all the tasks without children
 - A write that moves a group by n working days (or a working time) moves each of its descendant tasks by n working days (or that working time) by its own calendar, with its duration kept (manual tasks and tasks with progress too). Pushing runs after that
 
@@ -337,7 +337,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 - When a computed time is beyond the range of `DateTime`, the write throws without changing the snapshot
 - Lag values are from −9,999 to 9,999 days (the same length in hours and minutes: 239,976 hours), and durations from 0 to 9,999 days
 
-Times, calendars of tasks and resources, and units were added in 2.0.0, and constraints and as soon as possible in 1.5.0 (the critical path and slack in 1.1.0, in Dependency lines, baselines and deadlines in 1.2.0, in Drawing bars, and the preview of pushes in 1.5.0, in Commit and validation). There is no as late as possible, since it would move whenever successors or the project finish move. Scheduling from the finish date and showing what decides a date are added later, when needed.
+The critical path and the slack are described in Dependency lines, baselines and deadlines in Drawing bars, and the preview of pushes in Commit and validation. There is no as late as possible, since it would move whenever successors or the project finish move. Scheduling from the finish date and showing what decides a date are added later, when needed.
 
 ## 📋 Table
 
@@ -361,8 +361,8 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 | Start variance, finish variance | The variances from the baseline in working days with the unit text, with `+` before later dates (`+3d`, `-2d`, `0d`) |
 | Deadline | The deadline with the day of the week. A missed deadline is underlined in red, with the text of the tooltip as its tooltip |
 | Constraint type, constraint date | The name of the type of the constraint, and its date with the day of the week (Constraints in Scheduling). Empty for groups |
-| Task calendar | The name of the calendar of the task (the ID when the name is empty). Empty without one, when the calendar is missing, and for groups. Added in 2.0.0 |
-| Ignore resource calendars | Yes or No (Languages). Empty for groups. Added in 2.0.0 |
+| Task calendar | The name of the calendar of the task (the ID when the name is empty). Empty without one, when the calendar is missing, and for groups |
+| Ignore resource calendars | Yes or No (Languages). Empty for groups |
 | App columns | Drawn by the app with a component (`RenderFragment`). Not edited in the table |
 
 - The columns and their order, header texts, widths, whether each is shown, and whether the user can hide it (yes by default) are set by the column list, a parameter of the view. The default list shows number, name, duration, start, finish, predecessors, resources and progress, and hides automatic or manual, notes, slack, the baseline and variance columns, deadline, the constraint columns, task calendar and ignore resource calendars
@@ -412,7 +412,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - An empty row shows below the last row. Typing in it adds a new task at the end of the parent of the last shown row
 - A new task is automatic, with a duration of 1. Its start is the start of the task in the row above, otherwise in the row below, otherwise today
 - Delete deletes the tasks of the selected rows with their descendants (Model). No confirmation dialog opens, and undo brings them back
-- Insert successor and insert predecessor add a new task with the same parent, linked finish-to-start without a lag to the active task: a successor just below it (below the descendants of a group), starting at the next working time after its finish, and a predecessor just above it, one working day before its start. The active task moves only when an automatic link (Automatic links) pushes it. The name cell of the new task is selected. Added in 2.6.0
+- Insert successor and insert predecessor add a new task with the same parent, linked finish-to-start without a lag to the active task: a successor just below it (below the descendants of a group), starting at the next working time after its finish, and a predecessor just above it, one working day before its start. The active task moves only when an automatic link (Automatic links) pushes it. The name cell of the new task is selected
 - A read-only view shows no empty row and takes no adding or deleting. Neither does a view of a Gantt bound to a read-only list of tasks (Binding to app objects)
 
 ### Dragging rows
@@ -426,7 +426,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 
 ### Automatic links
 
-- With `AutoLinkEnabled` of the view (off by default), rows inserted, pasted, dragged, or moved up or down to between two siblings that are linked finish-to-start are linked to both: the dependency between the two is replaced by one into the rows and one out of them. Nothing else links them, neither the first or last place among siblings nor another dependency type. Added in 2.6.0
+- With `AutoLinkEnabled` of the view (off by default), rows inserted, pasted, dragged, or moved up or down to between two siblings that are linked finish-to-start are linked to both: the dependency between the two is replaced by one into the rows and one out of them. Nothing else links them, neither the first or last place among siblings nor another dependency type
 - When rows are moved away, deleted or cut, the siblings just above and just below are linked to each other, when both were linked finish-to-start to them
 - The lag stays on the dependency into the lower sibling, so inserting and removing rows leaves the dependencies as they were
 - Consecutive rows count as one, and those without a dependency between them are linked finish-to-start from the top. A group counts as one task, and its children are not linked. The other dependencies of the rows stay, and no dependency is added between two tasks that have one
@@ -452,7 +452,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 
 - The view holds the expanded and collapsed groups, the filter, the widths and visibility of the columns, the width of the table, the layout, the view mode and the collapsed resources (the zoom and the scroll position of the timeline are in Timeline)
 - Each can be passed as a parameter, and an event reports when the user changes it. The app can save them per user and restore them
-- When the app passes both the parameter and its event and answers with a value other than the one reported, the view shows the value of the app, even when it equals the parameter before. The zoom, the scroll position, and turning the task path, the critical path, the baseline and the change preview on or off work the same. Changed in 2.3.0
+- When the app passes both the parameter and its event and answers with a value other than the one reported, the view shows the value of the app, even when it equals the parameter before. The zoom, the scroll position, and turning the task path, the critical path, the baseline and the change preview on or off work the same
 - Undo does not record them (Undo)
 
 Sorting and grouping are added later, when needed.
@@ -469,7 +469,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 | Duration | A number and a unit | Duration format |
 | Start, finish | A date, and in the hour precision a time. ▼ and Alt+Down open a calendar | Date format |
 | Predecessors | A list of predecessors | Predecessor format |
-| Resources | A list of names, each with units in brackets when not 100% (`Sato [50%]`). ▼ and Alt+Down open a list where several can be checked. The checks in the list follow the typed names, and checking keeps the units written | Split by the list separator (Languages), after the longest name of a resource that fits at each place, so a name with a separator in it (`Acme, Inc.`) stays one (2.8.0). Each name finds the first resource in the resource order with the same name, in any case and width. An unknown name adds a resource. Units are an integer of 0 or more in `[]` or full-width brackets, and `%` can be left out. A resource written without units keeps its units, and a new one gets 100. A whole text that matches a resource, brackets included (`Team [A]`), is a name. Units that cannot be read reject the cell, and add no resource |
+| Resources | A list of names, each with units in brackets when not 100% (`Sato [50%]`). ▼ and Alt+Down open a list where several can be checked. The checks in the list follow the typed names, and checking keeps the units written | Split by the list separator (Languages), after the longest name of a resource that fits at each place, so a name with a separator in it (`Acme, Inc.`) stays one. Each name finds the first resource in the resource order with the same name, in any case and width. An unknown name adds a resource. Units are an integer of 0 or more in `[]` or full-width brackets, and `%` can be left out. A resource written without units keeps its units, and a new one gets 100. A whole text that matches a resource, brackets included (`Team [A]`), is a name. Units that cannot be read reject the cell, and add no resource |
 | Progress | A number | An integer from 0 to 100. The trailing `%` can be left out |
 | Automatic or manual | ▼ and Alt+Down open a list of automatic, manual and as soon as possible | As a list in MusselSheet |
 | Notes | Text with line breaks. Alt+Enter adds a line break | As typed |
@@ -496,11 +496,11 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 - A date without a year takes the year that puts it nearest the current date of the cell (the finish for an empty deadline, and today in the empty row)
 - Ctrl+; enters today. The view gets today from its `TimeProvider`
 - In the day precision, a newly entered date goes to the start of the working time of its day for the start and start constraints, and to the end for the finish, a milestone, the deadline and finish constraints, by the calendar of the task. The date shown in the cell keeps its time
-- In the hour precision, a time (`H:mm`) follows the date after a space. `24:00` is read only on the finish side, as the end of that day. A time alone takes the date of the cell (today in the empty row), and a date alone is placed as in the day precision. Choosing a day in the calendar popup keeps the time of the cell. Added in 2.0.0
+- In the hour precision, a time (`H:mm`) follows the date after a space. `24:00` is read only on the finish side, as the end of that day. A time alone takes the date of the cell (today in the empty row), and a date alone is placed as in the day precision. Choosing a day in the calendar popup keeps the time of the cell
 
 ### Duration format
 
-- A number and a unit: `d` (working days), `h` (working hours), `m` (working minutes) or the unit texts of the language (Languages). Without a unit, the unit shown is used. Fractions are read (`0.5d`, `1.5h`). From 0 to 9,999 days (the same length in hours and minutes). Hours and minutes added in 2.0.0
+- A number and a unit: `d` (working days), `h` (working hours), `m` (working minutes) or the unit texts of the language (Languages). Without a unit, the unit shown is used. Fractions are read (`0.5d`, `1.5h`). From 0 to 9,999 days (the same length in hours and minutes)
 - Hours and minutes become working time rounded to the minute. Days are counted by the working time of each day (Counting working time in Scheduling)
 - Entering 0 makes the task a milestone, with the finish at the start. Entering more than 0 on a milestone makes it an ordinary task again
 - Durations in weeks, months, calendar days (`ed`) or elapsed time, and estimated durations (`?`), are not read
@@ -547,7 +547,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 
 ### Fill handle
 
-- While cells are selected and nothing is being edited, a small square shows at the bottom right of the selection (as in MusselSheet). Dragging it up or down shows the frame of the cells to fill, and the release fills them. It moves only up and down, so a fill never crosses columns of different kinds. Dropping inside the selection does nothing, Esc cancels, and the table scrolls near its top and bottom edges (40 px) on the same conditions as when dragging bars. Added in 1.4.0
+- While cells are selected and nothing is being edited, a small square shows at the bottom right of the selection (as in MusselSheet). Dragging it up or down shows the frame of the cells to fill, and the release fills them. It moves only up and down, so a fill never crosses columns of different kinds. Dropping inside the selection does nothing, Esc cancels, and the table scrolls near its top and bottom edges (40 px) on the same conditions as when dragging bars
 - Ctrl or Alt at the release swaps copying and the series, in the columns that have a series. With touch the handle has a larger target and can be dragged at once, and there is no swap
 - Only the rows shown are filled. Cells that cannot be typed into (the dates and progress of groups, for example) are skipped, and values that cannot be read are skipped and counted, as with a paste. In a row, the start, the finish and the duration are applied in that order
 - Dragging below the last row adds tasks. While dragging, the extra rows show as empty rows in the frame, and the release adds that many tasks at the end, under the parent of the last row, and fills them (`Step 3` → `Step 4` …). At most 1,000 rows are added at once. A read-only view and a Gantt bound to a read-only list of tasks stop at the last row
@@ -609,7 +609,7 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 | 1.5 to under 6 | Year | Month |
 | Under 1.5 | Year | Quarter |
 
-In the hour precision, two more levels come above them. Added in 2.0.0
+In the hour precision, two more levels come above them
 
 | Width of a day | Upper tier | Lower tier |
 |---|---|---|
@@ -634,7 +634,7 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 - The wheel scrolls vertically, moving the table and the timeline together. Shift+wheel scrolls sideways (time over the timeline, columns over the table)
 - The horizontal scroll bar for time is at the bottom edge of the view, across the full width (under the table too). The scroll bar for the table columns shows only when the columns are wider than the table, under the table and above the time scroll bar
 - On touch, one finger scrolls (operations on bars are in Dragging bars). A sideways swipe over the table moves the table columns, without inertia
-- Commands go to today, to the selected task (the collapsed row it is inside when its row is not shown), and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them. Another goes sideways to the start of the bar of the top task among the rows in view (those shown by half or more), and in the resource view to the first task of the top lane in view (added in 2.6.0)
+- Commands go to today, to the selected task (the collapsed row it is inside when its row is not shown), and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them. Another goes sideways to the start of the bar of the top task among the rows in view (those shown by half or more), and in the resource view to the first task of the top lane in view
 - The time at the left edge and the vertical position are states of the view. They can be passed as parameters, and an event reports when they change. By default the view starts 2 days before the start of all the tasks (2 days before today without tasks), at the top. A view drawn while it is hidden, such as in a closed dialog or another tab, goes there when it is shown. In the hour precision, it starts 2 hours before the start of all the tasks
 
 ### Off-screen indicators
@@ -643,7 +643,7 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 - A click or a tap scrolls to the bar as going to the selected task does (its start 2 days, or 2 hours in the hour precision, from the left edge), without changing the selection and without a click event. A long press on touch does the same, and dragging from it pans. It takes no focus; from the keyboard, going to the selected task does the same
 - It hides while a bar is dragged, a task is drawn on the empty row, a dependency is created or reconnected, and while zooming, and it is not exported. It shows in a read-only view
 - The `ShowOffscreenIndicators` parameter turns it off (on by default). Its color and size are CSS variables (Colors), and its hit area is wider on touch
-- When rows linked to the active task by a dependency are wholly above or below the visible rows, a ▲ shows at the top edge or a ▼ at the bottom edge of the timeline, one at each edge, with the number of the rows when there are two or more. The active task counts too when its own row is out of view. A row inside a collapsed group counts as the row of the group, a collapsed active group counts the dependencies of the tasks inside, and rows hidden by the filter do not count. Added in 2.7.0
+- When rows linked to the active task by a dependency are wholly above or below the visible rows, a ▲ shows at the top edge or a ▼ at the bottom edge of the timeline, one at each edge, with the number of the rows when there are two or more. The active task counts too when its own row is out of view. A row inside a collapsed group counts as the row of the group, a collapsed active group counts the dependencies of the tasks inside, and rows hidden by the filter do not count
 - The ▲ or ▼ is where the line of the nearest row crosses the edge, and keeps to the corner when that place is out of view to the side. Hovering shows the names of the tasks from the nearest, up to 10. A click, a tap or a long press goes to the nearest row and its bar, placed as for ◀ and ▶, without changing the selection
 - ▲ and ▼ follow `ShowOffscreenIndicators` too, hide at the same times as ◀ and ▶, and do not show with the dependency lines off, in the resource view or in the export
 
@@ -651,22 +651,22 @@ In the hour precision, two more levels come above them. Added in 2.0.0
 
 - By default the range is from the start to the finish of all the tasks (today without tasks), plus one year before and one year after. The range follows the tasks, and when it grows to the left, the visible days stay where they are
 - When a parameter of the view sets the range, only that range is drawn. Bars reaching outside it are cut at its edges
-- Without that parameter, when a sideways scroll stops near an edge of the range (within a quarter of the visible width, 183 days at most), the range grows by one year on that side and the visible days stay where they are. No event reports it. What was added stays while the tasks change, and goes when the view gets another `Gantt`. Added in 2.7.0
+- Without that parameter, when a sideways scroll stops near an edge of the range (within a quarter of the visible width, 183 days at most), the range grows by one year on that side and the visible days stay where they are. No event reports it. What was added stays while the tasks change, and goes when the view gets another `Gantt`
 - The range grows up to 4,194,304 pixels wide, counted at the largest day width of the view (65,536 days at 64 pixels, 1,213 days at 3,456 pixels in the hour precision), so zooming in does not go over it. The year before and after the tasks is always there, even beyond that width
 - A drag does not change the range before the release (Dragging bars). A scroll that stops near an edge during a drag or a zoom adds the year when it ends
 
 ### Non-working days and hours
 
 - The columns of the non-working days of the project calendar are shaded behind the bars. Below 4 pixels per day, the shading is not drawn
-- In the hour precision, the non-working hours of the project calendar are shaded too, from 48 pixels per day. Added in 2.0.0
+- In the hour precision, the non-working hours of the project calendar are shaded too, from 48 pixels per day
 - The shading color is the color of the date entry when it has one, otherwise a CSS variable (Colors)
-- A row whose task calendar (with its resources, Scheduling) has less working time than the project calendar gets the difference shaded inside the row only: the hours too where the hours of the timeline are shaded, otherwise the non-working days only. Where the task works more, the shading of the whole timeline stays. Group rows get none. Added in 2.0.0
+- A row whose task calendar (with its resources, Scheduling) has less working time than the project calendar gets the difference shaded inside the row only: the hours too where the hours of the timeline are shaded, otherwise the non-working days only. Where the task works more, the shading of the whole timeline stays. Group rows get none
 - In the day tier of the header, Saturdays, Sundays and non-working days of the project calendar have their own text colors (non-working days the same as Sundays), and the names of dates show as tooltips
 
 ### Today and the status date
 
 - The today line is drawn vertically through the middle of the column of today, and again when the date changes. In the hour precision it is at the current time, drawn again each minute. The view gets today from its `TimeProvider`, or in the time zone of the browser without one. A parameter of the view turns it off (on by default)
-- Without a `TimeProvider`, the browser gives the name of its time zone and its offset when the view is attached. When .NET does not know the name, the offset alone is used, and an offset beyond 14 hours leaves the time zone of the server. The first draw, before that, is in the time zone of the server, and the view draws again only when the offsets differ. Added in 2.8.0
+- Without a `TimeProvider`, the browser gives the name of its time zone and its offset when the view is attached. When .NET does not know the name, the offset alone is used, and an offset beyond 14 hours leaves the time zone of the server. The first draw, before that, is in the time zone of the server, and the view draws again only when the offsets differ
 - The status date line is drawn at the right edge of the column of the day of the status date (the end of that day), and in the hour precision at its time, with a label in the header (the status date). Without a status date, neither shows
 - Progress is judged at the time of progress: the status date by default, or the end of the working time of the day before today when the `ProgressDate` parameter of the view is `Today` (today has not ended). Without that time, no delay shows
 - A task is late when its progress is below the expected progress: the working days from its start to that time over its duration (by the calendar of the task), rounded down to a whole percent. A milestone, or a task of no working days, expects 100 once its finish is on or before the date. A delay has one reason: the finish (its finish has passed), the start (0% after its start), or the progress. Groups and the total row are judged by their rolled-up dates and progress
@@ -734,7 +734,7 @@ Tasks are drawn in the rows of the timeline. In the day precision, every shape l
 
 ### Constraint marks
 
-- A task with a constraint gets a mark in its row on the date: a thin vertical line through the row (3 px short of the top and the bottom) with short horizontal lines (4 px) toward the side it keeps, opening to the right for lower bounds (`[`), to the left for upper bounds (`]`), and both ways for fixed ones. A start constraint is at the beginning of its date, and a finish constraint at its end. It stands on the date as written, is 1.5 thick, and its color is a CSS variable (gray). Groups get none. Added in 1.5.0
+- A task with a constraint gets a mark in its row on the date: a thin vertical line through the row (3 px short of the top and the bottom) with short horizontal lines (4 px) toward the side it keeps, opening to the right for lower bounds (`[`), to the left for upper bounds (`]`), and both ways for fixed ones. A start constraint is at the beginning of its date, and a finish constraint at its end. It stands on the date as written, is 1.5 thick, and its color is a CSS variable (gray). Groups get none
 - When the task does not meet its constraint (a manual task, a task with progress, or one loaded that way), the mark turns red, and the bar and the start or finish cell show the violation as other violations do (a red frame, a red underline and the reason in the tooltip)
 - The tooltip gets a line with the name of the type and the date (`Must Start On: Mon 11/9/2026`) after the deadline. Exports draw the marks, and forced colors draw them in `CanvasText` (3 thick when violated)
 
@@ -775,7 +775,7 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - During a drag, no keys other than Esc and the modifier keys are taken
 - A drag that can go nowhere is refused at the start: no shadow shows, the pointer shows the "not allowed" shape with the reason beside it, and the reason shows on release. The drags below are refused
   - A moved task or one of its descendants has its dates turned off
-  - The drag moves the fixed end of a task with a fixed constraint, or the start of a task that starts as soon as possible with a lower bound on its start (Constraints in Scheduling). A task whose finish is bound (an FF or SF dependency, a finish constraint), and one that follows another moved task, are judged at each place instead (Preview). Added in 2.4.0
+  - The drag moves the fixed end of a task with a fixed constraint, or the start of a task that starts as soon as possible with a lower bound on its start (Constraints in Scheduling). A task whose finish is bound (an FF or SF dependency, a finish constraint), and one that follows another moved task, are judged at each place instead (Preview)
 
 ### Snapping
 
@@ -783,10 +783,10 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - In the day precision, positions snap to days first, then to working days
   - Moving: the start goes to the nearest working day in the direction of the move, and the duration (the number of working days) is kept
   - The start end snaps to the next working day, and the finish end to the previous working day. The start never passes the finish (the duration stays 1 or more)
-- In the hour precision, positions snap to the units of the lower tier (15 minutes or an hour), then to working time: a start in non-working time goes to the next start of working time, and a finish to the previous end, as C# does, so the bar stays still while the pointer is in non-working time. At tiers coarser than days, the move goes by calendar days keeping the times, to the working day in the direction of the move. The ends stay at least one unit apart (one working day at tiers coarser than days). Added in 2.0.0
+- In the hour precision, positions snap to the units of the lower tier (15 minutes or an hour), then to working time: a start in non-working time goes to the next start of working time, and a finish to the previous end, as C# does, so the bar stays still while the pointer is in non-working time. At tiers coarser than days, the move goes by calendar days keeping the times, to the working day in the direction of the move. The ends stay at least one unit apart (one working day at tiers coarser than days)
 - While Alt is held, nothing snaps to working time, and dates fall on calendar days (elapsed time in the hour precision). Moving keeps the number of calendar days (Alt stops snapping, as in MusselDiagram)
 - Below 6 pixels per day (the month and quarter tiers), the amount moved is rounded to steps of 7 days before snapping
-- The `Snap` parameter of the view replaces these units with one step that is the same at every zoom: a count of minutes, hours, days, weeks or months. Added in 2.4.0
+- The `Snap` parameter of the view replaces these units with one step that is the same at every zoom: a count of minutes, hours, days, weeks or months
   - Minutes and hours count from 0:00 of each day, and the last step of a day ends at 24:00. Days, weeks and months count from January 1 of year 1: weeks start on `FirstDayOfWeek` and months on the 1st, so 3 months are the quarters
   - Moving: the start goes to the nearest boundary, then to the first working day of the step that begins there. A step without a working day is skipped in the direction of the move. With minutes and hours, the start goes to the next working time
   - The start end goes to the nearest boundary, then to the next working time, and the finish end to the nearest boundary, then to the previous working time. The start end goes no further than the start of the step that holds the finish, and the finish end no further back than the end of the step that holds the start
@@ -806,12 +806,12 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 ### Preview
 
 - Every moved bar in the drawn rows fades, and a shadow of its new shape shows. A task drawn on the empty row shows as a shadow too. The shadows stay until the rendering of the answer to the commit arrives
-- The other bars that the commit would move get the same shadows: pushed successors, and the groups and the total row whose range changes. C# computes them as the commit does, without writing (Scheduling). A bar that stays gets the frame of a violation, or loses it, when the drop would make or solve one. The critical path, the slack and the marks of late tasks are not drawn on shadows. Added in 2.4.0
+- The other bars that the commit would move get the same shadows: pushed successors, and the groups and the total row whose range changes. C# computes them as the commit does, without writing (Scheduling). A bar that stays gets the frame of a violation, or loses it, when the drop would make or solve one. The critical path, the slack and the marks of late tasks are not drawn on shadows
 - The dependency lines of the bars that move fade, and lines with the same route join their shadows, in the color of a violation when the drop would leave the dependency broken. The highlight of a selected line fades with it, and its handles hide
 - JS asks when the snapped place or the progress changes. While an answer is on its way, only the last place is asked next, and the shadows of pushed bars stay where the last answer put them
 - After an answer that takes C# more than 16 ms, the rest of that drag asks only when the pointer rests for 0.2 seconds. Until then the shadows of pushed bars and the lines show as waiting (60%, dashed)
-- When the commit would stop a date at a bound, or the corrector of the app changes the dates or the progress, the shadow and the label of the dragged bar or the new task take the place, the dates and the progress of the answer. Moving farther in that direction leaves them there, without waiting for an answer. Added in 2.4.0
-- At a place the commit would refuse, by a rule or by the validator of the app (Validating), the shadows of the dragged bars or the new task get the frame of a violation, the shadows of pushed bars and the lines disappear, the label shows the reason in the color of a violation instead of the dates or the progress, and the pointer shows the "not allowed" shape. A release there writes nothing, and the reason shows at the release point. Added in 2.4.0
+- When the commit would stop a date at a bound, or the corrector of the app changes the dates or the progress, the shadow and the label of the dragged bar or the new task take the place, the dates and the progress of the answer. Moving farther in that direction leaves them there, without waiting for an answer
+- At a place the commit would refuse, by a rule or by the validator of the app (Validating), the shadows of the dragged bars or the new task get the frame of a violation, the shadows of pushed bars and the lines disappear, the label shows the reason in the color of a violation instead of the dates or the progress, and the pointer shows the "not allowed" shape. A release there writes nothing, and the reason shows at the release point
 - Until the answer for a place arrives, the result of the last answer stays, and the commit checks the place again on release
 - A label above the grabbed bar shows the new start, finish and duration in the unit of the duration column (the % for progress), after the count when several tasks move. Dates are in the same format as in the table, written by JS with the formats and the calendar it received from the view. The label stays inside the visible timeline
 - A drag does not change the time range before the release (Timeline). When another change moves the beginning of the range, the visible days, the dragged bar, a line being drawn and the shadows waiting for their commit stay where they are
@@ -898,15 +898,15 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - A dependency without slack (the date it asks for is the date the task has) is a solid line, and one with slack a light dashed line. The driving predecessors are the tasks reached back through dependencies without slack, and the driven successors are the tasks that dependencies without slack push (automatic, 0%). A started or manual task has no driving predecessors. Dependencies of a group count for its descendants, as in scheduling
 - The path follows the active task. Of several selected tasks, only the active one counts. With a group active, the lines inside the group stay as they are
 - The `ShowTaskPath` parameter of the view and the `TaskPath` command turn it on and off (off by default), and an event reports the change. While it is on, its item in the context menu has a check mark
-- While it is on, the tooltip of each bar has a line with what sets the dates of the task: the predecessors without slack, written as in the predecessors column, the constraint whose date the task is on, the children at the start and at the finish of a group, the manual mode, or being in progress. It shows up to 10 of them, and "…" for the rest. A task that stays where it was placed has no line, and a tooltip from the app stays as it is. Added in 2.7.0
+- While it is on, the tooltip of each bar has a line with what sets the dates of the task: the predecessors without slack, written as in the predecessors column, the constraint whose date the task is on, the children at the start and at the finish of a group, the manual mode, or being in progress. It shows up to 10 of them, and "…" for the rest. A task that stays where it was placed has no line, and a tooltip from the app stays as it is
 - The core returns the path of a task: the predecessors, the driving predecessors, the successors and the driven successors in table order, the dependencies of the path, and those without slack. Export does not draw the path
-- The core returns the reasons of the dates of a task, all of them when several set the same date: predecessors (without slack, by the same rule as the path, in the order they were added), the constraint, children (the direct ones, for the start and then for the finish), manual, started, or as placed. A manual or started task has only that reason. Days off are not a reason of their own, and the dates of predecessors and constraints include the move to working time. Added in 2.7.0
+- The core returns the reasons of the dates of a task, all of them when several set the same date: predecessors (without slack, by the same rule as the path, in the order they were added), the constraint, children (the direct ones, for the start and then for the finish), manual, started, or as placed. A manual or started task has only that reason. Days off are not a reason of their own, and the dates of predecessors and constraints include the move to working time
 
 ### Critical path and slack
 
 - With the critical path on, the tasks whose total slack is at most a limit have a line in the critical color (3 thick) in the gap under their bars, and the dependencies between two critical ends without slack are drawn thicker in the critical color. Milestones and groups get the line too, and a group is critical when a descendant is critical. Completed tasks are left out. The fill, frame and hatching of bars and the table do not change
 - The slack is the working days (with fractions) from the current finish to the late finish by the calendar of the task (by the project calendar for groups), found by one backward pass from the project finish (the latest finish), with the current dates as the earliest dates. It is negative when the late finish comes first. Dependencies count the same for automatic and manual tasks and any progress, and a gap before a successor counts as slack of the predecessor. The slack of a group is the smallest slack of its descendants
-- The late finish is the earliest of the time from the successors (or the project finish), the time of an upper or fixed constraint (on its working time), and the deadline (up to the end of the working time before a deadline in non-working time). So a task with a fixed constraint and a task that finishes on its deadline have no slack, and a task that finishes after either has negative slack. The deadline of a group counts for all its descendants. Lower constraints, and deadlines after the late finish, change nothing, in multiple critical paths too. A constraint time or a late finish beyond the range of `DateTime` counts as none. Added in 1.5.0
+- The late finish is the earliest of the time from the successors (or the project finish), the time of an upper or fixed constraint (on its working time), and the deadline (up to the end of the working time before a deadline in non-working time). So a task with a fixed constraint and a task that finishes on its deadline have no slack, and a task that finishes after either has negative slack. The deadline of a group counts for all its descendants. Lower constraints, and deadlines after the late finish, change nothing, in multiple critical paths too. A constraint time or a late finish beyond the range of `DateTime` counts as none
 - The limit is a parameter of the view (working days, 0 by default). Another parameter counts from the end of each chain instead of the project finish (multiple critical paths, as in MS Project. A task without successors has its own finish as its late finish)
 - While it is on, tasks and milestones with slack have a thin dashed line behind their bars from the current finish to the late finish, with a short vertical line at its end, and the tooltip has a line for the slack. The Slack column of the table (hidden by default, read-only, empty for completed tasks) shows the slack even when the critical path is off, and is in copies and exports
 - The `ShowCriticalPath` parameter of the view and the `CriticalPath` command turn it on and off (off by default), and an event reports the change. It is next to the task path in the context menu, with a check mark while it is on. Export draws it while it is on. With the task path on too, lines take the colors of the task path, and the lines under bars and the slack lines stay. Lines with violations stay red
@@ -916,7 +916,7 @@ Limiting the types that can be created, labels on lines and marks for ends outsi
 
 ## 👥 Resource view
 
-The `ViewMode` parameter of the view switches between the task view (`Tasks`, the default) and the resource view (`Resources`). The `ResourceView` command switches too, and reports it with `ViewModeChanged`. The resource view shows the same Gantt with the same columns, scale and zoom, and lists the tasks under the resources assigned to them. Added in 2.0.0.
+The `ViewMode` parameter of the view switches between the task view (`Tasks`, the default) and the resource view (`Resources`). The `ResourceView` command switches too, and reports it with `ViewModeChanged`. The resource view shows the same Gantt with the same columns, scale and zoom, and lists the tasks under the resources assigned to them.
 
 ### Rows
 
@@ -963,13 +963,13 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 
 ## 🖐️ Dropping from outside
 
-Wrapping HTML of the app, such as a row of a list of work not yet planned, in `MusselGanttDragSource` lets the user drag it to the timeline of a view to add a task, in the form of MusselCalendar. Added in 2.1.0. Wrapping a row of a list of people in `MusselGanttResourceDragSource` lets the user drag a person to a task (People). Added in 2.8.0.
+Wrapping HTML of the app, such as a row of a list of work not yet planned, in `MusselGanttDragSource` lets the user drag it to the timeline of a view to add a task, in the form of MusselCalendar. Wrapping a row of a list of people in `MusselGanttResourceDragSource` lets the user drag a person to a task (People).
 
 ### Drag sources
 
 - A drag source holds a value (a string, such as the ID of the item in the app), a name, a color, and a duration with its unit. It takes no view: the view under the pointer takes the drag, again each time the pointer enters it, so one drag source places into any view
 - With the mouse and the pen, the drag starts after moving 4 px. On touch, it starts by moving after a long press (400 ms), and moving before that scrolls the page. Esc, a second finger, a lost focus of the window and a move without the button cancel it
-- While a pen is over a drag source, the source gets `data-pen` and does not pan (`touch-action: none`), so a pen drags it as a mouse does. Added in 2.3.0
+- While a pen is over a drag source, the source gets `data-pen` and does not pan (`touch-action: none`), so a pen drags it as a mouse does
 - Outside a view that takes it, a ghost of one row with the name follows the pointer in the color of the source (none without a name), in front of an open `<dialog>` or popover too. When the drop is not taken or the drag is canceled, the ghost returns to the source in 200 ms, and disappears at once with reduced motion or when the source is not shown
 
 ### Where the task goes
@@ -983,7 +983,7 @@ Wrapping HTML of the app, such as a row of a list of work not yet planned, in `M
 ### Preview and commit
 
 - Over a place that takes it, the copy cursor shows, with a shadow of the new task (a bar, or a diamond for a milestone, with the name and color) and the label of its start, finish and duration as when dragging bars. Within 40 px of the edges of the timeline, the time and the rows scroll on the same conditions as when dragging bars, counted again each time the pointer comes into the timeline, so passing an edge on the way in does not scroll
-- The groups and the total row that the task extends, the corrections and the refusals of the app, and a refused place show as when dragging bars (Preview in Dragging bars). At a refused place, the line between rows turns red too, and a release adds nothing and returns the ghost to the source. Added in 2.4.0
+- The groups and the total row that the task extends, the corrections and the refusals of the app, and a refused place show as when dragging bars (Preview in Dragging bars). At a refused place, the line between rows turns red too, and a release adds nothing and returns the ghost to the source
 - On release, the item, the place and the version of the rows go to C# once. The view commits the cell being edited first and takes the focus. C# places the task again with the same rules, and refuses the drop as changed when the rows have changed since the drag started
 - The task is added with the same commit as a task drawn on the empty row: the corrector, the validator, the change preview, `TaskAdding` and `TaskAdded`, and one undo step (Commit and validation). The operation is `Drop`, and the value of the drag source goes to the corrector, the validator and both events, for the app to fill the new task and to remove the item from its list
 - The shadow stays until the answer, and the name cell of the added task gets selected. On rejection, the reason shows at the point of the release
@@ -1123,7 +1123,7 @@ Classes for dependency lines are added later, when needed.
 - Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected. The tasks that cannot move stay. When moving up or down, so does a selected sibling next to one that stays, so the order of the selected siblings does not change
 - Delete deletes the selected tasks (with their descendants) and dependencies (Model). Delete with cells selected clears values (Table input)
 - Insert successor and insert predecessor act on the active task, and are disabled when the dependencies of that task cannot change (Adding and deleting rows in Table)
-- Move by days takes a `GanttLag` as its argument, in working days, calendar days, working hours or working minutes, negative for earlier. It moves the selected tasks as moving later does, and keeps their durations. A start that falls outside the working time goes to the next working time. Another argument does nothing. Added in 2.6.0
+- Move by days takes a `GanttLag` as its argument, in working days, calendar days, working hours or working minutes, negative for earlier. It moves the selected tasks as moving later does, and keeps their durations. A start that falls outside the working time goes to the next working time. Another argument does nothing
 - Expand and collapse act on the selected groups. Expand to level takes the level (1 to 9) as its argument
 - Task information is enabled only when the app has replaced what it does (there is no built-in dialog)
 - Reschedule pushes all the moving tasks again (Scheduling)
@@ -1132,7 +1132,7 @@ Classes for dependency lines are added later, when needed.
 - Baseline shows and hides the baseline, is checked while it is shown, and is enabled while a baseline is passed. Save baseline hands the current snapshot to the app (Baseline and deadlines in Drawing bars)
 - Change preview turns the change preview on and off, is checked while it is on, and is disabled in a read-only view (Commit and validation)
 - Reapply filter and clear filter are enabled while a filter is set (Filtering in Table)
-- Resource view switches between the task view and the resource view, is checked in the resource view, and is not in the context menu. Only this command raises `ViewModeChanged`. The commands the resource view disables are in Resource view. Added in 2.0.0
+- Resource view switches between the task view and the resource view, is checked in the resource view, and is not in the context menu. Only this command raises `ViewModeChanged`. The commands the resource view disables are in Resource view
 - The keys of cell input in the table (F2, Enter, Tab, arrows, Ctrl+D, Ctrl+Enter, Ctrl+; and so on) are in Table input, and are not commands
 
 ### Keys
@@ -1217,7 +1217,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 
 ### Correcting tasks
 
-- `TaskCorrector` of the view is a synchronous function. It gets the operation, the task before (`null` for a new task), the task after the operation, the snapshot and, for a drop, the value of the drag source, and returns the task to use, made with `with`. It is the `Corrector` of MusselSheet, returning a task instead of a value. Added in 1.4.0
+- `TaskCorrector` of the view is a synchronous function. It gets the operation, the task before (`null` for a new task), the task after the operation, the snapshot and, for a drop, the value of the drag source, and returns the task to use, made with `with`. It is the `Corrector` of MusselSheet, returning a task instead of a value
 - It is called for each task the operation changes directly: dragging bars (move, start, finish, progress), the keys and commands that move tasks or change their finish, a person dropped on a task (`Assign`), cell commits (pastes, Ctrl+D, Ctrl+Enter and input into the empty row included), fills, and new tasks (drawn on the empty row, dropped, the insert command and pasted tasks). The operation tells them apart (`Command` for the insert command, `Fill` for fills, `Drop` for drops). The order of the calls is not fixed
 - It is not called for pushed successors and group roll-ups, moving rows, indenting, outdenting, moving up and down, automatic and manual, linking and unlinking, the dependency dialog, deleting (clearing cells with Delete included, as in MusselSheet), undo and redo, writes of the app and what a binding takes in, loading, and rescheduling
 - Pushes and roll-ups are computed from the corrected tasks, so the before event, what is written and the undo step all have the corrected values, and `Gantt.Changed` comes once. Since the start and the finish come back together, a corrector can move a task and keep its duration. It gets the operation and the task before, so it can correct in the direction the task moved (so that Alt+→ is not stuck)
@@ -1227,7 +1227,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 
 ### Validating
 
-- `TaskValidator` of the view is a synchronous function. It gets the operation, the IDs of the tasks the operation changes directly, what will be written (the values before and after, pushed successors and roll-ups included), the snapshot before the change and, for a drop, the value of the drag source. A text it returns refuses the operation with that reason (`App`), and `null` lets it pass. It is the `Validator` of MusselSheet, for the whole change instead of one value. Added in 2.4.0
+- `TaskValidator` of the view is a synchronous function. It gets the operation, the IDs of the tasks the operation changes directly, what will be written (the values before and after, pushed successors and roll-ups included), the snapshot before the change and, for a drop, the value of the drag source. A text it returns refuses the operation with that reason (`App`), and `null` lets it pass. It is the `Validator` of MusselSheet, for the whole change instead of one value
 - It is called for the operations that call the corrector (Correcting tasks), once for one operation, after pushes and roll-ups and before the change preview and the before event. New tasks have the IDs they will be written with (temporary ones during a drag). It is not called when the operation changes nothing
 - During the same drags as the corrector, it is called for each place the view asks about, and a refused place shows the reason (Preview in Dragging bars). The release checks again
 - An empty text refuses with the text of "Canceled" (Languages)
@@ -1236,7 +1236,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 
 ### Change preview
 
-- With the change preview on (`ShowChangePreview` of the view and the `ChangePreview` command, off by default), a commit of the view stops after pushes and roll-ups are computed when the dates of tasks without children other than its own change (its own are the tasks it writes and their descendants) or when violations increase. A change of group roll-ups alone does not stop it. Added in 1.5.0
+- With the change preview on (`ShowChangePreview` of the view and the `ChangePreview` command, off by default), a commit of the view stops after pushes and roll-ups are computed when the dates of tasks without children other than its own change (its own are the tasks it writes and their descendants) or when violations increase. A change of group roll-ups alone does not stop it
 - It covers every commit of the view: dragging bars and handles, moving several tasks and groups, drawing lines, cell commits, pastes and fills, the keys and commands that move tasks, the dependency dialog, inserting and pasting tasks, delete, indent and outdent, and the mode and constraint columns. Undo and redo, the methods of the app, what a binding takes in, loading and the reschedule command do not stop
 - The timeline draws the moved tasks at their new places with a frame in the selection color, and their old shapes faded (0.3) under the bars, as the shadows of a drag. New violations are red. The table shows the new start, finish and duration in bold with an underline in the selection color, and the off-screen indicators of moved tasks take the selection color
 - A small band 12 px below the release point (the active cell for cells and commands), or above it when there is no room, inside the view, shows the number of tasks without children that move and the number of new violations, with Confirm and Cancel. Enter confirms (or presses the focused button), Esc cancels, and Tab and Shift+Tab move between the buttons
@@ -1275,7 +1275,7 @@ Concurrent editing is not a goal for now (added later, when needed). The app bui
 
 ## ⏪ Undo
 
-The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes through. A step does not hold snapshots. It holds the values before and after of the tasks, dependencies and resources it changed (only after for added ones, only before for deleted ones), the siblings that tell where a row was, and the calendars and the status date before and after. Changed in 2.3.0 (a step was the snapshots before and after).
+The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes through. A step does not hold snapshots. It holds the values before and after of the tasks, dependencies and resources it changed (only after for added ones, only before for deleted ones), the siblings that tell where a row was, and the calendars and the status date before and after.
 
 ### What is recorded
 
@@ -1320,15 +1320,15 @@ Names for steps and saving the history are added later, when needed. To go back 
 
 ## 🔌 Binding to app objects
 
-An app that keeps its schedule in its own classes (for a database, for example) can bind the model to them, instead of converting back and forth (as `Sheet.Bind` of MusselSheet). The model stays the source of truth: views edit the model, and the binding writes the changes to the objects. Added in 1.4.0.
+An app that keeps its schedule in its own classes (for a database, for example) can bind the model to them, instead of converting back and forth (as `Sheet.Bind` of MusselSheet). The model stays the source of truth: views edit the model, and the binding writes the changes to the objects.
 
 ### Binding
 
-- `Gantt.Bind(source, lists)` binds an object of the app. In the function `lists`, `Tasks`, `Dependencies`, `Resources` and `Assignments` bind its lists (each one is optional), with an expression for each property of the items (`x => x.Title`). The expressions are properties only. Changed in 2.3.0 (the lists were bound and read one by one after `Bind(source)`)
+- `Gantt.Bind(source, lists)` binds an object of the app. In the function `lists`, `Tasks`, `Dependencies`, `Resources` and `Assignments` bind its lists (each one is optional), with an expression for each property of the items (`x => x.Title`). The expressions are properties only
 - Tasks bind the ID, name, kind, start, finish, deadline, progress, mode, constraint, parent, order, notes, color, calendar and ignore resource calendars. Dependencies bind the predecessor, successor, type, lag and lag unit. Resources bind the ID, name, color, calendar, maximum units and parent. Assignments are a list of pairs of a task and a resource with units, and the order of the resources of a task is the order of the list
 - IDs are strings, `int`, `long` or `Guid`, and the ID of a task is the text of the value. The parents and calendars are the nullable type of the same kind (`null` is the top level, or no calendar). A calendar ID the property cannot hold is refused, as a parent is. Dates are `DateOnly` or `DateTime`: a `DateOnly` is read with the start or the end of the working time of its day (Tasks in Model), and written back as the date of the time. The date of the current time keeps the time. The lag is `int` or `double`. For other types, the app adds a property that converts them
 - Without bound units, an assignment keeps the units of the task (100 for a new one). In the list of resources, a child may come before its parent
-- The constraint binds two properties, the type (`GanttConstraintType?`) and the date, with `Constraint(type, date)`. An item with only one of them is read as no constraint, and is not written back while the constraint of the model stays as read from it (so a value half entered is kept). A changed constraint writes both, and a removed one empties both. Added in 1.5.0
+- The constraint binds two properties, the type (`GanttConstraintType?`) and the date, with `Constraint(type, date)`. An item with only one of them is read as no constraint, and is not written back while the constraint of the model stays as read from it (so a value half entered is kept). A changed constraint writes both, and a removed one empties both
 - The calendars and the status date are not bound, since the view does not edit them. The app sets them with `SetCalendar`, `SetCalendars` and `SetStatusDate`
 - Binding reads all the lists once, when the function ends: the contents are replaced, the history is cleared, and the Gantt counts as saved (`Gantt.Changed` with `Load`). Dates are computed after every list is read, so the calendars of the assigned resources count from the start. Group roll-ups and pushes computed on reading are written back to the items. A list cannot be added later
 - A Gantt has one binding at a time, and cannot be bound inside `BeginUpdate`. `Dispose` ends the binding. While bound, loading JSON throws, since the text IDs of JSON cannot go into integer IDs
@@ -1355,12 +1355,12 @@ An app that keeps its schedule in its own classes (for a database, for example) 
 
 - Changes of the objects come in through `INotifyPropertyChanged` and `INotifyCollectionChanged`, and through `Refresh()` for plain objects. A notification reads only the items it names, and `Refresh()` reads all of them. They count as writes of the app: pushes are computed and written back to the other items, and they are not recorded in the undo history (`Skip`, like updates from a server)
 - Values that depend on each other, such as the start and the finish, are changed inside `BeginUpdate`, and are taken in together when the outermost scope ends. Values that break the rules throw, as with the methods
-- Inside `BeginUpdate`, the methods called in the scope do not write to the items the app changed. When the outermost scope ends, those items are read as they are, so their values win over those writes. Changed in 2.3.0 for assignments (the writes overwrote them)
+- Inside `BeginUpdate`, the methods called in the scope do not write to the items the app changed. When the outermost scope ends, those items are read as they are, so their values win over those writes
 - Values the rules move (a start held at its constraint date, for example) are written back to the item. When the Gantt stays as it was, they are written back without `Gantt.Changed`
-- A property that is not bound keeps the value of the model when an item is read again: the type, the lag and the unit of a dependency too. An `int` lag that equals the lag of the model once rounded leaves it as it is. Fixed in 2.8.0 for dependencies (they went back to the defaults)
+- A property that is not bound keeps the value of the model when an item is read again: the type, the lag and the unit of a dependency too. An `int` lag that equals the lag of the model once rounded leaves it as it is
 - Replacing or resetting a list reads everything again and clears the history
 - Replacing an item in a list with another item with the same ID (at its index, or before one `Refresh()`) reads the other item again as the same task or resource, which keeps its child tasks, dependencies and assignments
-- An item that is in a list twice is refused until one of them leaves, and the changes of the other items are still taken in. Changed in 2.3.0 (the other changes of that list were refused)
+- An item that is in a list twice is refused until one of them leaves, and the changes of the other items are still taken in
 - Removing the item of a parent removes the child tasks and their items too. A child that gets another parent in the same intake stays. The assignments of the tasks and resources removed in the same intake go with them. Values the app changes inside `Changed` are taken in right after. ID changes are applied before the other changes
 - To go back to what was saved, the app reads its data again and calls `Refresh()`
 
@@ -1454,13 +1454,13 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - When the image would be larger than the canvas limits of the browser, nothing is exported and the reason (`TooLarge`) is returned
 - The results of export go from JS to C# as streams, and to the app as streams
 
-Reading and writing the MS Project format (MSPDI) is added later, when needed. There is no PDF export or printing; use SVG. The app builds CSV and Excel export from the model (cells go back and forth with Excel through the paste in Table input).
+The MS Project format (MSPDI) is not read or written. There is no PDF export or printing; use SVG. The app builds CSV and Excel export from the model (cells go back and forth with Excel through the paste in Table input).
 
 ## ⚡ Performance
 
 ### Drawing only what is visible
 
-- The table and the timeline draw only the visible rows, extended by the height of the view above and below. The drawn rows are aligned to blocks of 16 rows, and unchanged blocks are not drawn again. Rows have the same height, so their positions are computed (the higher rows of the resource view add up from a list of the higher rows)
+- The table and the timeline draw only the visible rows, extended by the height of the view above and below. The drawn rows are split into blocks of about 16 rows, and unchanged blocks are not drawn again. When rows are added or removed, the blocks below move with their contents. Rows have the same height, so their positions are computed (the higher rows of the resource view add up from a list of the higher rows)
 - The timeline draws only the visible time range, extended by the width of the view to the left and to the right (header text, grid lines, the shading of non-working days, the today and status date lines, markers and periods). The shading of non-working days is drawn as one element
 - Bars are drawn only when they are in the drawn rows and they or their deadlines reach into the drawn time range, and baselines the same way. Dependency lines are drawn only when they cross the drawn area (even with both ends outside it)
 - When scrolling goes beyond the drawn area, and when zooming stops, the area is computed again and the missing parts are drawn (as the culling of MusselDiagram)
@@ -1468,9 +1468,9 @@ Reading and writing the MS Project format (MSPDI) is added later, when needed. T
 
 ### Fewer renders and less data
 
-- Only the rows and bars of changed tasks, and their dependency lines, are drawn again. After a write, the contents of the rows, bars and lines that depend on nothing changed are kept, not made again. CSS draws the looks of selection, hover and handles, without drawing again
+- Only the rows and bars of changed tasks, and their dependency lines, are drawn again. After a write, the contents of the rows, bars and lines that depend on nothing changed are kept, not made again. The row numbers and the vertical places are not part of the contents, so adding, removing or indenting a row does not make the contents of the other rows again. CSS draws the looks of selection, hover and handles, without drawing again
 - During a drag, only JS draws. C# computes the pushes when the snapped place changes, and does not render (Dragging bars)
-- From C# to JS, only changed tasks and dependencies are sent, and the calendars only when they change (the project calendar, and the calendars of the rows that differ from it)
+- From C# to JS, only changed tasks and dependencies are sent, and the calendars only when they change (the project calendar, and the calendars of the rows that differ from it). Of the commands, only those whose state changes are sent
 - Loading computes no pushes. Violations are counted when they are queried (Scheduling)
 - Rendering finds the violations of the visible rows only, and the next snapshot takes over those of the tasks that a write does not affect. All the violations are counted when `Violations` is read
 

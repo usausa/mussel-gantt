@@ -126,8 +126,8 @@ public sealed class ResourceViewTests : BunitContext
         var view = RenderView(Staffed(), static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
 
         Assert.Equal("1:2", view.Find(".mussel-gantt").GetAttribute("data-tall"));
-        Assert.Contains("top:28px;height:56px", Row(view, 1).GetAttribute("style"), StringComparison.Ordinal);
-        Assert.StartsWith("top:84px", Row(view, 2).GetAttribute("style"), StringComparison.Ordinal);
+        Assert.StartsWith("height:56px;", Row(view, 1).GetAttribute("style"), StringComparison.Ordinal);
+        Assert.DoesNotContain("height:", Row(view, 2).GetAttribute("style") ?? string.Empty, StringComparison.Ordinal);
         var stacked = view.FindAll(".mussel-gantt-bars .mussel-gantt-task[data-row='1']");
         Assert.Equal([("a", null, "translate(0,28)"), ("b", "1", "translate(0,56)")], stacked.Select(static x => (x.GetAttribute("data-id"), x.GetAttribute("data-lane"), x.GetAttribute("transform"))));
         Assert.Equal(3, view.FindAll(".mussel-gantt-over-mark").Count);

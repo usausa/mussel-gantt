@@ -16,6 +16,8 @@ internal sealed class GanttColors(GanttSnapshot snapshot, ColorOptions options)
 
     public ImmutableDictionary<string, GanttTaskColor> Resources => resources ??= ResourceColors(snapshot, options.PaletteSize);
 
+    public bool KeepsOthers { get; private init; }
+
     private TaskTable Tasks => snapshot.Index.Tasks;
 
     public static ImmutableDictionary<string, GanttTaskColor> ResourceColors(GanttSnapshot snapshot, int paletteSize)
@@ -54,10 +56,13 @@ internal sealed class GanttColors(GanttSnapshot snapshot, ColorOptions options)
         }
 
         var tasks = next.Index.Tasks;
+        var sameNumbers = differing.All(x => SameNumber(Tasks.At(x), tasks.At(x)));
+        var sameResources = next.Resources == snapshot.Resources;
         return new GanttColors(next, value)
         {
-            numbers = differing.All(x => SameNumber(Tasks.At(x), tasks.At(x))) ? numbers : null,
-            resources = next.Resources == snapshot.Resources ? resources : null
+            numbers = sameNumbers ? numbers : null,
+            resources = sameResources ? resources : null,
+            KeepsOthers = sameNumbers && sameResources && differing.All(x => SameInherited(Tasks.At(x), tasks.At(x)))
         };
     }
 
@@ -105,6 +110,9 @@ internal sealed class GanttColors(GanttSnapshot snapshot, ColorOptions options)
 
         return before.Level < options.AutoLevel ? ReferenceEquals(before.Children, after.Children) : IsNumbered(before) == IsNumbered(after);
     }
+
+    private static bool SameInherited(TaskNode? before, TaskNode? after) =>
+        (before is null) || (after is null) || ((before.Parent == after.Parent) && String.Equals(before.Task.Color, after.Task.Color, StringComparison.Ordinal));
 
     private Dictionary<int, int> Number()
     {

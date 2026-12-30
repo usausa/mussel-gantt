@@ -189,10 +189,14 @@
     height: 100%;
 }
 
-.mussel-gantt-row {
+.mussel-gantt-block {
     position: absolute;
     left: 0;
     right: 0;
+}
+
+.mussel-gantt-row {
+    position: relative;
     display: flex;
     box-sizing: border-box;
     height: var(--mussel-gantt-row);

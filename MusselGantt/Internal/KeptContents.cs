@@ -4,22 +4,24 @@ using System.Diagnostics.CodeAnalysis;
 
 internal readonly record struct TaskInputs(TaskNode Node, RowTable? Rows, GanttTaskColor Color, GanttTaskPermissions Permissions, string? Classes, string? Tooltip, CriticalState Critical, string? Reasons = null);
 
-internal readonly record struct LineInputs(TaskNode From, TaskNode To, int FromTop, int ToTop, bool Critical);
-
 internal sealed class KeptContents<TKey, TInputs, TContent>(IEqualityComparer<TKey>? comparer = null)
     where TKey : notnull
     where TInputs : struct, IEquatable<TInputs>
     where TContent : class
 {
-    private Dictionary<TKey, (TInputs Inputs, TContent Content)> items = new(comparer);
+    private const int Limit = 1024;
 
-    private Dictionary<TKey, (TInputs Inputs, TContent Content)> previous = new(comparer);
+    private Dictionary<TKey, Item> items = new(comparer);
+
+    private Dictionary<TKey, Item> previous = new(comparer);
 
     private object? version;
 
     private object? options;
 
-    private bool keeps;
+    public object Stamp { get; private set; } = new();
+
+    public object Latest { get; private set; } = new();
 
     public bool Begin(object nextVersion, object nextOptions)
     {
@@ -31,8 +33,13 @@ internal sealed class KeptContents<TKey, TInputs, TContent>(IEqualityComparer<TK
 
         version = nextVersion;
         options = nextOptions;
-        keeps = sameOptions && (keeps || (items.Count > 0));
-        if (items.Count > 0)
+        Latest = new object();
+        if (!sameOptions)
+        {
+            Stamp = new object();
+        }
+
+        if (items.Count > Limit)
         {
             (items, previous) = (previous, items);
             items.Clear();
@@ -43,27 +50,67 @@ internal sealed class KeptContents<TKey, TInputs, TContent>(IEqualityComparer<TK
 
     public bool TryGet(TKey key, [MaybeNullWhen(false)] out TContent content)
     {
-        var found = items.TryGetValue(key, out var item);
-        content = item.Content;
-        return found;
+        var item = Find(key);
+        content = (item is not null) && ReferenceEquals(item.Version, version) && ReferenceEquals(item.Stamp, Stamp) ? item.Content : null;
+        return content is not null;
     }
 
     public bool TryKeep(TKey key, TInputs inputs, [MaybeNullWhen(false)] out TContent content)
     {
-        var found = previous.TryGetValue(key, out var item) && keeps && item.Inputs.Equals(inputs);
-        content = item.Content;
-        if (found)
+        if ((Find(key) is not { } item) || !ReferenceEquals(item.Stamp, Stamp) || !item.Inputs.Equals(inputs))
         {
-            items[key] = item;
+            content = null;
+            return false;
         }
 
-        return found;
+        item.Version = version;
+        content = item.Content;
+        return true;
     }
 
     public TContent Add(TKey key, TInputs inputs, TContent content)
     {
-        var kept = previous.TryGetValue(key, out var item) && item.Content.Equals(content) ? item.Content : content;
-        items[key] = (inputs, kept);
-        return kept;
+        var item = Find(key);
+        if (item is null)
+        {
+            item = new Item { Content = content };
+            items[key] = item;
+        }
+        else if (!item.Content.Equals(content))
+        {
+            item.Content = content;
+        }
+
+        item.Inputs = inputs;
+        item.Version = version;
+        item.Stamp = Stamp;
+        return item.Content;
+    }
+
+    private Item? Find(TKey key)
+    {
+        if (items.TryGetValue(key, out var item))
+        {
+            return item;
+        }
+
+        if ((previous.Count == 0) || !previous.Remove(key, out item))
+        {
+            return null;
+        }
+
+        items.Add(key, item);
+        return item;
+    }
+
+    private sealed class Item
+    {
+        public TInputs Inputs { get; set; }
+
+        public required TContent Content { get; set; }
+
+        public object? Version { get; set; }
+
+        public object? Stamp { get; set; }
     }
 }

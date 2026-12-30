@@ -2110,6 +2110,7 @@ export function attach(root, dotnet, options, initial) {
         setTaskCalendars: calendars => view.setTaskCalendars(calendars),
         setTexts: texts => view.setTexts(texts),
         setCommands: commands => view.setCommands(commands),
+        changeCommands: commands => view.changeCommands(commands),
         setMovable: value => view.setMovable(value),
         setResources: names => view.setResources(names),
         setCalendarNames: names => view.setCalendarNames(names),
@@ -2505,6 +2506,11 @@ export class GanttView {
         }
     }
 
+    changeCommands(commands) {
+        const changed = new Map(commands.map(x => [x.name, x]));
+        this.setCommands(this.commandList.map(x => changed.get(x.name) ?? x));
+    }
+
     command(name) {
         return this.commandList.find(x => x.name === name);
     }
@@ -2713,7 +2719,7 @@ export class GanttView {
     }
 
     indicatorHit(element) {
-        return { kind: 'indicator', row: Number(element.dataset.row), left: Number(element.dataset.left) };
+        return { kind: 'indicator', row: this.rowOf(element), left: Number(element.dataset.left) };
     }
 
     rendered() {
@@ -3045,12 +3051,20 @@ export class GanttView {
         return this.root.querySelector(`.mussel-gantt-table .mussel-gantt-row[data-id="${CSS.escape(id)}"]`);
     }
 
+    blockOf(element) {
+        return Number(element.closest('[data-block]')?.dataset.block ?? 0);
+    }
+
+    rowOf(element) {
+        return this.blockOf(element) + Number(element.dataset.row);
+    }
+
     taskOf(bar) {
         const d = bar.dataset;
         return {
             id: d.id,
             element: bar,
-            row: Number(d.row),
+            row: this.rowOf(bar),
             lane: Number(d.lane ?? 0),
             start: Number(d.start),
             finish: Number(d.finish),
@@ -3130,7 +3144,12 @@ export class GanttView {
         const d = this.data();
         const lane = Math.floor((y - this.rowTop(row, d)) / d.rowHeight);
         const selector = lane > 0 ? `[data-lane="${lane}"]` : ':not([data-lane])';
-        return this.root.querySelectorAll(`.mussel-gantt-chart .mussel-gantt-task[data-row="${row}"][data-id]${selector}`);
+        return this.barsOn(row, `[data-id]${selector}`);
+    }
+
+    barsOn(row, selector = '') {
+        const block = [...this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-bars > [data-block]')].findLast(x => this.blockOf(x) <= row);
+        return block?.querySelectorAll(`.mussel-gantt-task[data-row="${row - this.blockOf(block)}"]${selector}`) ?? [];
     }
 
     editable() {
@@ -3231,11 +3250,27 @@ export class GanttView {
         return [...this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-link')];
     }
 
+    linkPoints(path) {
+        const top = this.linkTop(path);
+        return pathPoints(path.getAttribute('d') ?? '').map(({ x, y }) => ({ x, y: y + top }));
+    }
+
+    linkTop(path) {
+        return this.rowTop(this.blockOf(path));
+    }
+
     linkAt(p, touch) {
         let best = null;
         const limit = touch ? TouchLinkHit : LinkHit;
+        let block = null;
+        let top = 0;
         for (const path of this.links()) {
-            const distance = polylineDistance(pathPoints(path.getAttribute('d') ?? ''), p.x, p.y);
+            if (path.parentNode !== block) {
+                block = path.parentNode;
+                top = this.linkTop(path);
+            }
+
+            const distance = polylineDistance(pathPoints(path.getAttribute('d') ?? ''), p.x, p.y - top);
             if ((distance <= limit) && (!best || (distance < best.distance))) {
                 best = { distance, path, predecessor: path.dataset.from, successor: path.dataset.to, type: Number(path.dataset.type ?? 0) };
             }
@@ -3255,7 +3290,7 @@ export class GanttView {
             return null;
         }
 
-        const points = pathPoints(path.getAttribute('d') ?? '');
+        const points = this.linkPoints(path);
         const radius = touch ? TouchConnectorRadius : ConnectorRadius + 1;
         const type = Number(path.dataset.type ?? 0);
         const first = points[0];
@@ -3319,7 +3354,7 @@ export class GanttView {
         }
 
         for (const bar of this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-task[data-id]')) {
-            bar.classList.toggle(Selected, this.isSelected(bar.dataset.id, Number(bar.dataset.row)));
+            bar.classList.toggle(Selected, this.isSelected(bar.dataset.id, this.rowOf(bar)));
         }
 
         if (!s.active) {
@@ -3444,7 +3479,7 @@ export class GanttView {
         }
 
         const bar = this.barElement(id);
-        return bar ? Number(bar.dataset.row) : -1;
+        return bar ? this.rowOf(bar) : -1;
     }
 
     firstDataColumn() {
@@ -3575,6 +3610,7 @@ export class GanttView {
 
             const copy = svg('path', 'mussel-gantt-link-selected');
             copy.setAttribute('d', path.getAttribute('d'));
+            copy.setAttribute('transform', `translate(0,${this.linkTop(path)})`);
             layers.links.append(copy);
             if (path.classList.contains('mussel-gantt-dragging')) {
                 copy.classList.add('mussel-gantt-dragging');
@@ -3582,7 +3618,7 @@ export class GanttView {
             }
 
             if ((this.selection.links.size === 1) && !this.state.readOnly) {
-                const points = pathPoints(path.getAttribute('d') ?? '');
+                const points = this.linkPoints(path);
                 for (const [point, id] of [[points[0], predecessor], [points[points.length - 1], successor]]) {
                     if (point && this.allowsId(id, Permission.dependencies)) {
                         const handle = svg('circle', 'mussel-gantt-link-handle');
@@ -4397,8 +4433,8 @@ export class GanttView {
     drawnBars() {
         const bars = new Map();
         for (const bar of this.root.querySelectorAll('.mussel-gantt-bars .mussel-gantt-task')) {
-            const { id, row, lane } = bar.dataset;
-            bars.set(id === undefined ? TotalKey : shadowKey({ id, row: Number(row), lane: Number(lane ?? 0) }), bar);
+            const { id, lane } = bar.dataset;
+            bars.set(id === undefined ? TotalKey : shadowKey({ id, row: this.rowOf(bar), lane: Number(lane ?? 0) }), bar);
         }
 
         return bars;
@@ -4423,7 +4459,7 @@ export class GanttView {
             } else if (this.state.byResource && (id === drag.task.id)) {
                 this.dropPushed(drag, key);
                 drag.copies.push(this.shadowOf(bar));
-            } else if (value && (ids ? ids.has(id) : runAt(value.rows, Number(bar.dataset.row)))) {
+            } else if (value && (ids ? ids.has(id) : runAt(value.rows, this.rowOf(bar)))) {
                 this.dropPushed(drag, key);
                 const other = this.shadowOf(bar);
                 drag.others.push(other);
@@ -5167,7 +5203,7 @@ export class GanttView {
         const fixedEnd = hit.moving === 'predecessor' ? ends.to : ends.from;
         const bar = this.barElement(fixedId);
         const path = this.linkPath(hit.predecessor, hit.successor);
-        const points = pathPoints(path?.getAttribute('d') ?? '');
+        const points = path ? this.linkPoints(path) : [];
         const from = hit.moving === 'predecessor' ? points[points.length - 1] : points[0];
         path?.classList.add('mussel-gantt-reconnecting');
         this.drag = {
@@ -5908,7 +5944,7 @@ export class GanttView {
                 add('mussel-gantt-target-row', 0, this.rowTop(row), '100%', this.data().rowHeight);
             }
 
-            for (const bar of this.root.querySelectorAll(`.mussel-gantt-chart .mussel-gantt-task[data-row="${row}"]`)) {
+            for (const bar of this.barsOn(row)) {
                 if ((id === null) || (bar.dataset.id === id)) {
                     const g = this.geometry(this.taskOf(bar));
                     add('mussel-gantt-target', g.left, g.top, Math.max(1, g.right - g.left), Math.max(1, g.bottom - g.top));

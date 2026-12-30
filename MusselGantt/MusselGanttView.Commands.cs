@@ -141,14 +141,23 @@ public sealed partial class MusselGanttView
         }
 
         var list = ScriptCommands();
-        if ((sentCommands is { } sent) && sent.SequenceEqual(list, ScriptCommandComparer.Instance))
+        var sent = sentCommands ?? [];
+        sentCommands = list;
+        if (!sent.Select(static x => x.Name).SequenceEqual(list.Select(static x => x.Name), StringComparer.Ordinal))
         {
+            await RunScriptAsync("setCommands", ScriptJson.ToElement(list)).ConfigureAwait(true);
             return;
         }
 
-        sentCommands = list;
-        await RunScriptAsync("setCommands", ScriptJson.ToElement(list)).ConfigureAwait(true);
+        List<ScriptCommand> changed = [.. list.Where((x, i) => !IsSame(sent[i], x))];
+        if (changed.Count > 0)
+        {
+            await RunScriptAsync("changeCommands", ScriptJson.ToElement(changed)).ConfigureAwait(true);
+        }
     }
+
+    private static bool IsSame(ScriptCommand x, ScriptCommand y) =>
+        (x.Enabled == y.Enabled) && (x.Local == y.Local) && x.Keys.SequenceEqual(y.Keys, StringComparer.Ordinal);
 
     private List<ScriptCommand> ScriptCommands()
     {
@@ -915,7 +924,7 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Duration => row.Duration,
         GanttColumnKind.Start => row.Start,
         GanttColumnKind.Finish => row.Finish,
-        GanttColumnKind.Predecessors => row.Predecessors,
+        GanttColumnKind.Predecessors => row.Task is { } task ? PredecessorsText(task) : string.Empty,
         GanttColumnKind.Resources => row.Resources,
         GanttColumnKind.Progress => row.Progress.ToString(CultureInfo.InvariantCulture) + "%",
         GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(row.Manual ? GanttTaskMode.Manual : row.Asap ? GanttTaskMode.AsSoonAsPossible : GanttTaskMode.Auto, uiCulture),
@@ -1043,14 +1052,4 @@ public sealed partial class MusselGanttView
 
     private Task ShowRejectionAsync(ScriptCommitResult result) =>
         result.Reason is { } reason ? RunScriptAsync("showReason", reason) : Task.CompletedTask;
-
-    private sealed class ScriptCommandComparer : IEqualityComparer<ScriptCommand>
-    {
-        public static ScriptCommandComparer Instance { get; } = new();
-
-        public bool Equals(ScriptCommand? x, ScriptCommand? y) =>
-            (x is not null) && (y is not null) && String.Equals(x.Name, y.Name, StringComparison.Ordinal) && (x.Enabled == y.Enabled) && (x.Local == y.Local) && x.Keys.SequenceEqual(y.Keys, StringComparer.Ordinal);
-
-        public int GetHashCode(ScriptCommand obj) => StringComparer.Ordinal.GetHashCode(obj.Name);
-    }
 }

@@ -195,15 +195,15 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         Assert.Equal(2 * rowHeight, aoki[3], 0.5);
         Assert.Equal(aoki[1] + aoki[3], (await SamplePage.RectAsync(Person(sample, "sato")))[1], 0.5);
         var index = await IndexAsync(Person(sample, "aoki"));
-        var lanes = sample.Page.Locator($".mussel-gantt-bars .mussel-gantt-task[data-row='{index}']");
+        var lanes = await sample.BarsOnRowAsync(index);
         await Expect(lanes).ToHaveCountAsync(2);
-        await Expect(sample.Page.Locator($".mussel-gantt-bars .mussel-gantt-task[data-id='batch'][data-row='{index}'][data-lane='1']")).ToHaveCountAsync(1);
+        await Expect(await sample.BarsOnRowAsync(index, "[data-id='batch'][data-lane='1']")).ToHaveCountAsync(1);
         Assert.True(await sample.Page.Locator(".mussel-gantt-over-mark").CountAsync() > 0);
 
         await Person(sample, "dev").Locator(".mussel-gantt-toggle").ClickAsync();
         await Expect(Person(sample, "aoki")).ToHaveCountAsync(0);
         Assert.Equal(rowHeight, (await SamplePage.RectAsync(Person(sample, "dev")))[3], 0.5);
-        await Expect(sample.Page.Locator($".mussel-gantt-bars .mussel-gantt-task[data-row='{await IndexAsync(Person(sample, "dev"))}']")).ToHaveCountAsync(0);
+        await Expect(await sample.BarsOnRowAsync(await IndexAsync(Person(sample, "dev")))).ToHaveCountAsync(0);
         Assert.Equal(["開発チーム\n24時間 / 24時間 (100%)", "mussel-gantt-load mussel-gantt-load-over"], await LoadAsync(sample, "開発チーム", monday + 3));
     }
 
@@ -343,7 +343,7 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
         Int32.Parse(await row.GetAttributeAsync("aria-rowindex").ConfigureAwait(true) ?? "0", CultureInfo.InvariantCulture) - 2;
 
     private static async Task<ILocator> BarAsync(SamplePage sample, string id, string resource) =>
-        sample.Page.Locator($".mussel-gantt-bars .mussel-gantt-task[data-id='{id}'][data-row='{await IndexAsync(TaskRow(sample, id, resource)).ConfigureAwait(true)}']");
+        await sample.BarsOnRowAsync(await IndexAsync(TaskRow(sample, id, resource)).ConfigureAwait(true), $"[data-id='{id}']").ConfigureAwait(true);
 
     private static async Task<int> StartAsync(SamplePage sample, string id, string resource) =>
         Int32.Parse(await (await BarAsync(sample, id, resource).ConfigureAwait(true)).GetAttributeAsync("data-start").ConfigureAwait(true) ?? "0", CultureInfo.InvariantCulture);

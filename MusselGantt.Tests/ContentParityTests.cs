@@ -1,7 +1,12 @@
 namespace MusselGantt;
 
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using static MusselGantt.ViewTestData;
 
@@ -42,6 +47,8 @@ public sealed partial class ContentParityTests : BunitContext
         static (random, _) => Set(static p => p.AutoColorLevel, random.Next(3)),
         static (random, _) => Set(static p => p.Palette, random.Pick(Palettes)),
         static (random, _) => Set(static p => p.Culture, random.Pick(Cultures)),
+        static (random, _) => Set(static p => p.FrozenColumns, random.Next(4)),
+        static (random, gantt) => Set(static p => p.CollapsedResourceIds, [.. gantt.Snapshot.Resources.Select(static x => x.Id).Where(_ => random.Next(2) == 0)]),
         static (random, gantt) => Set(static p => p.TaskClass, random.Next(2) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 4 == 0 ? "marked" : null : null),
         static (random, gantt) => Set(static p => p.TooltipText, random.Next(3) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 3 == 0 ? $"{x.Name} at {gantt.Snapshot.Version}" : null : null),
         static (random, gantt) => Set(static p => p.TaskPermissions, random.Next(3) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 3 == 0 ? GanttTaskPermissions.Progress : GanttTaskPermissions.All : null)
@@ -98,6 +105,115 @@ public sealed partial class ContentParityTests : BunitContext
         }
     }
 
+    [Theory]
+    [InlineData(1, GanttViewMode.Tasks)]
+    [InlineData(2, GanttViewMode.Tasks)]
+    [InlineData(3, GanttViewMode.Tasks)]
+    [InlineData(4, GanttViewMode.Tasks)]
+    [InlineData(5, GanttViewMode.Resources)]
+    [InlineData(6, GanttViewMode.Resources)]
+    public async Task RowsFollowedThroughWritesTogglesAndScrollingMatchANewView(int seed, GanttViewMode mode)
+    {
+        var random = new RandomEdits(seed);
+        var gantt = random.CreateGantt(110);
+        var settings = Settings.Select(x => x(random, gantt)).ToArray();
+        IReadOnlyCollection<string> collapsed = [];
+        var view = Render<MusselGanttView>(parameters =>
+        {
+            Apply(parameters, gantt, [], settings);
+            parameters.Add(static p => p.CollapsedIdsChanged, x => collapsed = x);
+        });
+        var (first, last) = (0, 40);
+        await ArrangeAsync(view);
+        for (var step = 0; step < 30; step++)
+        {
+            var context = $"seed {seed}, step {step}:";
+            for (var count = random.Next(3); count > 0; count--)
+            {
+                context = $"{context} {RowParityTests.Write(random, gantt)};";
+            }
+
+            if (random.Next(4) == 0)
+            {
+                first = random.Next(Int32.Parse(view.Find(".mussel-gantt").GetAttribute("data-rows")!, CultureInfo.InvariantCulture));
+                last = first + 10 + random.Next(40);
+                context = $"{context} rows {first} to {last};";
+            }
+
+            if ((random.Next(4) == 0) && (gantt.Snapshot.Tasks.Where(x => gantt.Snapshot.HasChildren(x.Id)).Select(static x => x.Id).ToArray() is { Length: > 0 } groups))
+            {
+                var id = random.Pick(groups);
+                context = $"{context} toggle {id};";
+                await view.InvokeAsync(() => view.Instance.OnToggleAsync(id));
+            }
+
+            await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplyFilter, null, null));
+            await ScrollAsync(view);
+            AssertSame(await NewContentAsync(gantt, [.. collapsed], settings, ArrangeAsync), Content(view), context);
+        }
+
+        Task ArrangeAsync(IRenderedComponent<MusselGanttView> target)
+        {
+            target.Render(Set(static p => p.ViewMode, mode));
+            return ScrollAsync(target);
+        }
+
+        Task ScrollAsync(IRenderedComponent<MusselGanttView> target) =>
+            target.InvokeAsync(() => target.Instance.OnWindow(target.Instance.Axis.Origin.DayNumber, first, last, 0, 60));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task AnExportAfterWritesMatchesOneOfANewView(int seed)
+    {
+        var random = new RandomEdits(seed);
+        var gantt = random.CreateGantt(60);
+        var settings = Settings.Select(x => x(random, gantt)).ToArray();
+        ExportStaysOpen(JSInterop);
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
+        for (var step = 0; step < 10; step++)
+        {
+            var name = RowParityTests.Write(random, gantt);
+            await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplyFilter, null, null));
+            AssertSame(await NewContentAsync(gantt, [], settings), Content(view), $"seed {seed}, step {step}: {name};");
+        }
+
+        await ExportAsync(view);
+        AssertSame(await NewContentAsync(gantt, [], settings, ExportAsync), Content(view), $"seed {seed}:");
+
+        static Task ExportAsync(IRenderedComponent<MusselGanttView> target) =>
+            target.InvokeAsync(() =>
+            {
+                _ = target.Instance.ExportSvgAsync();
+            });
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task APrerenderedViewHasTheContentOfTheInteractiveOne(int seed)
+    {
+        var random = new RandomEdits(seed);
+        var gantt = random.CreateGantt(60);
+        var settings = Settings.Select(x => x(random, gantt)).ToArray();
+        var expected = await NewContentAsync(gantt, [], settings);
+        var renderer = new HtmlRenderer(Services, NullLoggerFactory.Instance);
+        await using var disposal = renderer.ConfigureAwait(true);
+        var values = new Dictionary<string, object?>();
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
+        foreach (var property in typeof(MusselGanttView).GetProperties().Where(static x => x.IsDefined(typeof(ParameterAttribute), true) && x.SetMethod is not null))
+        {
+            values[property.Name] = property.GetValue(view.Instance);
+        }
+
+        var markup = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<MusselGanttView>(ParameterView.FromDictionary(values)).ConfigureAwait(true)).ToHtmlString());
+
+        AssertSame(expected, Content(markup), $"seed {seed}:");
+    }
+
     [Fact]
     public async Task AChangedSettingIsShownWithoutAWrite()
     {
@@ -128,16 +244,103 @@ public sealed partial class ContentParityTests : BunitContext
         AssertSame(await NewContentAsync(gantt, [], []), Content(view), "a child in the first task:");
     }
 
-    private static async Task<string> NewContentAsync(Gantt gantt, string[] collapsed, IEnumerable<Action<ViewParameters>> settings)
+    [Theory]
+    [InlineData(GanttColorMode.Group, 0)]
+    [InlineData(GanttColorMode.Group, 1)]
+    [InlineData(GanttColorMode.Resource, 0)]
+    public async Task ColorsTakenFromAnotherRowFollowAWrite(GanttColorMode mode, int level)
+    {
+        var gantt = Create(
+            [
+                Task("g", Nov(2), Nov(2)),
+                Task("a", Nov(2), Nov(6), "g"),
+                Task("b", Nov(4), Nov(9), "g"),
+                Task("h", Nov(2), Nov(2)),
+                Task("c", Nov(3), Nov(5), "h"),
+                .. Enumerable.Range(0, 40).Select(static i => Task($"t{i}", Nov(2), Nov(3), "h"))
+            ]);
+        gantt.Add(new GanttResource { Id = "r", Name = "r" });
+        gantt.Add(new GanttResource { Id = "s", Name = "s" });
+        gantt.Replace(gantt.Find("t38")! with { Assignments = [new GanttAssignment("s")] });
+        Action<ViewParameters>[] settings = [Set(static p => p.ColorMode, mode), Set(static p => p.AutoColorLevel, level)];
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
+        await CheckAsync(() => gantt.Replace(gantt.Find("h")! with { Color = "#ff0000" }));
+        await CheckAsync(() => gantt.Replace(gantt.Find("h")! with { Color = null }));
+        await CheckAsync(() => gantt.Move("a", "h"));
+        await CheckAsync(() => gantt.Delete(["b"]));
+        await CheckAsync(() => gantt.DeleteResources(["r"]));
+        await CheckAsync(() => gantt.Replace(gantt.Snapshot.Resources[0] with { Color = "#00ff00" }));
+
+        Task CheckAsync(Action write) => CheckWriteAsync(view, gantt, settings, write);
+    }
+
+    [Fact]
+    public async Task TheTotalRowFollowsATaskInAnotherBlock()
+    {
+        var gantt = Create(Enumerable.Range(0, 60).Select(static i => Task($"t{i}", Nov(2), Nov(4))));
+        Action<ViewParameters>[] settings = [Set(static p => p.ShowTotalRow, true)];
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
+        await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(Task("t50", Nov(2), Nov(20))));
+        await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("t50")! with { Progress = 100 }));
+    }
+
+    [Fact]
+    public async Task ATaskShownInSeveralBlocksChangesInAllOfThem()
+    {
+        var gantt = Create(Enumerable.Range(0, 60).Select(static i => Task($"t{i}", Nov(2 + (i % 3)), Nov(4 + (i % 5)))));
+        gantt.Add(new GanttResource { Id = "r", Name = "r" });
+        gantt.Add(new GanttResource { Id = "s", Name = "s" });
+        using (gantt.BeginUpdate())
+        {
+            for (var i = 0; i < 60; i++)
+            {
+                gantt.Replace(gantt.Find($"t{i}")! with { Assignments = i == 0 ? [new("r", 10), new("s", 10)] : [new(i < 30 ? "r" : "s", 3)] });
+            }
+        }
+
+        Action<ViewParameters>[] settings = [Set(static p => p.ViewMode, GanttViewMode.Resources)];
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
+        await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("t0")! with { Name = "renamed" }));
+        await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("t29")! with { Assignments = [new("r", 100)] }));
+    }
+
+    [Fact]
+    public async Task ALineChangesWhenATaskFarFromItMakesItCritical()
+    {
+        var gantt = Create(
+            [Task("a", Nov(2), Nov(4)), Task("b", Nov(5), Nov(10)), .. Enumerable.Range(0, 50).Select(static i => Task($"t{i}", Nov(2), Nov(3))), Task("z", Nov(2), Nov(6))],
+            [Link("a", "b")]);
+        Action<ViewParameters>[] settings = [Set(static p => p.ShowCriticalPath, true)];
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
+        await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("z")! with { Finish = F(Nov(20)) }));
+        await CheckWriteAsync(view, gantt, settings, gantt.Undo);
+    }
+
+    private static async Task CheckWriteAsync(IRenderedComponent<MusselGanttView> view, Gantt gantt, Action<ViewParameters>[] settings, Action write, [CallerArgumentExpression(nameof(write))] string name = "")
+    {
+        await view.InvokeAsync(write).ConfigureAwait(true);
+        AssertSame(await NewContentAsync(gantt, [], settings).ConfigureAwait(true), Content(view), name);
+    }
+
+    private static async Task<string> NewContentAsync(Gantt gantt, string[] collapsed, IEnumerable<Action<ViewParameters>> settings, Func<IRenderedComponent<MusselGanttView>, Task>? arrange = null)
     {
         var context = new BunitContext();
         await using (context.ConfigureAwait(true))
         {
             context.JSInterop.Mode = JSRuntimeMode.Loose;
-            context.JSInterop.SetupModule(MusselGanttView.ModulePath);
-            return Content(context.Render<MusselGanttView>(parameters => Apply(parameters, gantt, collapsed, settings)));
+            ExportStaysOpen(context.JSInterop);
+            var view = context.Render<MusselGanttView>(parameters => Apply(parameters, gantt, collapsed, settings));
+            if (arrange is not null)
+            {
+                await arrange(view).ConfigureAwait(true);
+            }
+
+            return Content(view);
         }
     }
+
+    private static void ExportStaysOpen(BunitJSInterop script) =>
+        script.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true).Setup<string>("exportGantt", static _ => true);
 
     private static void AssertSame(string expected, string actual, string context)
     {
@@ -152,9 +355,11 @@ public sealed partial class ContentParityTests : BunitContext
         static string Around(string text, int at) => text[Math.Max(0, at - 400)..Math.Min(text.Length, at + 200)];
     }
 
-    private static string Content(IRenderedComponent<MusselGanttView> view)
+    private static string Content(IRenderedComponent<MusselGanttView> view) => Content(view.Markup);
+
+    private static string Content(string source)
     {
-        var markup = view.Markup;
+        var markup = PlacedContent.Of(source);
         var id = ViewId().Match(markup).Groups[1].Value;
         var calendars = new List<string>();
         return CalendarKey().Replace(markup[markup.IndexOf('>', StringComparison.Ordinal)..].Replace(id, "view", StringComparison.Ordinal), x =>

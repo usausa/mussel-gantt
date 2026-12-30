@@ -499,9 +499,11 @@ public sealed class CommandTests : BunitContext
 
         view.Render(static parameters => parameters.Add(static p => p.ReadOnly, false));
         Assert.Equal(2, changes);
+        Assert.Empty(controller.Invocations["setCommands"]);
+        Assert.DoesNotContain(controller.Invocations["changeCommands"], static x => ((JsonElement)x.Arguments[0]!).EnumerateArray().Any(static y => y.GetProperty("name").GetString() == GanttCommands.ResourceView));
 
         bool SentDelete() =>
-            ((JsonElement)controller.Invocations["setCommands"][^1].Arguments[0]!).EnumerateArray().Single(static x => x.GetProperty("name").GetString() == GanttCommands.Delete).GetProperty("enabled").GetBoolean();
+            ((JsonElement)controller.Invocations["changeCommands"][^1].Arguments[0]!).EnumerateArray().Single(static x => x.GetProperty("name").GetString() == GanttCommands.Delete).GetProperty("enabled").GetBoolean();
     }
 
     [Fact]

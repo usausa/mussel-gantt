@@ -21,8 +21,6 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     internal const double BarSpace = 14;
 
-    internal const int BlockSize = 16;
-
     internal const double StandardDayWidth = 24;
 
     private const int AssumedRows = 40;
@@ -101,6 +99,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private RowLayout layout = new(GanttSnapshot.Empty, new RowOptions([]));
 
+    private readonly RowBlocks blocks = new();
+
     private int rowStamp;
 
     private (RowLayout Layout, string? Text)? tallRows;
@@ -156,6 +156,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private readonly Dictionary<string, string> taskClasses = new(StringComparer.Ordinal);
 
     private object? taskClassesKey;
+
+    private object? lineOptionsKey;
+
+    private object lineStamp = new();
 
     private TableRowData? totalRow;
 
@@ -414,13 +418,13 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     internal int LastRow { get => Math.Clamp(field, FirstRow, Math.Max(0, layout.Count - 1)); private set; } = AssumedRows;
 
-    internal int FirstBlock => FirstRow / BlockSize;
+    internal int FirstBlock => FirstRow / RowBlocks.Size;
 
-    internal int LastBlock => LastRow / BlockSize;
+    internal int LastBlock => LastRow / RowBlocks.Size;
 
-    internal int RenderFirst => FirstBlock * BlockSize;
+    internal int RenderFirst => FirstBlock * RowBlocks.Size;
 
-    internal int RenderLast => Math.Min(Math.Max(0, layout.Count - 1), ((LastBlock + 1) * BlockSize) - 1);
+    internal int RenderLast => Math.Min(Math.Max(0, layout.Count - 1), ((LastBlock + 1) * RowBlocks.Size) - 1);
 
     internal int FirstDay => Math.Clamp(Axis.DayOf(firstDate ?? Axis.Origin), 0, Axis.DayCount - 1);
 
@@ -799,10 +803,12 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
         var differing = current.DifferingFrom(layout.Snapshot);
         var rows = Rows with { Total = ShowTotalRow, Empty = !ReadOnly && Gantt.CanChangeTasks && !ByResource };
+        var sameRows = true;
         if (!layout.IsFor(current, rows))
         {
             var next = layout.After(current, rows, differing);
-            if (!next.SameRows(layout))
+            sameRows = next.SameRows(layout);
+            if (!sameRows)
             {
                 rowStamp++;
             }
@@ -820,9 +826,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         var coloring = new ColorOptions(ColorMode, AutoColorLevel, PaletteSize);
-        if (!colors.IsFor(current, coloring))
+        var keepsOthers = colors.IsFor(current, coloring);
+        if (!keepsOthers)
         {
             colors = colors.After(current, coloring, differing);
+            keepsOthers = colors.KeepsOthers;
         }
 
         Axis = CreateAxis(current);
@@ -842,6 +850,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             scrollTarget = String.Create(CultureInfo.InvariantCulture, $"{scrollCount} {Axis.X(position.Date)} {position.Top}");
         }
 
+        blocks.MoveTo(layout, RenderFirst, layout.Count == 0 ? -1 : RenderLast, sameRows, differing, keepsOthers);
         var classesKey = (current, TaskClass, progressAsOf, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null);
         if (!Equals(classesKey, taskClassesKey))
         {
@@ -855,10 +864,17 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             totalRow = null;
         }
 
-        var barOptions = ((current.Resources, current.CalendarIndex), (Axis, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, showTaskPath, shownPreview);
+        var barOptions = ((current.Resources, current.CalendarIndex), (Axis.Origin, Axis.DayWidth, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, showTaskPath, shownPreview);
         if (barRows.Begin(colors, barOptions))
         {
             totalBar = null;
+        }
+
+        var lineOptions = ((Axis.Origin, Axis.DayWidth, Hourly), RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null);
+        if (!Equals(lineOptions, lineOptionsKey))
+        {
+            lineOptionsKey = lineOptions;
+            lineStamp = new object();
         }
 
         exportRendered = exportFrames.Count > 0;
