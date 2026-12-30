@@ -25,12 +25,17 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `FrozenColumns` | `int` | `1` | How many columns from the start stay while the table scrolls sideways, hidden ones included |
 | `TableWidth` | `double?` | `null` | The width of the table beside the timeline; `null` uses the default |
 | `Numbering` | `GanttNumbering` | `Row` | `Row` or `Wbs` numbers in the number column and in predecessors |
+| `WbsFormat` | `GanttWbsFormat?` | `null` | The form of WBS numbers (WBS codes), used with `Numbering` set to `Wbs`; `null` joins numbers with `.` |
 | `RowHeight` | `int` | `28` | The height of every row of the table and the timeline |
 | `ShowColumnLines` | `bool` | `true` | Lines between the table columns |
 | `ShowTotalRow` | `bool` | `false` | A read-only total row, numbered 0, at the top |
 | `CollapsedIds` | `IReadOnlyCollection<string>?` | `null` | The collapsed groups |
 | `CollapsedResourceIds` | `IReadOnlyCollection<string>?` | `null` | The collapsed resource rows of the resource view |
 | `TaskFilter` | `Func<GanttTask, bool>?` | `null` | The tasks to show: the ones it returns `true` for, with their ancestors. Applied when another function is passed, by `ReapplyFilter` and on loading, so tasks added or changed after that stay shown |
+| `SortBy` | `string?` | `null` | The ID of the column the rows are sorted by, among siblings. The order is decided when `SortBy` or `SortMode` changes, by `ReapplySort` and on loading |
+| `SortMode` | `GanttSortMode` | `Ascending` | `Ascending` or `Descending`. Empty values go last in both |
+| `GroupBy` | `Func<GanttTask, string?>?` | `null` | The heading of each task. The tasks without children are listed under the headings instead of the tree. Applied when another function is passed, by `ReapplySort` and on loading. Not used in the resource view |
+| `CollapsedGroups` | `IReadOnlyCollection<string>?` | `null` | The collapsed headings of `GroupBy`; the empty text is the heading of the tasks without one |
 | `Precision` | `GanttPrecision` | `Day` | `Day` reads, writes, draws and snaps by days, and `Hour` by times, with the tiers of hours and 15 minutes |
 | `DurationUnit` | `GanttDurationUnit?` | `null` | The unit of durations shown: `WorkingDays`, `WorkingHours` or `WorkingMinutes`. `null` uses days in the day precision and hours in the hour precision |
 | `Snap` | `GanttSnap` | `default` | The step that dragged, drawn and dropped bars snap to: `Count` and `Unit` (`GanttSnapUnit`: `Auto`, `Minutes`, `Hours`, `Days`, `Weeks` or `Months`), such as `new(15, GanttSnapUnit.Minutes)`. `Auto`, the default, follows the zoom (Dragging bars). A count under 1 is 1, and in the day precision `Minutes` and `Hours` are steps of one day |
@@ -38,6 +43,9 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `MinDayWidth` | `double` | `0.5` | The lower zoom limit |
 | `MaxDayWidth` | `double?` | `null` | The upper zoom limit; `null` uses 64, and 3,456 in the hour precision. The width is brought within the limits, and whenever the width used differs from `DayWidth`, `DayWidthChanged` reports it |
 | `FirstDayOfWeek` | `DayOfWeek` | `Monday` | The first day of weeks in the time scale, the calendar popup and `Snap` |
+| `FiscalYearStartMonth` | `int` | `1` | The month (1 to 12) in which years begin in the year and quarter tiers. With another month than 1, years are written with `FiscalYearFormat` |
+| `FiscalYearNaming` | `GanttFiscalYearNaming` | `EndYear` | Names a fiscal year after the year it ends in (`EndYear`) or starts in (`StartYear`) |
+| `HideNonWorkingDays` | `bool` | `false` | Takes the non-working days of the project calendar out of the timeline |
 | `GridLines` | `GanttGridLines` | `Lower` | Vertical lines of the timeline at the units of the scale: `None`, `Lower`, `Upper` or `Both` |
 | `ShowToday` | `bool` | `true` | The line of today |
 | `ShowLateTasks` | `bool` | `true` | Diagonal stripes on late tasks, and a "!" with the reason in their progress cells |
@@ -84,6 +92,9 @@ When an app passes a parameter with its `...Changed` event (the `@bind` form) an
 | `CollapsedResourceIdsChanged` | `IReadOnlyCollection<string>` | A resource row was expanded or collapsed |
 | `ViewModeChanged` | `GanttViewMode` | The `ResourceView` command switched the view |
 | `TaskFilterChanged` | `Func<GanttTask, bool>?` | The `ClearFilter` command removed the filter (`null`) |
+| `SortByChanged`, `SortModeChanged` | `string?`, `GanttSortMode` | A sort command changed the column or the direction (`null` for `ClearSort`) |
+| `CollapsedGroupsChanged` | `IReadOnlyCollection<string>` | A heading of `GroupBy` was expanded or collapsed |
+| `FrozenColumnsChanged` | `int` | The `FreezeColumns` or `UnfreezeColumns` command changed the number of frozen columns |
 | `DayWidthChanged` | `double` | The zoom changed |
 | `ScrollPositionChanged` | `GanttScrollPosition` | The date at the left or the top changed |
 | `ShowTaskPathChanged` | `bool` | The `TaskPath` command turned the task path on or off |
@@ -122,7 +133,8 @@ The arguments of the before events (`…ing`) have `Changes`, the change about t
 
 ### Columns
 
-`GanttColumn` has `Kind` (`GanttColumnKind`), `Key` (the ID of a `Custom` column, or of a second column of a kind), `Header` (`null` uses the language), `Width` (`100`), `Visible` (`true`), `CanHide` (`true`, a user can hide it) and `Template` (`RenderFragment<GanttTask>?` for `Custom` columns). `Id` is `Key`, or the name of the kind.
+`GanttColumn` has `Kind` (`GanttColumnKind`), `Key` (the ID of a `Custom` column, or of a second column of a kind), `Header` (`null` uses the language), `Width` (`100`), `Visible` (`true`), `CanHide` (`true`, a user can hide it) and `Template` (`RenderFragment<GanttTask>?` for `Custom` columns). `Id` is `Key`, or the name of the kind.  
+A `Custom` column can be sorted when it has `SortValue` (`Func<GanttTask, IComparable?>?`), the value of a task to compare. The values of one column are of one type.  
 
 | `GanttColumn.Defaults` | Width | Shown |
 |---|---|---|
@@ -144,7 +156,7 @@ The arguments of the before events (`…ing`) have `Changes`, the change about t
 
 ### Menus
 
-`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `InsertSuccessor`, `InsertPredecessor`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `ChangePreview`, `TaskInformation` and `EditDependency`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
+`MusselGanttOptions.Menu` (`GanttMenuOptions`) sets the context menu of every view. `Hidden` lists names of built-in items to leave out: `Cut`, `Copy`, `Paste`, `InsertTask`, `InsertSuccessor`, `InsertPredecessor`, `Delete`, `Indent`, `Outdent`, `Link`, `Unlink`, `TaskPath`, `CriticalPath`, `Baseline`, `ChangePreview`, `TaskInformation`, `EditDependency`, `SortAscending`, `SortDescending`, `ClearSort`, `FreezeColumns` and `UnfreezeColumns`. `Items` adds items at the end (`GanttMenuItem`: `Name`, `Text` and `Texts`, a text for each culture name), and a click raises `MenuItemClicked`.
 
 ## 🖐️ MusselGanttDragSource
 
@@ -202,8 +214,8 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `InsertTask` | Insert | A new task before the selected row |
 | `InsertSuccessor`, `InsertPredecessor` | none | A new task just below or just above the active task, linked finish-to-start to it. Disabled when `AllowedDependencyTypes` has no `FinishToStart` |
 | `Delete` | Delete with rows or a line selected, Ctrl+Delete | Deletes the selected tasks with their descendants, or the selected dependencies |
-| `Indent`, `Outdent` | Alt+Shift+Right, Alt+Shift+Left | Indent and outdent. Disabled while the filter hides tasks |
-| `MoveUp`, `MoveDown` | Alt+Shift+Up, Alt+Shift+Down | Swaps with the sibling before or after. Disabled while the filter hides tasks |
+| `Indent`, `Outdent` | Alt+Shift+Right, Alt+Shift+Left | Indent and outdent. Disabled while the filter hides tasks or the rows are sorted or grouped |
+| `MoveUp`, `MoveDown` | Alt+Shift+Up, Alt+Shift+Down | Swaps with the sibling before or after. Disabled at the same times |
 | `Link`, `Unlink` | Ctrl+F2, Ctrl+Shift+F2 | Links the selected tasks in order, finish-to-start (disabled when `AllowedDependencyTypes` has no `FinishToStart`). `Unlink` removes every dependency of one selected task, or the dependencies between several |
 | `SetAuto`, `SetManual` | Ctrl+Shift+A, Ctrl+Shift+M | Scheduling mode. As soon as possible and as late as possible are chosen in the mode column |
 | `Expand`, `Collapse` | Alt+Shift+Plus, Alt+Shift+Minus | The selected groups |
@@ -223,10 +235,13 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `SaveBaseline` | none | Raises `BaselineSaved` with the current snapshot. Disabled in a read-only view |
 | `ChangePreview` | none | Turns the change preview on and off. Checked while it is on, in the task menu, and disabled in a read-only view |
 | `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 | Applies `TaskFilter` again, and removes it. Enabled while a filter is set, and not in the menu |
+| `SortAscending`, `SortDescending` | none | Sort by the column passed as the argument (its ID), or by the active column. Checked while the rows are sorted so, disabled for a column that cannot be sorted, and in the column menu |
+| `ReapplySort`, `ClearSort` | Ctrl+Shift+F3, Shift+F3 | `ReapplySort` decides the order and the headings again, and is enabled while the rows are sorted or grouped. `ClearSort` removes the sorting, and is in the column menu |
+| `FreezeColumns`, `UnfreezeColumns` | none | Freeze the columns up to the one passed as the argument, or up to the active one, and release them (the number column stays when it is first). In the column menu |
 | `ResourceView` | none | Switches between the task view and the resource view, and raises `ViewModeChanged`. Checked in the resource view, and not in the menu |
 | `EditDependency`, `HideColumn`, `ShowColumn` | none | Menu only. `EditDependency` opens the dependency dialog; the column commands take a column ID |
 
-In the resource view, `Indent`, `Outdent`, `MoveUp`, `MoveDown`, `InsertTask`, `InsertSuccessor`, `InsertPredecessor`, `Link`, `Unlink`, `EditDependency` and the paste of tasks are disabled, `Expand` and `Collapse` do nothing, and `ExpandAll`, `CollapseAll` and `ExpandToLevel` act on the resource rows.
+In the resource view, `Indent`, `Outdent`, `MoveUp`, `MoveDown`, `InsertTask`, `InsertSuccessor`, `InsertPredecessor`, `Link`, `Unlink`, `EditDependency` and the paste of tasks are disabled, `Expand` and `Collapse` do nothing, and `ExpandAll`, `CollapseAll` and `ExpandToLevel` act on the resource rows. With `GroupBy`, those three act on the headings.
 
 ## 🧱 Gantt
 
@@ -304,6 +319,7 @@ An immutable state of the gantt, readable from any thread.
 | `Find(id)`, `Contains(id)` | A task by ID |
 | `GetParent(id)`, `GetChildren(id)`, `HasChildren(id)`, `GetAncestors(id)`, `GetDescendants(id)`, `GetLevel(id)` | The tree; the top level is 0 |
 | `GetRowNumber(id)`, `GetWbsNumber(id)`, `FindByRowNumber(number)`, `FindByWbsNumber(number)` | Numbers |
+| `GetWbsNumber(id, format)`, `FindByWbsNumber(number, format)` | WBS codes by a `GanttWbsFormat` |
 | `GetDuration(id)`, `GetWorkingTime(id)`, `GetStatus(id)` | Working days with fractions (`double`), working time (`TimeSpan`), and `GanttTaskStatus`: `NotStarted`, `InProgress` or `Completed` |
 | `FindDependency(predecessorId, successorId)`, `GetPredecessors(id)`, `GetSuccessors(id)` | Dependencies |
 | `Violations`, `GetTaskViolations(taskId)` | `GanttViolation` values |
@@ -318,6 +334,13 @@ An immutable state of the gantt, readable from any thread.
 | `FindCalendar(id)` | A calendar by ID |
 | `GetColors(mode, autoLevel, paletteSize)`, `GetResourceColors(paletteSize)` | `GanttTaskColor` (`Kind` (`GanttColorKind`: `Color`, `Palette`, `TaskDefault` or `GroupDefault`), `Color` and `Index`) for each task or resource |
 | `IsWorkingDay(date)`, `GetDay(date)`, `AddWorkingDays(date, days)`, `CountWorkingDays(from, to)`, `GetNextWorkingDay(date)`, `GetPreviousWorkingDay(date)` | The project calendar, by `DateOnly` |
+
+`GanttWbsFormat` has `Prefix` and `Levels` (`GanttWbsLevel`: `Characters`, which is `Numbers`, `UppercaseLetters` or `LowercaseLetters`, `Length`, the minimum length, and `Separator`, `.` by default, written before the next level). Deeper levels use the last one.
+
+```csharp
+var format = new GanttWbsFormat { Prefix = "PRJ-", Levels = [new(GanttWbsCharacters.UppercaseLetters), new() { Length = 2 }] };
+var code = gantt.Snapshot.GetWbsNumber("build", format); // PRJ-A.02
+```
 
 ## 🧩 Elements
 
@@ -410,12 +433,12 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `BaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish variance {2})`: the dates and the finish variance), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
 | `ScheduleReasonsFormat`, `ChildReasonFormat`, `SuccessorReasonFormat`, `StartedReasonText` | The line of tooltips with what sets the dates (`Scheduling factors: {0}`), a child of a group in it (`{0} ({1})`: the number of the child and the name of the start or finish column), a successor in it (`{0} (successor)`), and a task in progress in it |
 | `Commands`, `Columns`, `DependencyTypes`, `Modes`, `ConstraintTypes` | Display names by command name, by column kind, by dependency type, by mode and by constraint type |
-| `TotalRowName`, `UnassignedRowName` | The names of the total row and of the unassigned row of the resource view |
+| `TotalRowName`, `UnassignedRowName`, `UngroupedRowName` | The names of the total row, of the unassigned row of the resource view, and of the heading of the tasks without one in `GroupBy` (`(None)`) |
 | `WorkingDayUnit`, `CalendarDayUnit`, `WorkingHourUnit`, `WorkingMinuteUnit`, `WorkingWeekUnit`, `WorkingMonthUnit` | The units of durations and lags, written and read. Weeks and months are for lags only |
 | `YesText`, `NoText` | The values of the ignore resource calendars column, written and read |
 | `ListSeparator`, `ListSeparators` | The separator written between predecessors and resources, and the ones read |
 | `DateForms`, `Eras`, `EraFirstYear`, `Readings`, `DateReadings` | How the table reads dates, in the same shape as the language data of MusselSheet: the forms of a date (`yyyy年M月d日`, `ggge年M月d日` and so on), the eras, the text of an era's first year, and the characters read as others in every value and in dates |
-| `DateWithDayFormat`, `YearFormat`, `YearMonthFormat`, `MonthFormat`, `QuarterFormat`, `WeekFormat`, `HourFormat`, `MinuteFormat`, `DateTimeFormat` | Dates in the table and the time scale. `HourFormat` and `MinuteFormat` get the number and its two digits (`{0}`, `{1}`), and `DateTimeFormat` the date with the day of the week and the time (`{0} {1}`) |
+| `DateWithDayFormat`, `YearFormat`, `FiscalYearFormat`, `YearMonthFormat`, `MonthFormat`, `QuarterFormat`, `WeekFormat`, `HourFormat`, `MinuteFormat`, `DateTimeFormat` | Dates in the table and the time scale. `FiscalYearFormat` (`FY{0}`) writes the years when `FiscalYearStartMonth` is not 1. `HourFormat` and `MinuteFormat` get the number and its two digits (`{0}`, `{1}`), and `DateTimeFormat` the date with the day of the week and the time (`{0} {1}`) |
 | `DependencyTitle`, `PredecessorLabel`, `SuccessorLabel`, `TypeLabel`, `LagLabel`, `DeleteText`, `OkText`, `CancelText` | The dependency dialog |
 | `ChangePreviewFormat`, `NewViolationsFormat`, `ConfirmText` | The change preview: the count of tasks to be rescheduled (`Tasks to be rescheduled: {0}`), the count of new violations (`New violations: {0}`) and the confirm button. The cancel button uses `CancelText` |
 | `ShowColumnFormat`, `TodayText`, `UnreadCellsFormat`, `PushedTasksFormat`, `CellInputLabel` | The column menu, the calendar popup, the count of cells a paste could not read, the count of pushed tasks read aloud, and the name of the cell editor |
@@ -477,8 +500,10 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | `mussel-gantt-drag-source`, `mussel-gantt-drag-ghost` | The root of a drag source, and its ghost in `body` |
 | `mussel-gantt-receiving`, `mussel-gantt-placing`, `mussel-gantt-assigning` | On the root while a drag source is over the view, while it is over a place that takes a task, and while it is over a task that takes a person |
 | `mussel-gantt-target`, `mussel-gantt-target-row`, `data-target` (`taken` or `refused`) | The bar and the row a person is over on the timeline, with `mussel-gantt-target-bad` when it is refused, and the table row |
-| `mussel-gantt-row`, with `mussel-gantt-group`, `mussel-gantt-total`, `mussel-gantt-new`, `mussel-gantt-selected`, `mussel-gantt-resource` and `mussel-gantt-overallocated` | Table rows: groups, the total row, the empty row, selected rows, and the resource rows of the resource view with overallocated ones |
+| `mussel-gantt-row`, with `mussel-gantt-group`, `mussel-gantt-total`, `mussel-gantt-new`, `mussel-gantt-selected`, `mussel-gantt-heading`, `mussel-gantt-resource` and `mussel-gantt-overallocated` | Table rows: groups, the total row, the empty row, selected rows, the headings of `GroupBy`, and the resource rows of the resource view with overallocated ones |
 | `mussel-gantt-cell`, with `mussel-gantt-active`, `mussel-gantt-range`, `mussel-gantt-issue` and `mussel-gantt-late` | Table cells: the active cell, the selected range, dates with violations and missed deadlines, and the progress of late tasks |
+| `mussel-gantt-sort`, with `mussel-gantt-sort-descending` | The mark of the sorted column in the header |
+| `mussel-gantt-count`, `mussel-gantt-span` | The number of the tasks of a heading of `GroupBy`, and its line on the timeline |
 | `mussel-gantt-task`, with `mussel-gantt-manual`, `mussel-gantt-bad` and `mussel-gantt-selected` | Bars: manual tasks, violations and selected bars |
 | `mussel-gantt-is-complete`, `mussel-gantt-is-in-progress`, `mussel-gantt-is-not-started`, `mussel-gantt-is-late`, `mussel-gantt-is-ahead`, `mussel-gantt-is-critical` | States on bars and table rows: the progress, late or ahead at the date of progress, and critical while the critical path is shown |
 | `mussel-gantt-link`, `mussel-gantt-link-bad`, `mussel-gantt-link-label` | Dependency lines, lines with violations, and the labels of lines |
@@ -510,4 +535,4 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 
 ## 🚧 Not supported yet
 
-Durations from work and units, hiding non-working time, screens to edit calendars, sorting and grouping rows, MS Project files (MSPDI), and focus on bars and lines.
+Durations from work and units, hiding non-working hours, screens to edit calendars, MS Project files (MSPDI), and focus on bars and lines.

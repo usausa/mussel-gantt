@@ -136,6 +136,37 @@ public sealed class HiddenDaysTests : BunitContext
     }
 
     [Fact]
+    public async Task TheExportOfALongLabelEndsAtTheLastShownDay()
+    {
+        var module = JSInterop.SetupModule(MusselGanttView.ModulePath);
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var gantt = Create([Task("a", Nov(12), Nov(13)) with { Name = new string('x', 80) }]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.BarLabels, GanttBarLabels.Name));
+
+        await view.InvokeAsync(() => { _ = view.Instance.ExportSvgAsync(); });
+
+        var box = view.Find(".mussel-gantt-export svg.mussel-gantt-chart").GetAttribute("viewBox")!.Split(' ');
+        Assert.Equal(240, Int32.Parse(box[0], CultureInfo.InvariantCulture) + Int32.Parse(box[2], CultureInfo.InvariantCulture));
+        await view.InvokeAsync(() => export.SetResult("""{"empty":true,"tooLarge":false}"""));
+    }
+
+    [Fact]
+    public void TheLoadOnAHiddenDayIsNotDrawn()
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendars([new GanttCalendar { Id = "project" }, new GanttCalendar { Id = "all", WeekDays = [Working(DayOfWeek.Saturday), Working(DayOfWeek.Sunday)] }], "project");
+        gantt.Add(new GanttResource { Id = "r", Name = "r", CalendarId = "all" });
+        gantt.Add(new GanttTask { Id = "a", Name = "a", Start = S(Nov(6)), Finish = F(Nov(9)), CalendarId = "all", Assignments = [new GanttAssignment("r")] });
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources));
+
+        Assert.Equal(["96", "120"], view.FindAll(".mussel-gantt-load").Select(static x => x.GetAttribute("x")));
+
+        Show(view, false);
+        Assert.Equal(4, view.FindAll(".mussel-gantt-load").Count);
+    }
+
+    [Fact]
     public void TheLinesAndTheArrowsFollowWhenTheHiddenDaysChange()
     {
         var gantt = Create([Task("a", Nov(2), Nov(2)), Task("b", Nov(12), Nov(12))], [new GanttDependency { PredecessorId = "a", SuccessorId = "b" }]);
@@ -201,7 +232,9 @@ public sealed class HiddenDaysTests : BunitContext
         var view = RenderView(gantt, static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Hour).Add(static p => p.DayWidth, 240));
 
         Assert.Equal((1090, 210), Bar(view, "a"));
-        Assert.DoesNotContain("h0", Assert.Single(view.FindAll(".mussel-gantt-off-days")).GetAttribute("d"), StringComparison.Ordinal);
+        var hours = Assert.Single(view.FindAll(".mussel-gantt-off-days"));
+        Assert.Equal(30, Lines(hours).Length);
+        Assert.DoesNotContain("h240", hours.GetAttribute("d"), StringComparison.Ordinal);
         Assert.Equal(1200, view.Instance.Axis.X(At(Nov(7), 12)));
         Assert.Equal(1200, view.Instance.Axis.X(At(Nov(9), 0)));
     }

@@ -38,6 +38,6 @@
         }
     </div>
     <div class="gantt-host">
-        <MusselGanttView @ref="view" Gantt="gantt" Baseline="baseline" ShowTotalRow="true" ShowProgressLine="true" Markers="Markers" ReadOnly="ReadOnly" AutoLinkEnabled="autoLink" ShowDependencyLabels="dependencyLabels" GroupBy="groupBy" FiscalYearStartMonth="fiscalMonth" HideNonWorkingDays="hideDaysOff" Numbering="@(wbsCodes ? GanttNumbering.Wbs : GanttNumbering.Row)" WbsFormat="WbsFormat" AllowedDependencyTypes="AllowedTypes" CommitMode="CommitMode" ValidationMode="ValidationMode" SelectionChanged="OnSelectionChanged" TaskChanging="OnTaskChanging" CellCommitting="OnCellCommitting" TaskReordering="OnTaskReordering" />
+        <MusselGanttView @ref="view" Gantt="gantt" Baseline="baseline" ShowTotalRow="true" ShowProgressLine="true" Markers="Markers" ReadOnly="ReadOnly" AutoLinkEnabled="autoLink" ShowDependencyLabels="dependencyLabels" GroupBy="groupBy" FiscalYearStartMonth="fiscalMonth" FiscalYearNaming="GanttFiscalYearNaming.StartYear" HideNonWorkingDays="hideDaysOff" Numbering="@(wbsCodes ? GanttNumbering.Wbs : GanttNumbering.Row)" WbsFormat="WbsFormat" AllowedDependencyTypes="AllowedTypes" CommitMode="CommitMode" ValidationMode="ValidationMode" SelectionChanged="OnSelectionChanged" TaskChanging="OnTaskChanging" CellCommitting="OnCellCommitting" TaskReordering="OnTaskReordering" />
     </div>
 </div>

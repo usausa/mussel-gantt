@@ -283,6 +283,18 @@ public sealed class SortTests : BunitContext
     }
 
     [Fact]
+    public async Task AnAppThatGivesTheSameColumnAgainKeepsTheRowsAsTheyWere()
+    {
+        var view = RenderView(Letters(), static parameters => parameters.Add(static p => p.SortBy, null).Add(static p => p.SortByChanged, static _ => { }));
+        await view.InvokeAsync(() => view.Instance.OnMenuItemAsync(GanttCommands.SortAscending, "Name", null));
+
+        view.Render(static parameters => parameters.Add(static p => p.SortBy, null));
+
+        Assert.Equal("g a b c z", Shown(view));
+        Assert.Empty(view.FindAll(".mussel-gantt-sort"));
+    }
+
+    [Fact]
     public void NamesAreSortedInTheOrderOfTheCulture()
     {
         var gantt = Create([Task("1", Nov(2), Nov(3)) with { Name = "\u00e4" }, Task("2", Nov(2), Nov(3)) with { Name = "z" }]);
