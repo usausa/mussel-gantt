@@ -192,6 +192,11 @@ body {
     --mussel-gantt-bar-radius: 4px;
 }
 
+.state-styles .overlap {
+    --mussel-gantt-link: var(--mussel-gantt-palette-4);
+    stroke-dasharray: 4 2;
+}
+
 /* Top bar */
 .layout-bar {
     display: flex;

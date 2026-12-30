@@ -92,6 +92,18 @@ public sealed class TaskPathViewTests : BunitContext
         Assert.DoesNotContain("Scheduling factors", view.Markup, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void TheTooltipOfALateTaskNamesTheSuccessorsThatHoldIt()
+    {
+        var gantt = Create(
+            [Task("late", Nov(2), Nov(3)) with { Mode = GanttTaskMode.AsLateAsPossible }, Task("next", Nov(12), Nov(13)), Task("same", Nov(10), Nov(16))],
+            [Link("late", "next"), Link("late", "same", GanttDependencyType.StartToStart)]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.ShowTaskPath, true));
+
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "late"));
+        Assert.Equal("2 (successor),3SS (successor)", Reasons(view, "late"));
+    }
+
     [Theory]
     [InlineData(9, "2 (Start),3 (Start),4 (Start),5 (Start),6 (Start),7 (Start),8 (Start),9 (Start),10 (Start),10 (Finish)")]
     [InlineData(10, "2 (Start),3 (Start),4 (Start),5 (Start),6 (Start),7 (Start),8 (Start),9 (Start),10 (Start),11 (Start),…")]

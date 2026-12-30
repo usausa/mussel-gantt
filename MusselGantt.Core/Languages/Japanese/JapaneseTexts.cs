@@ -20,7 +20,9 @@ public static class JapaneseTexts
             [GanttReasonKind.TooLarge] = "画像が大きすぎるため、ブラウザーで描画できません",
             [GanttReasonKind.FixedByConstraint] = "このタスクの日付は、制約で決まっています",
             [GanttReasonKind.FixedByMode] = "タスクモードが「できるだけ早く」のため、開始日を変更できません",
-            [GanttReasonKind.AlreadyAssigned] = "「{0}」は、すでにこのタスクに割り当てられています"
+            [GanttReasonKind.AlreadyAssigned] = "「{0}」は、すでにこのタスクに割り当てられています",
+            [GanttReasonKind.FinishFixedByMode] = "タスクモードが「できるだけ遅く」のため、終了日を変更できません",
+            [GanttReasonKind.DependencyTypeNotAllowed] = "{0} の依存は作成できません"
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
@@ -144,7 +146,8 @@ public static class JapaneseTexts
         {
             [GanttTaskMode.Auto] = "自動スケジュール",
             [GanttTaskMode.Manual] = "手動スケジュール",
-            [GanttTaskMode.AsSoonAsPossible] = "できるだけ早く"
+            [GanttTaskMode.AsSoonAsPossible] = "できるだけ早く",
+            [GanttTaskMode.AsLateAsPossible] = "できるだけ遅く"
         },
         ConstraintTypes = new Dictionary<GanttConstraintType, string>
         {
@@ -172,6 +175,7 @@ public static class JapaneseTexts
         MissedDeadlineFormat = "{0}({1}超過)",
         ScheduleReasonsFormat = "日付の決定要因: {0}",
         ChildReasonFormat = "{0}({1})",
+        SuccessorReasonFormat = "{0}(後続)",
         StartedReasonText = "進捗あり",
         CellInputLabel = "セルの入力",
         UnreadCellsFormat = "{0} 個のセルを読み取れませんでした",
@@ -192,6 +196,8 @@ public static class JapaneseTexts
         CalendarDayUnit = "暦日",
         WorkingHourUnit = "時間",
         WorkingMinuteUnit = "分",
+        WorkingWeekUnit = "週",
+        WorkingMonthUnit = "か月",
         ListSeparator = ",",
         ListSeparators = [",", "、", ";"],
         DateWithDayFormat = "{0}({1})",

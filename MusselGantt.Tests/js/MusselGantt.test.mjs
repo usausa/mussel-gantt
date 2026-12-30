@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
-    keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll, aimAxis,
+    keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, allowsType, linksFrom, connectEnd, connectReason, nextMenuIndex, edgeScroll, aimAxis,
     reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, visibleUnits, indicatorSide, parseLinkEnds, linkEdge,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
@@ -236,6 +236,19 @@ test('the dependency type follows the ends', () => {
         const ends = typeEnds(type);
         assert.equal(linkType(ends.from, ends.to), type);
     }
+});
+
+test('a connector is there only for the types that can be created from its end', () => {
+    assert.deepEqual([0, 1, 2, 3].map(type => allowsType(0b0101, type)), [true, false, true, false]);
+    assert.deepEqual([[1, 'start'], [1, 'finish'], [4, 'start'], [4, 'finish'], [2, 'start'], [2, 'finish'], [8, 'start'], [8, 'finish'], [0, 'finish'], [15, 'start']].map(([types, end]) => linksFrom(types, end)),
+        [false, true, false, true, true, false, true, false, false, true]);
+});
+
+test('a target is taken at its other end when only that end can be connected', () => {
+    assert.equal(connectEnd('start', () => true), 'start');
+    assert.equal(connectEnd('finish', end => end === 'start'), 'start');
+    assert.equal(connectEnd('start', end => end === 'finish'), 'finish');
+    assert.equal(connectEnd('finish', () => false), 'finish');
 });
 
 test('targets that cannot be connected give their reason', () => {

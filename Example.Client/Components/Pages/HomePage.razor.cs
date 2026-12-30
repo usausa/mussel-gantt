@@ -18,6 +18,7 @@ public sealed partial class HomePage
         var today = DateOnly.FromDateTime(DateTime.Today);
         baseline = SampleSchedules.PlannedBaseline(today);
         gantt = SampleSchedules.Planned(today, baseline);
+        gantt.Changed += OnChanged;
     }
 
     private MusselGanttView? view;
@@ -25,6 +26,8 @@ public sealed partial class HomePage
     private string? message;
 
     private bool autoLink;
+
+    private bool dependencyLabels;
 
     private bool movable;
 
@@ -48,9 +51,27 @@ public sealed partial class HomePage
     [SupplyParameterFromQuery(Name = "validation")]
     public string? Validation { get; set; }
 
+    [SupplyParameterFromQuery(Name = "links")]
+    public string? Links { get; set; }
+
+    private bool Backward => gantt.Snapshot.SchedulingDirection == GanttSchedulingDirection.Backward;
+
+    private GanttDependencyTypes AllowedTypes => Links == "fs" ? GanttDependencyTypes.FinishToStart : GanttDependencyTypes.All;
+
     private GanttCommitMode CommitMode => Commit == "wait" ? GanttCommitMode.Wait : GanttCommitMode.Optimistic;
 
     private GanttValidationMode ValidationMode => Validation == "revert" ? GanttValidationMode.Revert : GanttValidationMode.Stay;
+
+    private void OnChanged(object? sender, GanttChangedEventArgs e)
+    {
+        if (e.SchedulingDirectionChanged)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void SetBackward(bool value) =>
+        gantt.SetSchedulingDirection(value ? GanttSchedulingDirection.Backward : GanttSchedulingDirection.Forward);
 
     private async Task OnTaskChanging(GanttTaskChangingEventArgs e)
     {

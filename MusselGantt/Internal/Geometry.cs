@@ -54,6 +54,10 @@ internal static class Geometry
 
     public const double ConstraintInset = 3;
 
+    public const double LabelRatio = 10 / 12.0;
+
+    public const double LabelPadding = 2;
+
     public static double MarkHalf(double rowHeight, double barHeight) => rowHeight * barHeight / 2;
 
     public static bool MarkerShown(GanttMarker marker, DateOnly first, DateOnly last)
@@ -95,22 +99,34 @@ internal static class Geometry
 
     public static string Route(double x1, double y1, bool exitRight, double x2, double y2, bool enterLeft, double rowHeight)
     {
-        var exit = exitRight ? x1 + LineOut : x1 - LineOut;
-        var entry = enterLeft ? x2 - LineOut : x2 + LineOut;
-        double? middle = (exitRight, enterLeft) switch
-        {
-            (true, true) => exit <= entry ? exit : null,
-            (true, false) => Math.Max(exit, entry),
-            (false, true) => Math.Min(exit, entry),
-            _ => entry <= exit ? exit : null
-        };
+        var (exit, entry, middle) = Bends(x1, exitRight, x2, enterLeft);
         if (middle is { } x)
         {
             return $"M{Svg.Number(x1)} {Svg.Number(y1)}H{Svg.Number(x)}V{Svg.Number(y2)}H{Svg.Number(x2)}";
         }
 
-        var boundary = y2 > y1 ? y2 - (rowHeight / 2) : y2 + (rowHeight / 2);
-        return $"M{Svg.Number(x1)} {Svg.Number(y1)}H{Svg.Number(exit)}V{Svg.Number(boundary)}H{Svg.Number(entry)}V{Svg.Number(y2)}H{Svg.Number(x2)}";
+        return $"M{Svg.Number(x1)} {Svg.Number(y1)}H{Svg.Number(exit)}V{Svg.Number(Boundary(y1, y2, rowHeight))}H{Svg.Number(entry)}V{Svg.Number(y2)}H{Svg.Number(x2)}";
+    }
+
+    public static (double X, double Y) LabelAt(double x1, double y1, bool exitRight, double x2, double y2, bool enterLeft, double rowHeight)
+    {
+        var (exit, entry, middle) = Bends(x1, exitRight, x2, enterLeft);
+        return (middle ?? ((exit + entry) / 2), Boundary(y1, y2, rowHeight));
+    }
+
+    private static double Boundary(double y1, double y2, double rowHeight) => y2 > y1 ? y2 - (rowHeight / 2) : y2 + (rowHeight / 2);
+
+    private static (double Exit, double Entry, double? Middle) Bends(double x1, bool exitRight, double x2, bool enterLeft)
+    {
+        var exit = exitRight ? x1 + LineOut : x1 - LineOut;
+        var entry = enterLeft ? x2 - LineOut : x2 + LineOut;
+        return (exit, entry, (exitRight, enterLeft) switch
+        {
+            (true, true) => exit <= entry ? exit : null,
+            (true, false) => Math.Max(exit, entry),
+            (false, true) => Math.Min(exit, entry),
+            _ => entry <= exit ? exit : null
+        });
     }
 }
 

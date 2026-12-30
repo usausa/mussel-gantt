@@ -234,8 +234,14 @@ public sealed partial class MusselGanttView
         }
 
         AddLayer<GanttBarBlock>(builder, 18, "mussel-gantt-bars", frame, block => ShapeItems(block, area));
+        if (ShowDependencies && ShowDependencyLabels && rows)
+        {
+            builder.OpenRegion(19);
+            AddLinkLabels(builder, frame);
+            builder.CloseRegion();
+        }
 
-        builder.OpenRegion(19);
+        builder.OpenRegion(20);
         if (ShowToday && (today >= first) && (today <= last))
         {
             AddVerticalLine(builder, 20, "mussel-gantt-today", Hourly ? Axis.X(now) : Axis.X(today) + (Axis.DayWidth / 2), top, bottom);
@@ -569,15 +575,80 @@ public sealed partial class MusselGanttView
             {
                 AddBlock<GanttLinkBlock>(builder, block, LinkItems(block, LinesOf(block), frame, left, right));
             }
+
+            if (DependencyClass is not null)
+            {
+                AddNamedMarkers(builder, frame);
+            }
         }
 
         builder.CloseElement();
         builder.CloseRegion();
     }
 
+    private static void AddNamedMarkers(RenderTreeBuilder builder, ChartFrame frame)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var block in (ReadOnlySpan<RowBlock>)[frame.Blocks.Above, .. frame.Blocks.Items])
+        {
+            foreach (var item in block.Links.Value!)
+            {
+                if (item.Data.Names is { } name)
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        builder.OpenElement(9, "defs");
+        foreach (var name in names)
+        {
+            var (_, id, classes) = frame.Arrows.NamedOf(name);
+            AddMarker(builder, id, classes);
+        }
+
+        builder.CloseElement();
+    }
+
+    private void AddLinkLabels(RenderTreeBuilder builder, ChartFrame frame)
+    {
+        builder.OpenElement(0, "g");
+        builder.AddAttribute(1, "class", "mussel-gantt-link-labels");
+        builder.OpenComponent<GanttLinkLabelBlock>(7);
+        builder.AddComponentParameter(8, nameof(GanttLinkLabelBlock.Items), LabelItems(frame.Blocks.Above));
+        builder.CloseComponent();
+        foreach (var block in frame.Blocks.Items)
+        {
+            AddBlock<GanttLinkLabelBlock>(builder, block, LabelItems(block));
+        }
+
+        builder.CloseElement();
+    }
+
+    private static LinkLabelItem[] LabelItems(RowBlock block)
+    {
+        var links = block.Links.Value!;
+        var key = new LabelKey(links);
+        if (block.LinkLabels.Has(key))
+        {
+            return block.LinkLabels.Value!;
+        }
+
+        var items = new List<LinkLabelItem>();
+        foreach (var item in links)
+        {
+            if (item.Data.Label is { } label)
+            {
+                items.Add(new LinkLabelItem(item.Dependency.Key, label, item.Look is LinkLook.Dimmed or LinkLook.BadDimmed or LinkLook.CriticalDimmed));
+            }
+        }
+
+        return block.LinkLabels.Set(key, BlockItems.Merge(block.LinkLabels.Value, [.. items]));
+    }
+
     private LineItem[] LinesOf(RowBlock block)
     {
-        var key = new LineKey(block.Lines, lineStamp, showCriticalPath ? colors : null);
+        var key = new LineKey(block.Lines, lineStamp, showCriticalPath || (DependencyClass is not null) ? colors : null);
         return block.Routes.Has(key)
             ? block.Routes.Value!
             : block.Routes.Set(key, LinesOf(block, layout.LinksStartingIn(block.First, block.Last)));
@@ -596,6 +667,7 @@ public sealed partial class MusselGanttView
             var from = snapshot.RowOf(link.From);
             var to = snapshot.RowOf(link.To);
             var inputs = new LineInputs(snapshot.NodeAt(from), snapshot.NodeAt(to), RowTop(layout.AnchorOf(from)) - top, RowTop(layout.AnchorOf(to)) - top, showCriticalPath && Critical.IsCritical(link));
+            var names = NamesOf(link.Dependency);
             var at = next;
             while ((at < kept.Length) && !ReferenceEquals(kept[at].Link, link))
             {
@@ -605,17 +677,33 @@ public sealed partial class MusselGanttView
             if (at < kept.Length)
             {
                 next = at + 1;
-                if (kept[at].Inputs.Equals(inputs))
+                if (kept[at].Inputs.Equals(inputs) && (kept[at].Data.Names == names))
                 {
                     items[i] = kept[at];
                     continue;
                 }
             }
 
-            items[i] = new LineItem(link, inputs, CreateLink(link, from, to, inputs));
+            items[i] = new LineItem(link, inputs, CreateLink(link, from, to, inputs, names));
         }
 
         return BlockItems.Merge(block.Routes.Value, items);
+    }
+
+    private string? NamesOf(GanttDependency dependency)
+    {
+        if (DependencyClass is not { } classOf)
+        {
+            return null;
+        }
+
+        if (!dependencyClasses.TryGetValue(dependency.Key, out var names))
+        {
+            names = TaskClasses.Names(classOf(dependency));
+            dependencyClasses[dependency.Key] = names;
+        }
+
+        return names;
     }
 
     private static LinkItem[] LinkItems(RowBlock block, LineItem[] lines, ChartFrame frame, double left, double right)
@@ -635,7 +723,7 @@ public sealed partial class MusselGanttView
             }
 
             var look = frame.Path?.LookOf(link.Dependency.Key, data.Bad, data.Critical) ?? TaskPathView.PlainLook(data.Bad, data.Critical);
-            items.Add(new LinkItem(link.Dependency, data, look, frame.Arrows.UrlOf(look)));
+            items.Add(new LinkItem(link.Dependency, data, look, frame.Arrows.UrlOf(look, data.Names)));
         }
 
         return block.Links.Set(key, BlockItems.Merge(block.Links.Value, [.. items]));
@@ -708,12 +796,26 @@ public sealed partial class MusselGanttView
     private ScriptLinkEnd EndAt(int index, string? path) =>
         new(index, Math.Round(EndX(snapshot, layout[index], false), 2), snapshot.Tasks[layout[index]].Name, path);
 
-    private LinkData CreateLink(GanttLink link, int from, int to, LineInputs inputs)
+    private LinkData CreateLink(GanttLink link, int from, int to, LineInputs inputs, string? names)
     {
         var (exitRight, enterLeft) = SidesOf(link.Dependency.Type);
         var x1 = EndX(snapshot, from, exitRight);
         var x2 = EndX(snapshot, to, !enterLeft);
-        return new LinkData(Math.Min(x1, x2), Math.Max(x1, x2), RouteOf(link, from, to, inputs.FromTop, inputs.ToTop), snapshot.IsViolated(link), inputs.Critical);
+        return new LinkData(Math.Min(x1, x2), Math.Max(x1, x2), RouteOf(link, from, to, inputs.FromTop, inputs.ToTop), snapshot.IsViolated(link), inputs.Critical, names, LabelOf(link.Dependency, x1, x2, inputs));
+    }
+
+    private LinkLabel? LabelOf(GanttDependency dependency, double x1, double x2, LineInputs inputs)
+    {
+        if (!ShowDependencyLabels || (TextFormats.Relation(dependency, language) is not { Length: > 0 } text))
+        {
+            return null;
+        }
+
+        var half = RowHeight / 2.0;
+        var (exitRight, enterLeft) = SidesOf(dependency.Type);
+        var (x, y) = Geometry.LabelAt(x1, inputs.FromTop + half, exitRight, x2, inputs.ToTop + half, enterLeft, RowHeight);
+        var size = textSize * Geometry.LabelRatio;
+        return new LinkLabel(text, x, y, TimeScale.TextWidth(text, size) + (2 * Geometry.LabelPadding), size + (2 * Geometry.LabelPadding));
     }
 
     private string RouteOf(GanttLink link, int from, int to, int fromTop, int toTop)
@@ -792,20 +894,20 @@ public sealed partial class MusselGanttView
             var top = TopIn(block, i);
             if (bars[i] is { } bar)
             {
-                Add(bar, i, top, 0, layout[index], KeyOf(index));
+                AddBar(bar, i, top, 0, layout[index], KeyOf(index));
                 continue;
             }
 
             foreach (var (row, lane) in layout.LanesAt(index))
             {
                 var stacked = BarRow(row);
-                Add(stacked, i, top + (lane * RowHeight), lane, row, (ResourceIdAt(index), stacked.Id));
+                AddBar(stacked, i, top + (lane * RowHeight), lane, row, (ResourceIdAt(index), stacked.Id));
             }
         }
 
         return block.Shapes.Set(key, BlockItems.Merge(block.Shapes.Value, [.. items]));
 
-        void Add(BarRowData data, int offset, int top, int lane, int row, object id)
+        void AddBar(BarRowData data, int offset, int top, int lane, int row, object id)
         {
             var (from, to) = Reach(data);
             if ((to >= area.Left) && (from <= area.Right))
@@ -823,14 +925,14 @@ public sealed partial class MusselGanttView
         {
             if (layout[index] is >= 0 and var row)
             {
-                Add(BarRow(row).Origin, index, RowTop(index), KeyOf(index));
+                AddOrigin(BarRow(row).Origin, index, RowTop(index), KeyOf(index));
                 continue;
             }
 
             foreach (var (stacked, lane) in layout.LanesAt(index))
             {
                 var data = BarRow(stacked);
-                Add(data.Origin, index, RowTop(index) + (lane * RowHeight), (ResourceIdAt(index), data.Id));
+                AddOrigin(data.Origin, index, RowTop(index) + (lane * RowHeight), (ResourceIdAt(index), data.Id));
             }
         }
 
@@ -842,7 +944,7 @@ public sealed partial class MusselGanttView
         builder.CloseComponent();
         builder.CloseElement();
 
-        void Add(BarRowData? origin, int index, int top, object id)
+        void AddOrigin(BarRowData? origin, int index, int top, object id)
         {
             if ((origin is not null) && (origin.Right >= left) && (origin.Left <= right))
             {
@@ -1194,6 +1296,9 @@ public sealed partial class MusselGanttView
         {
             switch (reason)
             {
+                case { Kind: GanttScheduleReasonKind.Successor, Dependency: { } following }:
+                    items.Add(TextFormats.Fill(options.Text(uiCulture, static x => x.SuccessorReasonFormat), TextFormats.Successor(snapshot, following, Numbering, language)));
+                    break;
                 case { Dependency: { } dependency }:
                     dependencies.Add(dependency);
                     break;
@@ -1233,6 +1338,4 @@ public sealed partial class MusselGanttView
 
         public int LastRow => Blocks.Items[^1].Last;
     }
-
-    private readonly record struct BoundaryKey(TimeUnit Unit, DayOfWeek WeekStart, DateOnly First, DateOnly Last, DateOnly Origin, double DayWidth, double Top, double Bottom);
 }

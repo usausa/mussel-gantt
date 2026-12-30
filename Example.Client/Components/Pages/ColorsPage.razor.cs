@@ -9,6 +9,9 @@ public sealed partial class ColorsPage
         _ => null
     };
 
+    private static readonly Func<GanttDependency, string?> StyleOfDependency = static dependency =>
+        dependency.Type == GanttDependencyType.StartToStart ? "overlap" : null;
+
     private readonly Gantt gantt = SampleSchedules.Colored(DateOnly.FromDateTime(DateTime.Today));
 
     private MusselGanttView? view;
@@ -20,6 +23,8 @@ public sealed partial class ColorsPage
     private bool styled;
 
     private Func<GanttTask, string?>? TaskClass => styled ? StyleOfTask : null;
+
+    private Func<GanttDependency, string?>? DependencyClass => styled ? StyleOfDependency : null;
 
     private string? StylesClass => styled ? "state-styles" : null;
 

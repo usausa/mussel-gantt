@@ -138,6 +138,8 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         version = await sample.VersionAsync();
         await sample.Cell("fix", "Mode").ClickAsync();
         await sample.Keyboard.InsertTextAsync("できる");
+        await Expect(sample.PopupItems).ToHaveTextAsync(["できるだけ早く", "できるだけ遅く"]);
+        await sample.Keyboard.InsertTextAsync("だけ早");
         await Expect(sample.PopupItems).ToHaveTextAsync(["できるだけ早く"]);
         await sample.Keyboard.PressAsync("Enter");
         await sample.WaitForSettledAsync(version);

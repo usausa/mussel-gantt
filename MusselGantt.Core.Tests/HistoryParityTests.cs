@@ -125,7 +125,7 @@ public sealed class HistoryParityTests
 
             var expected = source.Tasks.Select(x => written.Contains(x.Id) ? x with { Notes = "Changed" } : x);
             SnapshotAssert.Same(
-                new GanttSnapshot(0, [.. expected], source.Dependencies, source.Resources, source.CalendarIndex, source.StatusDate),
+                new GanttSnapshot(0, [.. expected], source.Dependencies, source.Resources, source.CalendarIndex, source.StatusDate, source.SchedulingDirection),
                 gantt.Snapshot,
                 $"seed {seed}: undo {name}");
             gantt.Redo();
@@ -204,5 +204,6 @@ public sealed class HistoryParityTests
             [.. source.Dependencies.Select(x => x with { PredecessorId = x.PredecessorId == taskId ? "renamed task" : x.PredecessorId, SuccessorId = x.SuccessorId == taskId ? "renamed task" : x.SuccessorId })],
             [.. source.Resources.Select(x => x with { Id = x.Id == resourceId ? "renamed resource" : x.Id, ParentId = (x.ParentId is not null) && (x.ParentId == resourceId) ? "renamed resource" : x.ParentId })],
             source.CalendarIndex,
-            source.StatusDate);
+            source.StatusDate,
+            source.SchedulingDirection);
 }

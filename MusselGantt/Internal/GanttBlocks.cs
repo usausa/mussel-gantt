@@ -16,11 +16,15 @@ internal readonly record struct LoadItem(double Left, double Width, double Top, 
 
 internal readonly record struct LinkItem(GanttDependency Dependency, LinkData Data, LinkLook Look, string Marker);
 
+internal readonly record struct LinkLabelItem(GanttDependencyKey Key, LinkLabel Label, bool Dimmed);
+
 internal readonly record struct LineInputs(TaskNode From, TaskNode To, int FromTop, int ToTop, bool Critical);
 
 internal readonly record struct LineItem(GanttLink Link, LineInputs Inputs, LinkData Data);
 
-internal sealed record LinkData(double Low, double High, string Path, bool Bad, bool Critical);
+internal sealed record LinkData(double Low, double High, string Path, bool Bad, bool Critical, string? Names, LinkLabel? Label);
+
+internal sealed record LinkLabel(string Text, double X, double Y, double Width, double Height);
 
 internal static class BlockItems
 {
@@ -269,12 +273,39 @@ internal sealed class GanttLinkBlock : GanttItems<LinkItem[]>
             var dependency = item.Dependency;
             builder.OpenElement(0, "path");
             builder.SetKey(dependency.Key);
-            builder.AddAttribute(1, "class", Classes[(int)item.Look]);
+            builder.AddAttribute(1, "class", item.Data.Names is { } names ? $"{Classes[(int)item.Look]} {names}" : Classes[(int)item.Look]);
             builder.AddAttribute(2, "data-from", dependency.PredecessorId);
             builder.AddAttribute(3, "data-to", dependency.SuccessorId);
             builder.AddAttribute(4, "data-type", (int)dependency.Type);
             builder.AddAttribute(5, "d", item.Data.Path);
             builder.AddAttribute(6, "marker-end", item.Marker);
+            builder.CloseElement();
+        }
+    }
+}
+
+internal sealed class GanttLinkLabelBlock : GanttItems<LinkLabelItem[]>
+{
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        foreach (var (key, label, dimmed) in Items)
+        {
+            builder.OpenElement(0, "g");
+            builder.SetKey(key);
+            builder.AddAttribute(1, "class", dimmed ? "mussel-gantt-link-label mussel-gantt-off-path" : "mussel-gantt-link-label");
+            builder.AddAttribute(2, "data-from", key.PredecessorId);
+            builder.AddAttribute(3, "data-to", key.SuccessorId);
+            builder.OpenElement(4, "rect");
+            builder.AddAttribute(5, "x", Svg.Number(label.X - (label.Width / 2)));
+            builder.AddAttribute(6, "y", Svg.Number(label.Y - (label.Height / 2)));
+            builder.AddAttribute(7, "width", Svg.Number(label.Width));
+            builder.AddAttribute(8, "height", Svg.Number(label.Height));
+            builder.CloseElement();
+            builder.OpenElement(9, "text");
+            builder.AddAttribute(10, "x", Svg.Number(label.X));
+            builder.AddAttribute(11, "y", Svg.Number(label.Y));
+            builder.AddContent(12, label.Text);
+            builder.CloseElement();
             builder.CloseElement();
         }
     }

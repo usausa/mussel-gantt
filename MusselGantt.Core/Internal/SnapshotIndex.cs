@@ -92,6 +92,8 @@ internal sealed class SnapshotIndex(TaskTable tasks, RowTable rows, LinkTable li
         return node.Work ??= calendars.WorkOf(node.Task, node.IsGroup, Resources.ById);
     }
 
+    public GanttLag LagOf(GanttLink link) => calendars.LagOf(link.Dependency.Lag, WorkAt(link.From), Tasks[link.From].Task);
+
     public ImmutableArray<GanttTask> ChildrenOf(int slot)
     {
         var children = Tasks[slot].Children.Items;
@@ -258,7 +260,7 @@ internal sealed class SnapshotIndex(TaskTable tasks, RowTable rows, LinkTable li
         try
         {
             var work = WorkAt(slot);
-            var (end, bound) = ScheduleRules.Bound(calendars.Of(task.CalendarId), work, link.Dependency, Tasks[link.From].Task, task);
+            var (end, bound) = ScheduleRules.Bound(calendars.Of(task.CalendarId), work, link.Dependency.Type, LagOf(link), Tasks[link.From].Task, task);
             var actual = end == GanttTaskEnd.Start ? task.Start : task.Finish;
             return work.Compare(actual, bound) < 0 ? new GanttViolation(task.Id, end, bound, link.Dependency, null) : null;
         }

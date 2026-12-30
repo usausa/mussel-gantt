@@ -1314,6 +1314,19 @@ export function typeEnds(type) {
     };
 }
 
+export function allowsType(types, type) {
+    return (types & (1 << type)) !== 0;
+}
+
+export function linksFrom(types, end) {
+    return allowsType(types, linkType(end, 'start')) || allowsType(types, linkType(end, 'finish'));
+}
+
+export function connectEnd(near, allows) {
+    const far = near === 'start' ? 'finish' : 'start';
+    return !allows(near) && allows(far) ? far : near;
+}
+
 export function connectReason(targets, id, type, successorIsGroup, permissions, texts) {
     const kind = targets?.targets?.[id];
     if (kind) {
@@ -1417,6 +1430,10 @@ export function nextHold(held, asked, given, shown) {
     }
 
     return isHeld(held, asked) ? null : held;
+}
+
+function ownNames(element) {
+    return [...(element?.classList ?? [])].filter(x => !x.startsWith('mussel-gantt-')).map(x => ` ${x}`).join('');
 }
 
 export function shiftLink(link, from, to) {
@@ -3168,6 +3185,11 @@ export class GanttView {
             return handle;
         }
 
+        const label = this.linkLabelAt(p, touch);
+        if (label) {
+            return { kind: 'link', label: true, predecessor: label.dataset.from, successor: label.dataset.to };
+        }
+
         const bars = this.barsAt(row, p.y);
         for (const bar of bars) {
             const task = this.taskOf(bar);
@@ -3194,11 +3216,11 @@ export class GanttView {
         const radius = touch ? TouchConnectorRadius : ConnectorRadius;
         const linking = this.state.dependencies && this.allows(task, Permission.dependencies) && (!touch || this.isSelected(task.id, task.row));
         if (linking) {
-            if (Math.hypot(p.x - (g.left - ConnectorGap), p.y - g.middle) <= radius) {
+            if (linksFrom(this.state.dependencyTypes, 'start') && (Math.hypot(p.x - (g.left - ConnectorGap), p.y - g.middle) <= radius)) {
                 return 'link-start';
             }
 
-            if (Math.hypot(p.x - (g.right + ConnectorGap), p.y - g.middle) <= radius) {
+            if (linksFrom(this.state.dependencyTypes, 'finish') && (Math.hypot(p.x - (g.right + ConnectorGap), p.y - g.middle) <= radius)) {
                 return 'link-finish';
             }
         }
@@ -3277,6 +3299,21 @@ export class GanttView {
         }
 
         return best;
+    }
+
+    linkLabels() {
+        return [...this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-link-label')];
+    }
+
+    linkLabelAt(p, touch) {
+        const slack = touch ? LinkHit : 0;
+        return this.linkLabels().find(label => {
+            const box = label.firstElementChild;
+            const left = Number(box.getAttribute('x'));
+            const top = Number(box.getAttribute('y')) + this.linkTop(label);
+            return (p.x >= left - slack) && (p.x <= left + Number(box.getAttribute('width')) + slack) &&
+                (p.y >= top - slack) && (p.y <= top + Number(box.getAttribute('height')) + slack);
+        });
     }
 
     linkHandleAt(p, touch) {
@@ -3680,7 +3717,11 @@ export class GanttView {
         }
 
         if (this.state.dependencies && this.allows(task, Permission.dependencies)) {
-            for (const x of [g.left - ConnectorGap, g.right + ConnectorGap]) {
+            for (const [end, x] of [['start', g.left - ConnectorGap], ['finish', g.right + ConnectorGap]]) {
+                if (!linksFrom(this.state.dependencyTypes, end)) {
+                    continue;
+                }
+
                 const connector = svg('circle', 'mussel-gantt-connector');
                 connector.setAttribute('cx', x);
                 connector.setAttribute('cy', g.middle);
@@ -4094,6 +4135,10 @@ export class GanttView {
             case 'reconnect':
                 this.selectLink(hit.predecessor, hit.successor, e);
                 this.pointerEvent(false, ElementKind.dependency, null, hit.predecessor, hit.successor, press.start, e);
+                if (hit.label && !e.ctrlKey && !e.metaKey) {
+                    this.runCommand(this.command('EditDependency'), null, true);
+                }
+
                 return;
             case 'remove':
                 this.runCommand(this.command('Delete'));
@@ -4815,10 +4860,16 @@ export class GanttView {
         }
 
         if (drag.links.size > 0) {
-            const paths = new Map(this.links().map(x => [linkKey(x.dataset.from, x.dataset.to), x]));
-            for (const [key, item] of drag.links) {
-                item.element = paths.get(key) ?? null;
-                item.element?.classList.add('mussel-gantt-dragging');
+            for (const item of drag.links.values()) {
+                item.elements = [];
+            }
+
+            for (const element of [...this.links(), ...this.linkLabels()]) {
+                const item = drag.links.get(linkKey(element.dataset.from, element.dataset.to));
+                if (item) {
+                    item.elements.push(element);
+                    element.classList.add('mussel-gantt-dragging');
+                }
             }
         }
 
@@ -4852,15 +4903,17 @@ export class GanttView {
             this.layers.lines.append(drag.lines);
         }
 
-        const [plain, bad] = this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-arrow');
+        const [plain, bad, ...others] = this.root.querySelectorAll('.mussel-gantt-chart .mussel-gantt-arrow');
+        const named = new Map(others.map(x => [ownNames(x), x]).filter(([names]) => names));
         for (const [key, link] of links) {
             const line = drag.links.get(key)?.line ?? svg('path');
             line.dataset.from = link.from;
             line.dataset.to = link.to;
-            line.setAttribute('class', link.bad ? 'mussel-gantt-link mussel-gantt-link-bad' : 'mussel-gantt-link');
-            line.setAttribute('marker-end', `url(#${(link.bad ? bad : plain).id})`);
+            const names = link.bad ? ' mussel-gantt-link-bad' : named.size > 0 ? ownNames(this.linkPath(link.from, link.to)) : '';
+            line.setAttribute('class', `mussel-gantt-link${names}`);
+            line.setAttribute('marker-end', `url(#${(link.bad ? bad : named.get(names) ?? plain).id})`);
             drag.lines.append(line);
-            drag.links.set(key, { line, link, element: null });
+            drag.links.set(key, { line, link, elements: [] });
         }
     }
 
@@ -4882,9 +4935,12 @@ export class GanttView {
     }
 
     dropLine(drag, key) {
-        const { line, element } = drag.links.get(key);
+        const { line, elements } = drag.links.get(key);
         line.remove();
-        element?.classList.remove('mussel-gantt-dragging');
+        for (const element of elements) {
+            element.classList.remove('mussel-gantt-dragging');
+        }
+
         drag.links.delete(key);
     }
 
@@ -5116,7 +5172,7 @@ export class GanttView {
         const pushed = [...drag.pushed.values()];
         const shadows = [{ ghost: drag.ghost, element: drag.task.element }, ...drag.others, ...drag.copies, ...pushed.filter(x => x.ghost)];
         const ghosts = [...shadows.map(x => x.ghost), drag.lines].filter(Boolean);
-        const entry = this.entry(ghosts, [...shadows, ...drag.links.values()].map(x => x.element).filter(Boolean), point);
+        const entry = this.entry(ghosts, [...shadows.map(x => x.element).filter(Boolean), ...[...drag.links.values()].flatMap(x => x.elements)], point);
         entry.marked = pushed.filter(x => !x.ghost && x.element);
         return entry;
     }
@@ -5237,11 +5293,18 @@ export class GanttView {
             return null;
         }
 
-        const end = p.x < (g.left + g.right) / 2 ? 'start' : 'finish';
-        const type = drag.fixedIsPredecessor ? linkType(drag.fixedEnd, end) : linkType(end, drag.fixedEnd);
+        const typeOf = end => drag.fixedIsPredecessor ? linkType(drag.fixedEnd, end) : linkType(end, drag.fixedEnd);
+        const kept = drag.key && (task.id === (drag.fixedIsPredecessor ? drag.key[1] : drag.key[0]));
+        const allows = end => allowsType(this.state.dependencyTypes, typeOf(end)) || (kept && (typeOf(end) === drag.type));
+        const end = connectEnd(p.x < (g.left + g.right) / 2 ? 'start' : 'finish', allows);
+        const type = typeOf(end);
         const successorIsGroup = drag.fixedIsPredecessor ? task.group : drag.fixed.group;
         let reason = connectReason(drag.targets.value, task.id, type, successorIsGroup, task.permissions, this.texts);
-        if ((reason === null) && drag.key && (task.id === (drag.fixedIsPredecessor ? drag.key[1] : drag.key[0])) && (type === drag.type)) {
+        if ((reason === null) && !allows(end)) {
+            reason = fill(this.texts?.reasons?.dependencyTypeNotAllowed ?? '{0}', LinkTypeNames[type]);
+        }
+
+        if ((reason === null) && kept && (type === drag.type)) {
             reason = '';
         }
 
@@ -6476,6 +6539,10 @@ export class GanttView {
 
         if ((hit.kind === 'link') || (hit.kind === 'reconnect')) {
             this.pointerEvent(true, ElementKind.dependency, null, hit.predecessor, hit.successor, p, e);
+            if (hit.label) {
+                return;
+            }
+
             this.selectLink(hit.predecessor, hit.successor, null);
             this.runCommand(this.command('EditDependency'), null, true);
             return;
@@ -6944,6 +7011,10 @@ export class GanttView {
         const typeLabel = html('label', 'mussel-gantt-dialog-label', texts.typeLabel ?? '');
         const select = html('select', 'mussel-gantt-dialog-type');
         (texts.dependencyTypes ?? LinkTypeNames).forEach((name, index) => {
+            if (!allowsType(this.state.dependencyTypes, index) && (index !== info.type)) {
+                return;
+            }
+
             const option = html('option', null, name);
             option.value = String(index);
             option.selected = index === info.type;

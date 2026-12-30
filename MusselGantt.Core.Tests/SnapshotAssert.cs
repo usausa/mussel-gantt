@@ -22,7 +22,7 @@ internal static class SnapshotAssert
 
     public static void IndexMatches(GanttSnapshot actual, string context)
     {
-        var expected = new GanttSnapshot(actual.Version, actual.Tasks, actual.Dependencies, actual.Resources, actual.CalendarIndex, actual.StatusDate);
+        var expected = new GanttSnapshot(actual.Version, actual.Tasks, actual.Dependencies, actual.Resources, actual.CalendarIndex, actual.StatusDate, actual.SchedulingDirection);
         SameLines(Describe(expected), Describe(actual), context);
         for (var row = 0; row < actual.Tasks.Length; row++)
         {
@@ -57,7 +57,7 @@ internal static class SnapshotAssert
         snapshot.Tasks.Select(static x => $"{x with { Assignments = [] }} {Join(x.Assignments.Select(static a => a.ToString()))}")
             .Concat(snapshot.Dependencies.Select(static x => x.ToString()))
             .Concat(snapshot.Resources.Select(static x => x.ToString()))
-            .Append($"{snapshot.Calendar.Id} {Join(snapshot.Calendars.Select(static x => x.Id))} {snapshot.StatusDate:s}");
+            .Append($"{snapshot.Calendar.Id} {Join(snapshot.Calendars.Select(static x => x.Id))} {snapshot.StatusDate:s} {snapshot.SchedulingDirection}");
 
     private static List<string> Describe(GanttSnapshot snapshot)
     {

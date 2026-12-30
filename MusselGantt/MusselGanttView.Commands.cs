@@ -67,7 +67,7 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.Outdent, ["Alt+Shift+ArrowLeft"], x => CanArrange(x, static (s, roots) => roots.Any(id => CanOutdent(s, id))), x => ArrangeAsync(x, static (e, id) => e.Outdent(id), CanOutdent, true));
         Add(registry, GanttCommands.MoveUp, ["Alt+Shift+ArrowUp"], x => CanArrange(x, static (s, roots) => Swappable(s, roots, false).Any()), x => SwapAsync(x, false));
         Add(registry, GanttCommands.MoveDown, ["Alt+Shift+ArrowDown"], x => CanArrange(x, static (s, roots) => Swappable(s, roots, true).Any()), x => SwapAsync(x, true));
-        Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && !ByResource && Gantt.CanChangeDependencies && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
+        Add(registry, GanttCommands.Link, ["Ctrl+F2"], x => !ReadOnly && !ByResource && Gantt.CanChangeDependencies && AllowsType(GanttDependencyType.FinishToStart) && (x.Selection.TaskIds.Count >= 2) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), LinkAsync);
         Add(registry, GanttCommands.Unlink, ["Ctrl+Shift+F2"], x => !ReadOnly && !ByResource && Gantt.CanChangeDependencies && Any(x) && AllAllow(x.Selection.TaskIds, GanttTaskPermissions.Dependencies), UnlinkAsync);
         Add(registry, GanttCommands.SetAuto, ["Ctrl+Shift+A"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Auto), x => HasMode(x, GanttTaskMode.Auto));
         Add(registry, GanttCommands.SetManual, ["Ctrl+Shift+M"], CanSetMode, x => SetModeAsync(x, GanttTaskMode.Manual), x => HasMode(x, GanttTaskMode.Manual));
@@ -79,7 +79,7 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.TaskInformation, ["Shift+F2"], x => x.Selection.TaskIds.Count == 1, static _ => Task.CompletedTask, requiresReplacement: true);
         Add(registry, GanttCommands.MoveEarlier, ["Alt+ArrowLeft"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, Step(-1)));
         Add(registry, GanttCommands.MoveLater, ["Alt+ArrowRight"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, Step(1)));
-        Add(registry, GanttCommands.MoveBy, [], x => CanNudge(x, false), x => x.Argument is GanttLag amount ? NudgeAsync(x, GanttOperation.Move, amount) : Task.CompletedTask);
+        Add(registry, GanttCommands.MoveBy, [], x => CanNudge(x, false), x => x.Argument is GanttLag { Unit: not GanttLagUnit.Percent } amount ? NudgeAsync(x, GanttOperation.Move, amount) : Task.CompletedTask);
         Add(registry, GanttCommands.EndEarlier, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, Step(-1)));
         Add(registry, GanttCommands.EndLater, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, Step(1)));
         Add(registry, GanttCommands.ZoomIn, ["Ctrl+Plus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomIn), local: true);
@@ -213,7 +213,7 @@ public sealed partial class MusselGanttView
     }
 
     private bool CanInsertLinked(GanttCommandContext context) =>
-        !ReadOnly && !ByResource && Gantt.CanChangeTasks && Gantt.CanChangeDependencies && (AnchorOf(context) is { } anchor) && Allows(anchor.Id, GanttTaskPermissions.Dependencies) &&
+        !ReadOnly && !ByResource && Gantt.CanChangeTasks && Gantt.CanChangeDependencies && AllowsType(GanttDependencyType.FinishToStart) && (AnchorOf(context) is { } anchor) && Allows(anchor.Id, GanttTaskPermissions.Dependencies) &&
         ((anchor.ParentId is not { } parentId) || Allows(parentId, GanttTaskPermissions.Other));
 
     private bool CanArrange(GanttCommandContext context, Func<GanttSnapshot, List<string>, bool> feasible)
@@ -927,7 +927,7 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Predecessors => row.Task is { } task ? PredecessorsText(task) : string.Empty,
         GanttColumnKind.Resources => row.Resources,
         GanttColumnKind.Progress => row.Progress.ToString(CultureInfo.InvariantCulture) + "%",
-        GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(row.Manual ? GanttTaskMode.Manual : row.Asap ? GanttTaskMode.AsSoonAsPossible : GanttTaskMode.Auto, uiCulture),
+        GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(row.Mode, uiCulture),
         GanttColumnKind.Notes => row.Notes,
         GanttColumnKind.Slack => row.Slack,
         GanttColumnKind.BaselineStart => row.BaselineStart,

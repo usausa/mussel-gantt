@@ -4,6 +4,9 @@ internal static class ConstraintRules
 {
     public static bool IsMoving(GanttTask task) => (task.Mode != GanttTaskMode.Manual) && (task.Progress == 0);
 
+    public static bool IsFollowing(GanttTask task, GanttTaskMode mode) =>
+        (task.Mode == mode) && (task.Progress == 0) && (task.Constraint is not { Type: GanttConstraintType.MustStartOn or GanttConstraintType.MustFinishOn });
+
     public static GanttTaskEnd EndOf(GanttConstraintType type) =>
         type is GanttConstraintType.StartNoEarlierThan or GanttConstraintType.StartNoLaterThan or GanttConstraintType.MustStartOn ? GanttTaskEnd.Start : GanttTaskEnd.Finish;
 

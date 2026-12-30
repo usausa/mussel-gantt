@@ -106,7 +106,9 @@ internal sealed class ChangeSet
 
     public bool StatusDateChanged { get; set; }
 
-    public bool HasChanges => Tasks.HasChanges || Dependencies.HasChanges || Resources.HasChanges || CalendarChanged || StatusDateChanged;
+    public bool SchedulingDirectionChanged { get; set; }
+
+    public bool HasChanges => Tasks.HasChanges || Dependencies.HasChanges || Resources.HasChanges || CalendarChanged || StatusDateChanged || SchedulingDirectionChanged;
 
     public static ChangeSet Between(GanttSnapshot from, GanttSnapshot to, ChangeSet recorded)
     {
@@ -131,6 +133,7 @@ internal sealed class ChangeSet
 
         result.CalendarChanged = !SnapshotContent.SameCalendars(from, to);
         result.StatusDateChanged = from.StatusDate != to.StatusDate;
+        result.SchedulingDirectionChanged = from.SchedulingDirection != to.SchedulingDirection;
         return result;
     }
 
@@ -142,6 +145,7 @@ internal sealed class ChangeSet
         Resources.Merge(next.Resources);
         CalendarChanged |= next.CalendarChanged;
         StatusDateChanged |= next.StatusDateChanged;
+        SchedulingDirectionChanged |= next.SchedulingDirectionChanged;
     }
 
     public GanttChangedEventArgs ToArgs(GanttSnapshot before, GanttSnapshot after, GanttChangeOrigin origin, object? tag) =>

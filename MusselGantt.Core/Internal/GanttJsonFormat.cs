@@ -9,7 +9,7 @@ internal static class GanttJsonFormat
 {
     public const string FormatName = "mussel-gantt";
 
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     private const string DateFormat = "yyyy-MM-dd";
 
@@ -153,7 +153,8 @@ internal static class GanttJsonFormat
         Resources = [.. snapshot.Resources.Select(static x => new GanttJsonResource { Id = x.Id, Name = String.IsNullOrEmpty(x.Name) ? null : x.Name, Color = x.Color, Calendar = x.CalendarId, MaxUnits = x.MaxUnits == 100 ? null : x.MaxUnits, Parent = x.ParentId })],
         Calendars = IsDefault(snapshot.Calendars) ? null : [.. snapshot.Calendars.Select(ToJson)],
         ProjectCalendar = IsDefault(snapshot.Calendars) ? null : snapshot.Calendar.Id,
-        StatusDate = snapshot.StatusDate is { } statusDate ? FormatTime(statusDate) : null
+        StatusDate = snapshot.StatusDate is { } statusDate ? FormatTime(statusDate) : null,
+        SchedulingDirection = snapshot.SchedulingDirection == GanttSchedulingDirection.Backward ? "backward" : null
     };
 
     private static GanttJsonTask ToJson(GanttTask task, bool group, JsonTypeInfo? dataType) => new()
@@ -169,6 +170,7 @@ internal static class GanttJsonFormat
         {
             GanttTaskMode.Manual => "manual",
             GanttTaskMode.AsSoonAsPossible => "asSoonAsPossible",
+            GanttTaskMode.AsLateAsPossible => "asLateAsPossible",
             _ => null
         },
         Constraint = task.Constraint is { } constraint ? new GanttJsonConstraint { Type = ConstraintNames.First(x => x.Type == constraint.Type).Name, Date = FormatTime(constraint.Date) } : null,
@@ -192,6 +194,9 @@ internal static class GanttJsonFormat
             GanttLagUnit.CalendarDays => "ed",
             GanttLagUnit.WorkingHours => "h",
             GanttLagUnit.WorkingMinutes => "m",
+            GanttLagUnit.WorkingWeeks => "w",
+            GanttLagUnit.WorkingMonths => "mo",
+            GanttLagUnit.Percent => "%",
             _ => null
         }
     };
@@ -265,6 +270,7 @@ internal static class GanttJsonFormat
 
             ReadDependencies(document.Dependencies, editor);
             editor.SetStatusDate(ReadTime(document.StatusDate) is { } statusDate ? Resolve(statusDate, editor.Work, true) : null);
+            editor.SetSchedulingDirection(String.Equals(document.SchedulingDirection, "backward", StringComparison.OrdinalIgnoreCase) ? GanttSchedulingDirection.Backward : GanttSchedulingDirection.Forward);
             editor.Complete();
             return (editor.Build(version), issues.ToImmutable());
         }
@@ -286,6 +292,9 @@ internal static class GanttJsonFormat
             _ when String.Equals(name, "ed", StringComparison.OrdinalIgnoreCase) => GanttLagUnit.CalendarDays,
             _ when String.Equals(name, "h", StringComparison.OrdinalIgnoreCase) => GanttLagUnit.WorkingHours,
             _ when String.Equals(name, "m", StringComparison.OrdinalIgnoreCase) => GanttLagUnit.WorkingMinutes,
+            _ when String.Equals(name, "w", StringComparison.OrdinalIgnoreCase) => GanttLagUnit.WorkingWeeks,
+            _ when String.Equals(name, "mo", StringComparison.OrdinalIgnoreCase) => GanttLagUnit.WorkingMonths,
+            _ when String.Equals(name, "%", StringComparison.Ordinal) => GanttLagUnit.Percent,
             _ => null
         };
 
@@ -840,6 +849,7 @@ internal static class GanttJsonFormat
                 {
                     _ when String.Equals(json.Mode, "manual", StringComparison.OrdinalIgnoreCase) => GanttTaskMode.Manual,
                     _ when String.Equals(json.Mode, "asSoonAsPossible", StringComparison.OrdinalIgnoreCase) => GanttTaskMode.AsSoonAsPossible,
+                    _ when String.Equals(json.Mode, "asLateAsPossible", StringComparison.OrdinalIgnoreCase) => GanttTaskMode.AsLateAsPossible,
                     _ => GanttTaskMode.Auto
                 },
                 Constraint = constraint,

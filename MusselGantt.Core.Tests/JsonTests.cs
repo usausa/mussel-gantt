@@ -58,7 +58,7 @@ public sealed class JsonTests
         var json = gantt.ToJson();
 
         Assert.Equal(
-            """{"format":"mussel-gantt","version":4,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02T08:00","finish":"2026-11-03T17:00","parent":"g"},{"id":"b","name":"b","start":"2026-11-04T08:00","finish":"2026-11-04T17:00"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
+            """{"format":"mussel-gantt","version":5,"tasks":[{"id":"g","name":"g"},{"id":"a","name":"a","start":"2026-11-02T08:00","finish":"2026-11-03T17:00","parent":"g"},{"id":"b","name":"b","start":"2026-11-04T08:00","finish":"2026-11-04T17:00"}],"dependencies":[{"predecessor":"a","successor":"b"}],"resources":[]}""",
             json);
     }
 
@@ -81,7 +81,7 @@ public sealed class JsonTests
     [InlineData("""{"format":"other","version":1}""")]
     [InlineData("""{"format":"mussel-gantt"}""")]
     [InlineData("""{"format":"mussel-gantt","version":0}""")]
-    [InlineData("""{"format":"mussel-gantt","version":5}""")]
+    [InlineData("""{"format":"mussel-gantt","version":6}""")]
     public void DocumentsThatAreNotChartsThrowWithoutChange(string json)
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)));
@@ -204,7 +204,7 @@ public sealed class JsonTests
               {"predecessor":"b","successor":"b"},
               {"predecessor":"g","successor":"a"},
               {"predecessor":"b","successor":"c","type":"XX"},
-              {"predecessor":"b","successor":"c","unit":"w"},
+              {"predecessor":"b","successor":"c","unit":"y"},
               {"predecessor":"b","successor":"c"},
               {"predecessor":"c","successor":"b"},
               {"predecessor":"c","successor":"g","type":"FF"},
@@ -295,14 +295,15 @@ public sealed class JsonTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public void OlderVersionsAreReadAndSavedAsVersionFour(int version)
+    [InlineData(4)]
+    public void OlderVersionsAreReadAndSavedAsVersionFive(int version)
     {
         var gantt = new Gantt();
 
         var issues = gantt.LoadJson($$"""{"format":"mussel-gantt","version":{{version}},"tasks":[{"id":"a","start":"2026-11-02","finish":"2026-11-02"}]}""");
 
         Assert.Empty(issues);
-        Assert.StartsWith("""{"format":"mussel-gantt","version":4,"tasks":[{"id":"a","start":"2026-11-02T08:00","finish":"2026-11-02T17:00"}""", gantt.ToJson(), StringComparison.Ordinal);
+        Assert.StartsWith("""{"format":"mussel-gantt","version":5,"tasks":[{"id":"a","start":"2026-11-02T08:00","finish":"2026-11-02T17:00"}""", gantt.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -378,7 +379,7 @@ public sealed class JsonTests
     public void DataWithoutATypeStaysAsJson()
     {
         var gantt = new Gantt();
-        const string json = """{"format":"mussel-gantt","version":4,"tasks":[{"id":"a","start":"2026-11-02T08:00","finish":"2026-11-02T17:00","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
+        const string json = """{"format":"mussel-gantt","version":5,"tasks":[{"id":"a","start":"2026-11-02T08:00","finish":"2026-11-02T17:00","data":{"any":[1,2]}}],"dependencies":[],"resources":[]}""";
 
         gantt.LoadJson(json);
 

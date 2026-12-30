@@ -18,11 +18,13 @@ internal sealed class LinkMarkers
 {
     private const int CriticalKind = 6;
 
+    private const string ArrowClass = "mussel-gantt-arrow";
+
     private static readonly string[] Kinds = [string.Empty, "bad", "predecessor", "predecessor-slack", "successor", "successor-slack", "critical"];
 
     private static readonly string[] Classes =
     [
-        "mussel-gantt-arrow",
+        ArrowClass,
         "mussel-gantt-arrow mussel-gantt-arrow-bad",
         "mussel-gantt-arrow mussel-gantt-arrow-predecessor",
         "mussel-gantt-arrow mussel-gantt-arrow-predecessor mussel-gantt-arrow-slack",
@@ -32,6 +34,8 @@ internal sealed class LinkMarkers
     ];
 
     private readonly string[] urls = new string[Kinds.Length];
+
+    private readonly Dictionary<string, (string Url, string Id, string Class)> named = new(StringComparer.Ordinal);
 
     public LinkMarkers(Func<string, string> id, bool path, bool critical)
     {
@@ -58,6 +62,21 @@ internal sealed class LinkMarkers
         LinkLook.Critical or LinkLook.CriticalDimmed => CriticalKind,
         _ => (int)look
     }];
+
+    public string UrlOf(LinkLook look, string? names) =>
+        (names is not null) && (look is LinkLook.Plain or LinkLook.Dimmed) ? NamedOf(names).Url : UrlOf(look);
+
+    public (string Url, string Id, string Class) NamedOf(string names)
+    {
+        if (!named.TryGetValue(names, out var marker))
+        {
+            var id = $"{Defs[0].Id}.{names.Replace(' ', '.')}";
+            marker = ($"url(#{id})", id, $"{ArrowClass} {names}");
+            named[names] = marker;
+        }
+
+        return marker;
+    }
 }
 
 internal sealed class TaskPathView

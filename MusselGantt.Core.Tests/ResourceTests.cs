@@ -144,7 +144,7 @@ public sealed class ResourceTests
     {
         const int depth = 100_000;
         var task = Task("t", Nov(2), Nov(2)) with { Assignments = [new($"r{depth - 1}")] };
-        var snapshot = new GanttSnapshot(1, [task], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}", ParentId = i == 0 ? null : $"r{i - 1}" })], Internal.CalendarIndex.Default, null);
+        var snapshot = new GanttSnapshot(1, [task], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}", ParentId = i == 0 ? null : $"r{i - 1}" })], Internal.CalendarIndex.Default, null, GanttSchedulingDirection.Forward);
 
         Assert.Equal(Load(8, 8, false), snapshot.GetResourceLoad("r0", At(Nov(2), 0), At(Nov(3), 0)));
     }
@@ -180,7 +180,7 @@ public sealed class ResourceTests
     public async Task TheParentsOfALongChainAreCheckedInOnePass()
     {
         const int depth = 200_000;
-        var snapshot = new GanttSnapshot(1, [], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}" })], Internal.CalendarIndex.Default, null);
+        var snapshot = new GanttSnapshot(1, [], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}" })], Internal.CalendarIndex.Default, null, GanttSchedulingDirection.Forward);
         var editor = new Internal.SnapshotEditor(snapshot, null);
         GanttResource[] chain = [.. Enumerable.Range(1, depth - 1).Reverse().Select(static i => new GanttResource { Id = $"r{i}", ParentId = $"r{i - 1}" })];
 

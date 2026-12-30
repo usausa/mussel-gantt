@@ -22,7 +22,9 @@ public sealed record GanttTexts
             [GanttReasonKind.TooLarge] = "The image is too large for the browser to draw.",
             [GanttReasonKind.FixedByConstraint] = "This task's date is fixed by its constraint.",
             [GanttReasonKind.FixedByMode] = "The start date can't be changed because the task mode is As Soon As Possible.",
-            [GanttReasonKind.AlreadyAssigned] = "'{0}' is already assigned to this task."
+            [GanttReasonKind.AlreadyAssigned] = "'{0}' is already assigned to this task.",
+            [GanttReasonKind.FinishFixedByMode] = "The finish date can't be changed because the task mode is As Late As Possible.",
+            [GanttReasonKind.DependencyTypeNotAllowed] = "{0} dependencies can't be created."
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
@@ -146,7 +148,8 @@ public sealed record GanttTexts
         {
             [GanttTaskMode.Auto] = "Auto Scheduled",
             [GanttTaskMode.Manual] = "Manually Scheduled",
-            [GanttTaskMode.AsSoonAsPossible] = "As Soon As Possible"
+            [GanttTaskMode.AsSoonAsPossible] = "As Soon As Possible",
+            [GanttTaskMode.AsLateAsPossible] = "As Late As Possible"
         },
         ConstraintTypes = new Dictionary<GanttConstraintType, string>
         {
@@ -174,6 +177,7 @@ public sealed record GanttTexts
         MissedDeadlineFormat = "{0} (missed by {1})",
         ScheduleReasonsFormat = "Scheduling factors: {0}",
         ChildReasonFormat = "{0} ({1})",
+        SuccessorReasonFormat = "{0} (successor)",
         StartedReasonText = "In progress",
         CellInputLabel = "Cell input",
         UnreadCellsFormat = "Cells that couldn't be read: {0}",
@@ -194,6 +198,8 @@ public sealed record GanttTexts
         CalendarDayUnit = "ed",
         WorkingHourUnit = "h",
         WorkingMinuteUnit = "m",
+        WorkingWeekUnit = "w",
+        WorkingMonthUnit = "mo",
         ListSeparator = ",",
         ListSeparators = [",", ";"],
         DateWithDayFormat = "{1} {0}",
@@ -246,6 +252,8 @@ public sealed record GanttTexts
     public string? ScheduleReasonsFormat { get; init; }
 
     public string? ChildReasonFormat { get; init; }
+
+    public string? SuccessorReasonFormat { get; init; }
 
     public string? StartedReasonText { get; init; }
 
@@ -304,6 +312,10 @@ public sealed record GanttTexts
     public string? WorkingHourUnit { get; init; }
 
     public string? WorkingMinuteUnit { get; init; }
+
+    public string? WorkingWeekUnit { get; init; }
+
+    public string? WorkingMonthUnit { get; init; }
 
     public string? ListSeparator { get; init; }
 

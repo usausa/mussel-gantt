@@ -90,9 +90,7 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, int Level, bo
 
     public int Progress { get; init; }
 
-    public bool Manual { get; init; }
-
-    public bool Asap { get; init; }
+    public GanttTaskMode Mode { get; init; }
 
     public string Notes { get; init; } = string.Empty;
 

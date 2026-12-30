@@ -5,6 +5,8 @@ using System.Collections.Immutable;
 
 internal sealed class CalendarIndex
 {
+    private const int WeeksPerMonth = 4;
+
     private readonly Dictionary<string, GanttCalendar> calendars;
 
     private readonly Dictionary<string, WorkCalendar> works;
@@ -58,6 +60,14 @@ internal sealed class CalendarIndex
     public bool Contains(string? id) => (id is not null) && calendars.ContainsKey(id);
 
     public WorkCalendar Of(string? id) => (id is not null) && works.TryGetValue(id, out var work) ? work : ProjectWork;
+
+    public GanttLag LagOf(GanttLag lag, WorkCalendar predecessorWork, GanttTask predecessor) => lag.Unit switch
+    {
+        GanttLagUnit.WorkingWeeks => new GanttLag(lag.Value * ProjectWork.DaysPerWeek),
+        GanttLagUnit.WorkingMonths => new GanttLag(lag.Value * WeeksPerMonth * ProjectWork.DaysPerWeek),
+        GanttLagUnit.Percent => new GanttLag(lag.Value * ScheduleRules.Duration(predecessorWork, predecessor) / 100),
+        _ => lag
+    };
 
     public WorkCalendar WorkOf(GanttTask task, bool group, IReadOnlyDictionary<string, GanttResource> resources)
     {

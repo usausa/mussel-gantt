@@ -7,7 +7,7 @@ internal sealed class SnapshotDraft : IElementReader
 {
     private const GanttChangeParts WorkParts = GanttChangeParts.Calendar | GanttChangeParts.Assignments;
 
-    private const GanttChangeParts TotalsParts = GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Kind | WorkParts;
+    private const GanttChangeParts TotalsParts = GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Kind | GanttChangeParts.Mode | GanttChangeParts.Constraint | WorkParts;
 
     private const GanttChangeParts ViolationParts = GanttChangeParts.Kind | GanttChangeParts.Constraint | WorkParts;
 
@@ -43,6 +43,7 @@ internal sealed class SnapshotDraft : IElementReader
         Resources = index.Resources;
         Calendars = source.CalendarIndex;
         StatusDate = source.StatusDate;
+        Direction = source.SchedulingDirection;
         order = index.Links.Next;
     }
 
@@ -53,6 +54,7 @@ internal sealed class SnapshotDraft : IElementReader
         Resources = parent.Resources;
         Calendars = parent.Calendars;
         StatusDate = parent.StatusDate;
+        Direction = parent.Direction;
         order = parent.order;
     }
 
@@ -63,6 +65,8 @@ internal sealed class SnapshotDraft : IElementReader
     public CalendarIndex Calendars { get; private set; }
 
     public DateTime? StatusDate { get; set; }
+
+    public GanttSchedulingDirection Direction { get; set; }
 
     public GanttTask? Find(string id) => Tasks.Find(id)?.Task;
 
@@ -76,6 +80,7 @@ internal sealed class SnapshotDraft : IElementReader
         Resources = branch.Resources;
         Calendars = branch.Calendars;
         StatusDate = branch.StatusDate;
+        Direction = branch.Direction;
         order = branch.order;
         moves.AddRange(branch.moves);
         linked.AddRange(branch.linked);
@@ -291,6 +296,13 @@ internal sealed class SnapshotDraft : IElementReader
         foreach (var slot in suspects)
         {
             Collect(slot, leaves, seen);
+            foreach (var link in Tasks.At(slot) is { } node ? node.Outgoing.Items : [])
+            {
+                if (link.Dependency.Lag.Unit == GanttLagUnit.Percent)
+                {
+                    Collect(link.To, leaves, seen);
+                }
+            }
         }
 
         foreach (var slot in dated)
@@ -344,7 +356,7 @@ internal sealed class SnapshotDraft : IElementReader
         var result = new SnapshotIndex(tasks, rows, links, Resources, Calendars);
         ownsResources = false;
         result.Inherit(index, assigned.Count <= AssignedLimit ? assigned : null, recheckedAll ? null : rechecked);
-        return new GanttSnapshot(version, items, links.Items, Resources.Items, Calendars, StatusDate, result);
+        return new GanttSnapshot(version, items, links.Items, Resources.Items, Calendars, StatusDate, Direction, result);
     }
 
     private ImmutableArray<GanttTask> Written(ImmutableArray<GanttTask> items, RowTable rows, TaskTable tasks, bool owned)

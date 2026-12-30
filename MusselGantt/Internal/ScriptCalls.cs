@@ -140,6 +140,8 @@ internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool D
     public bool Assigns { get; init; }
 
     public bool SingleDayBars { get; init; }
+
+    public int DependencyTypes { get; init; }
 }
 
 internal sealed record ScriptInitial(ScriptState State, ScriptCalendar Calendar, IReadOnlyDictionary<string, ScriptCalendar> TaskCalendars, IReadOnlyList<string> Resources, IReadOnlyList<string> CalendarNames, ScriptTexts Texts, IReadOnlyList<ScriptCommand> Commands);

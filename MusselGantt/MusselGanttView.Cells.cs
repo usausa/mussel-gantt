@@ -616,6 +616,7 @@ public sealed partial class MusselGanttView
             case GanttColumnKind.Predecessors:
             {
                 var (dependencies, reason) = TextFormats.ReadPredecessors(current, task.Id, text, Numbering, language);
+                reason ??= dependencies.Select(CheckType).FirstOrDefault(static x => x is not null);
                 if (reason is null)
                 {
                     editor.SetPredecessors(task.Id, dependencies);

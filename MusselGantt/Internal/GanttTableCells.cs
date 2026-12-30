@@ -370,8 +370,7 @@ internal sealed class GanttTableCells : ComponentBase
 
     private void AddMode(RenderTreeBuilder builder)
     {
-        var data = Data;
-        if (!data.Manual && !data.Asap)
+        if (ModeMarks.Of(Data.Mode) is not { } mark)
         {
             return;
         }
@@ -381,7 +380,7 @@ internal sealed class GanttTableCells : ComponentBase
         builder.AddAttribute(82, "viewBox", "0 0 16 16");
         builder.AddAttribute(83, "aria-hidden", "true");
         builder.OpenElement(84, "path");
-        builder.AddAttribute(85, "d", data.Manual ? ModeMarks.Pin : ModeMarks.Asap);
+        builder.AddAttribute(85, "d", mark);
         builder.CloseElement();
         builder.CloseElement();
     }

@@ -41,6 +41,7 @@ public sealed class GanttChangedEventArgs : EventArgs
         UpdatedResources = [.. resourceParts.Keys];
         CalendarChanged = changes.CalendarChanged;
         StatusDateChanged = changes.StatusDateChanged;
+        SchedulingDirectionChanged = changes.SchedulingDirectionChanged;
     }
 
     public GanttSnapshot Before { get; }
@@ -72,6 +73,8 @@ public sealed class GanttChangedEventArgs : EventArgs
     public bool CalendarChanged { get; }
 
     public bool StatusDateChanged { get; }
+
+    public bool SchedulingDirectionChanged { get; }
 
     public bool IsReset { get; init; }
 

@@ -274,6 +274,7 @@ internal sealed class BindingHub(Gantt gantt)
         var editor = new SnapshotEditor(GanttSnapshot.Empty, Gantt.DataType);
         editor.SetCalendars(current.Calendars, current.Calendar.Id);
         editor.SetStatusDate(current.StatusDate);
+        editor.SetSchedulingDirection(current.SchedulingDirection);
         var resources = Resources?.Read(current) ?? [.. current.Resources];
         foreach (var resource in resources)
         {

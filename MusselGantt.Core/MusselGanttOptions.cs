@@ -42,6 +42,8 @@ public sealed class MusselGanttOptions
             Culture = gregorian,
             WorkingHourUnit = Find(culture, static x => x.WorkingHourUnit) ?? "h",
             WorkingMinuteUnit = Find(culture, static x => x.WorkingMinuteUnit) ?? "m",
+            WorkingWeekUnit = Find(culture, static x => x.WorkingWeekUnit) ?? "w",
+            WorkingMonthUnit = Find(culture, static x => x.WorkingMonthUnit) ?? "mo",
             MonthDayPattern = DateTexts.MonthDayPattern(gregorian),
             DateWithDayFormat = Find(culture, static x => x.DateWithDayFormat) ?? "{0}",
             YearFormat = Find(culture, static x => x.YearFormat) ?? "{0}",

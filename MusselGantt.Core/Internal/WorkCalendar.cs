@@ -167,6 +167,8 @@ internal sealed class WorkCalendar
         return DateOnly.FromDayNumber(DayOfIndex(index));
     }
 
+    public int DaysPerWeek => (int)blockDays[7];
+
     public ReadOnlySpan<int> ExceptionDays => exceptionDays;
 
     public IEnumerable<GanttCalendarDay> SpecifiedDays => days.Values;
@@ -215,17 +217,7 @@ internal sealed class WorkCalendar
 
     public DateTime AddTime(DateTime time, long ticks, TimeSide side) => At(Ticks(time) + ticks, Resolve(time, side));
 
-    public DateTime AddElapsed(DateTime time, double count, TimeSide side)
-    {
-        var ticks = Math.Round(count * TimeSpan.TicksPerDay, MidpointRounding.AwayFromZero);
-        var result = time.Ticks + ticks;
-        if (Double.IsNaN(result) || (result < 0) || (result >= DateTime.MaxValue.Ticks))
-        {
-            throw Dates.OutOfRange();
-        }
-
-        return Snap(new DateTime((long)result), side);
-    }
+    public DateTime AddElapsed(DateTime time, double count, TimeSide side) => Snap(Dates.AddElapsed(time, count), side);
 
     public DateTime AtDays(double position, TimeSide side)
     {

@@ -330,7 +330,8 @@ public sealed partial class MusselGanttView
             ByResource = ByResource,
             Drops = Drops,
             Assigns = Assigns,
-            SingleDayBars = SingleDayBars
+            SingleDayBars = SingleDayBars,
+            DependencyTypes = (int)AllowedDependencyTypes
         };
     }
 

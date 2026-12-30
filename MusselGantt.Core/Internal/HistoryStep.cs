@@ -9,10 +9,10 @@ internal sealed record TaskState(GanttTask Task, int Level, NodeList<int> Siblin
 
 internal sealed record LinkState(GanttDependency Dependency, long Order);
 
-internal sealed record HistorySide(TaskNumbers Numbers, ImmutableArray<GanttResource> Resources, CalendarIndex Calendars, DateTime? StatusDate)
+internal sealed record HistorySide(TaskNumbers Numbers, ImmutableArray<GanttResource> Resources, CalendarIndex Calendars, DateTime? StatusDate, GanttSchedulingDirection Direction)
 {
     public static HistorySide Of(GanttSnapshot snapshot) =>
-        new(snapshot.Index.Tasks.Numbers, snapshot.Resources, snapshot.CalendarIndex, snapshot.StatusDate);
+        new(snapshot.Index.Tasks.Numbers, snapshot.Resources, snapshot.CalendarIndex, snapshot.StatusDate, snapshot.SchedulingDirection);
 }
 
 internal sealed record HistoryStep(
@@ -30,7 +30,7 @@ internal sealed record HistoryStep(
         var tasks = TasksOf(before.Index, after.Index, KeysOf(changes.Select(static x => x.Tasks)));
         var links = LinksOf(before.Index.Tasks, after.Index.Tasks, KeysOf(changes.Select(static x => x.Dependencies)).Keys);
         var resources = ResourcesOf(before, after, KeysOf(changes.Select(static x => x.Resources)));
-        return tasks.IsEmpty && links.IsEmpty && resources.IsEmpty && SnapshotContent.SameCalendars(before, after) && (before.StatusDate == after.StatusDate)
+        return tasks.IsEmpty && links.IsEmpty && resources.IsEmpty && SnapshotContent.SameCalendars(before, after) && (before.StatusDate == after.StatusDate) && (before.SchedulingDirection == after.SchedulingDirection)
             ? null
             : new HistoryStep(HistorySide.Of(before), HistorySide.Of(after), tasks, links, resources, [.. targets.Distinct(StringComparer.Ordinal)]);
     }

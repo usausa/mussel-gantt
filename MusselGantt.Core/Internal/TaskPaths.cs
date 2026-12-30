@@ -41,10 +41,10 @@ internal static class TaskPaths
         };
     }
 
-    public static bool[] Following(GanttSnapshot snapshot, List<int> leaves)
+    public static bool[] Following(GanttSnapshot snapshot, List<int> leaves, bool forward)
     {
-        var reached = Walk(snapshot, leaves, new bool[snapshot.Tasks.Length], [], true);
-        return [.. Enumerable.Range(0, snapshot.Tasks.Length).Select(x => reached[2 * x])];
+        var reached = Walk(snapshot, leaves, new bool[snapshot.Tasks.Length], [], forward);
+        return [.. Enumerable.Range(0, snapshot.Tasks.Length).Select(x => reached[(2 * x) + (forward ? 0 : 1)])];
     }
 
     public static IEnumerable<int> Leaves(GanttSnapshot snapshot, int row)
@@ -75,7 +75,7 @@ internal static class TaskPaths
         {
             foreach (var link in snapshot.IncomingAt(node))
             {
-                if (TightBound(snapshot, link.Dependency, snapshot.RowOf(link.From), leaf) is { } tight)
+                if (TightBound(snapshot, link, leaf) is { } tight)
                 {
                     links.Add((link, tight.End, tight.Bound));
                 }
@@ -83,6 +83,41 @@ internal static class TaskPaths
         }
 
         return links;
+    }
+
+    public static List<(GanttLink Link, GanttTaskEnd End, DateTime Bound)> HoldingLinks(GanttSnapshot snapshot, int leaf)
+    {
+        var links = new List<(GanttLink Link, GanttTaskEnd End, DateTime Bound)>();
+        var task = snapshot.Tasks[leaf];
+        var starting = (snapshot.SchedulingDirection == GanttSchedulingDirection.Forward) && (task.Mode == GanttTaskMode.AsLateAsPossible);
+        for (var node = leaf; node >= 0; node = snapshot.ParentAt(node))
+        {
+            foreach (var link in snapshot.OutgoingAt(node))
+            {
+                var fromFinish = ScheduleRules.IsFromFinish(link.Dependency.Type);
+                if (((node == leaf) || fromFinish || starting) && Leaves(snapshot, snapshot.RowOf(link.To)).Any(x => IsHolding(snapshot, link, leaf, x)))
+                {
+                    links.Add((link, fromFinish ? GanttTaskEnd.Finish : GanttTaskEnd.Start, fromFinish ? task.Finish : task.Start));
+                }
+            }
+        }
+
+        return links;
+    }
+
+    private static bool IsHolding(GanttSnapshot snapshot, GanttLink link, int leaf, int follower)
+    {
+        var task = snapshot.Tasks[follower];
+        var work = snapshot.WorkAt(leaf);
+        try
+        {
+            var anchor = ScheduleRules.LatestAnchor(snapshot.LagWorkOf(task), snapshot.WorkAt(follower), link.Dependency.Type, snapshot.Index.LagOf(link), task.Kind == GanttTaskKind.Milestone, task.Start, task.Finish);
+            return work.Compare(snapshot.Tasks[leaf].Start, ScheduleRules.LatestStart(work, snapshot.Tasks[leaf], link.Dependency.Type, anchor)) == 0;
+        }
+        catch (GanttException)
+        {
+            return false;
+        }
     }
 
     private static ImmutableArray<GanttTask> Tasks(GanttSnapshot snapshot, Func<int, bool> include)
@@ -217,7 +252,7 @@ internal static class TaskPaths
 
                     foreach (var follower in Leaves(snapshot, successor))
                     {
-                        if (!Movable(snapshot, follower) || (TightBound(snapshot, link.Dependency, node, follower) is null))
+                        if (!Movable(snapshot, follower) || (TightBound(snapshot, link, follower) is null))
                         {
                             continue;
                         }
@@ -257,13 +292,13 @@ internal static class TaskPaths
             ? snapshot.Tasks[leaf].Finish == snapshot.Tasks[group].Finish
             : snapshot.Tasks[leaf].Start == snapshot.Tasks[group].Start;
 
-    private static (GanttTaskEnd End, DateTime Bound)? TightBound(GanttSnapshot snapshot, GanttDependency dependency, int predecessor, int leaf)
+    public static (GanttTaskEnd End, DateTime Bound)? TightBound(GanttSnapshot snapshot, GanttLink link, int leaf)
     {
         var task = snapshot.Tasks[leaf];
         try
         {
             var work = snapshot.WorkAt(leaf);
-            var (end, bound) = ScheduleRules.Bound(snapshot.LagWorkOf(task), work, dependency, snapshot.Tasks[predecessor], task);
+            var (end, bound) = ScheduleRules.Bound(snapshot.LagWorkOf(task), work, link.Dependency.Type, snapshot.Index.LagOf(link), snapshot.Index.Tasks[link.From].Task, task);
             return work.Compare(end == GanttTaskEnd.Start ? task.Start : task.Finish, bound) == 0 ? (end, bound) : null;
         }
         catch (GanttException)

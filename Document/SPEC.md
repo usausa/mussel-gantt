@@ -21,7 +21,7 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Project calendar, task calendar, resource calendar | The calendar of the whole schedule, and the ones a task or a resource points to. A task without one uses the project calendar |
 | Working time | The times of a day when work is done, as the calendar decides (8:00 to 12:00 and 13:00 to 17:00 by default) |
 | Working day, non-working day | The days with and without working time |
-| Automatic task, manual task | An automatic task moves when it is pushed. A task that starts as soon as possible also comes back when its predecessors move earlier. A manual task does not move, and shows as a violation when it does not meet a dependency |
+| Automatic task, manual task | An automatic task moves when it is pushed. A task that starts as soon as possible also comes back when its predecessors move earlier, and one that starts as late as possible follows its successors. A manual task does not move, and shows as a violation when it does not meet a dependency |
 | Push | Moving a successor whose dependency is no longer met until the dependency is met |
 | Violation | Dates that do not meet a dependency or a constraint. They happen to manual tasks, tasks with progress, and tasks a constraint holds |
 | Constraint | A date rule of a task without children: its start or finish no earlier than, no later than, or on a date (the constraints of MS Project). It wins over dependencies |
@@ -95,13 +95,13 @@ The view takes its size from its parent element. The splitter between the table 
 
 ## 🧱 Model
 
-A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with the project calendar, the status date and the current snapshot. All the elements are immutable records, and fields that hold lists (the assignments of a task, and the working times, days of the week and date entries of a calendar) are also compared by their contents for equality.
+A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with the project calendar, the status date, the scheduling direction and the current snapshot. All the elements are immutable records, and fields that hold lists (the assignments of a task, and the working times, days of the week and date entries of a calendar) are also compared by their contents for equality.
 
 ### Elements
 
 | Element | Holds |
 |---|---|
-| Task (`GanttTask`) | ID, name, kind (task or milestone), start, finish, deadline, progress, mode (automatic, manual or as soon as possible), constraint, parent, notes, color, assignments (resources with units), calendar, ignore resource calendars, data |
+| Task (`GanttTask`) | ID, name, kind (task or milestone), start, finish, deadline, progress, mode (automatic, manual, as soon as possible or as late as possible), constraint, parent, notes, color, assignments (resources with units), calendar, ignore resource calendars, data |
 | Dependency (`GanttDependency`) | The IDs of the predecessor and successor tasks, the dependency type, the lag |
 | Resource (`GanttResource`) | ID, name, color, calendar, maximum units, parent |
 | Calendar (`GanttCalendar`) | ID, name, base calendar, working times, the working times of days of the week, the date entries |
@@ -109,6 +109,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 - Task, resource and calendar IDs are non-empty strings, unique among the tasks, among the resources and among the calendars. When the app gives none, the Gantt makes one of 16 random hexadecimal digits. IDs never change
 - Dependencies have no ID. They are looked up by the pair of predecessor and successor
 - The status date is the time at which progress is checked, and is optional. How its line is drawn is in Timeline
+- The scheduling direction (`SchedulingDirection`) is `Forward` (from the start) or `Backward` (from the finish), and `Forward` by default. Planning from the finish in Scheduling tells what it changes
 - Durations, row numbers, WBS numbers and states are not stored. They come from the other fields (Queries)
 
 ### Tasks
@@ -119,7 +120,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 - A milestone starts and finishes at the same time, and its duration is 0. It has no children. Showing a task with a duration as a mark is added later, when needed
 - Progress is an integer from 0 to 100 (% complete). The state is not started at 0, in progress from 1 to 99, and complete at 100
 - The deadline is a time, and optional. It moves no task, but counts in the late finish (Critical path and slack in Dependency lines). A group has its own, not one from its children. A task whose finish is after its deadline misses it (Drawing bars)
-- A task is automatic, manual or as soon as possible, and automatic by default. How each behaves is in Scheduling
+- A task is automatic, manual, as soon as possible or as late as possible, and automatic by default. How each behaves is in Scheduling
 - The constraint is a type and a time, and optional (Constraints in Scheduling). A group cannot take one, and a task that becomes a group keeps its constraint, which does nothing while it is a group
 - Notes are text that can hold line breaks
 - The color is a CSS color string, and is optional. Which color a task is drawn in is in Colors
@@ -141,7 +142,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 - There is only one dependency between the same two tasks
 - A dependency that makes a cycle cannot be added, and neither can a change of parents that makes one. How cycles are counted is in Scheduling
 - The dependency types are FS, SS, FF and SF
-- A lag is a value, fractions included, and a unit. The units are working days, calendar days, working hours and working minutes (`d`, `ed`, `h` and `m` in MS Project), and a negative value is a lead. There are no units of weeks, months or a percentage of the predecessor's duration (added later, when needed)
+- A lag is a value, fractions included, and a unit. The units are working days, calendar days, working hours, working minutes, weeks, months and a percentage of the predecessor's duration (`d`, `ed`, `h`, `m`, `w`, `mo` and `%` in MS Project), and a negative value is a lead
 
 ### Resources
 
@@ -171,7 +172,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 ### Snapshots and changes
 
 - `Gantt.Snapshot` is the current snapshot (`GanttSnapshot`). It is immutable and can be read from any thread. Each change makes a new snapshot that shares the unchanged elements with the previous one. Its number (`Version`) grows by 1 with each change
-- Only the methods of `Gantt` change a Gantt: add, delete and replace tasks, dependencies and resources, change dates and progress, change parents and the order, rename IDs, and change the calendars and the status date. `Replace` takes an element made with `with`. A binding writes through the same methods (Binding to app objects)
+- Only the methods of `Gantt` change a Gantt: add, delete and replace tasks, dependencies and resources, change dates and progress, change parents and the order, rename IDs, and change the calendars, the status date and the scheduling direction. `Replace` takes an element made with `with`. A binding writes through the same methods (Binding to app objects)
 - Writing to a `Gantt` is not thread-safe. A Gantt passed to a view is written from the synchronization context of the view (`InvokeAsync`)
 - One call is one change. Dependent changes (pushed successors, the descendants and dependencies of deleted tasks, the assignments and children of deleted resources, the tasks and resources of deleted calendars) are in the same change. The changes inside `BeginUpdate` become one change when the outermost scope ends. A call or a scope that leaves the Gantt as it was (a start held at its constraint date, for example) is no change: there is no new snapshot, no `Gantt.Changed` and no step in the history
 - Writing checks the following, and throws without changing the snapshot when one fails
@@ -190,7 +191,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 
 | Event | When | Content |
 |---|---|---|
-| `Gantt.Changed` | Once after each change, whatever its origin | The snapshots before and after, the origin, the tag, the changed elements (added, deleted and changed tasks, dependencies and resources), what changed (dates, progress, name, kind, automatic or manual, parent and order, notes, color, assignments, data, deadline, constraint, calendar, dependency type and lag, maximum units), and whether the calendars and the status date changed |
+| `Gantt.Changed` | Once after each change, whatever its origin | The snapshots before and after, the origin, the tag, the changed elements (added, deleted and changed tasks, dependencies and resources), what changed (dates, progress, name, kind, automatic or manual, parent and order, notes, color, assignments, data, deadline, constraint, calendar, dependency type and lag, maximum units), and whether the calendars, the status date and the scheduling direction changed |
 | `…ing` of the view | Before a user operation is written | What will be written (the values before and after, pushes and parent roll-ups included). `Cancel` stops it (Commit and validation) |
 | `…ed` of the view | After a user operation is written | What was written |
 
@@ -240,13 +241,15 @@ Through the methods of a snapshot.
 |---|---|
 | An automatic task without children whose progress is 0 (a moving task) | When it is earlier than the earliest date its dependencies require, it is moved there (a push). When it is later, it stays (gaps are not closed) |
 | A task without children that starts as soon as possible, whose progress is 0 (a moving task too) | Always at the earliest date its dependencies and lower bounds (Constraints) require, so it also comes back when they move earlier. Without any of them, it stays |
+| A task without children that starts as late as possible, whose progress is 0 (a moving task too) | Always at the latest date its successors and upper bounds (Constraints) allow, so it follows them both ways. Without any of them, it stays (As late as possible) |
 | A manual task | Does not move. When it does not meet a dependency or a constraint, it stays as a violation |
 | A task whose progress is above 0 | Does not move, even when automatic. When it does not meet a dependency or a constraint, it stays as a violation |
 | A group | Computed from its descendants (Group roll-up) |
 
 - A moving task without dependencies and constraints is not moved by scheduling
+- This is the scheduling from the start (`Forward`). What changes with `Backward` is in Planning from the finish
 - A write that puts a moving task earlier than its dependencies and lower bounds allow (a drag, input, or a write of the app) puts it at the earliest date they allow
-- A task changed from manual to automatic or as soon as possible joins the pushing (as soon as possible goes to its earliest date at once). A task changed to manual keeps its dates
+- A task changed from manual to automatic, as soon as possible or as late as possible joins the scheduling (as soon as possible goes to its earliest date at once, and as late as possible to its latest). A task changed to manual keeps its dates
 
 ### Counting working time
 
@@ -270,6 +273,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 - The finish of a task and the next start of working time are the same point, so an FS successor with no lag starts at the next working time after the finish of its predecessor (Friday 17:00 to Monday 8:00), and the days stay as they were with dates (W(A, 1) then)
 - A milestone is a point in time. As a successor, it goes to A + lag, or to the next start of working time when that point is outside the working time
 - When the unit of the lag is calendar days, A + lag is the elapsed time of the lag (24 hours a day) after A, put on the working time on the side of the end (the next start for a start, the previous end for a finish)
+- A lag in weeks counts as the working days of a week of the project calendar for each week (5 with the default), and a lag in months as 4 weeks for each month. A lag in percent counts as that share of the duration of the predecessor in working days. These lags change with the project calendar and with the duration
 - A moving task with a lower limit on its finish keeps its duration, and is placed at the earliest start whose finish reaches the limit
 - When a group is the predecessor, its start and finish (computed from its descendants) are used
 - Only FS and SS can have a group as the successor. A dependency to a group works as a dependency to each of its descendant tasks
@@ -278,14 +282,15 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 
 | Type | Name | Rule |
 |---|---|---|
-| Lower bound | `StartNoEarlierThan`, `FinishNoEarlierThan` | The start (the finish) is on the date or later. It is one more lower bound beside the dependencies, and a moving task goes to the later of them |
+| Lower bound | `StartNoEarlierThan`, `FinishNoEarlierThan` | The start (the finish) is on the date or later. It is one more lower bound beside the dependencies, and a moving task goes to the later of them. A pull toward the start stops at the date |
 | Upper bound | `StartNoLaterThan`, `FinishNoLaterThan` | The start (the finish) is on the date or earlier. A push stops at the date, and the dependency that asks for more stays as a violation |
 | Fixed | `MustStartOn`, `MustFinishOn` | The start (the finish) is on the date. A push does not move the task, and the dependency stays as a violation |
 
 - A constraint wins over dependencies. Successors further on are pushed from the actual dates. An app that wants to refuse such commits refuses them in the validator or the before event
 - A write that puts a moving task before a lower bound or after an upper bound (a drag, input, or a write of the app) is held at the date. A write that moves the fixed end of a task with a fixed constraint (a move, changing that end, Alt+← and Alt+→) is refused (`FixedByConstraint`). The other end can be written
 - A task that starts as soon as possible refuses writes that move its start while it has a lower bound (a dependency or a lower constraint): a move, the start side, Alt+← and Alt+→, and the start cell (`FixedByMode`). The finish side can be written. To start it later, give it a later `StartNoEarlierThan` or a lag
-- Setting or changing a constraint, and adding a task with one, are writes: automatic and as soon as possible tasks move to meet it (a later lower bound moves the task later, and a task after an upper bound comes back). The date of a constraint changes only through the constraint columns and the API
+- A task that starts as late as possible refuses writes that move its finish while it has an upper bound (a dependency to a successor or an upper constraint) in the same way (`FinishFixedByMode`). The start side can be written
+- Setting or changing a constraint, and adding a task with one, are writes: automatic, as soon as possible and as late as possible tasks move to meet it (a later lower bound moves the task later, and a task after an upper bound comes back). The date of a constraint changes only through the constraint columns and the API
 - A constraint time outside the working time counts as the next start of working time for lower bounds and `MustStartOn`, and as the previous end for upper bounds and `MustFinishOn`, by the calendar of the task. Violations are judged against the time as written, and a fixed task on the moved time is not a violation
 - Manual tasks and tasks with progress keep their dates and only show constraint violations. A task changed from manual to automatic starts to follow its constraint, as with dependencies
 - The constraint of a task that became a group does nothing while it is a group
@@ -299,6 +304,23 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 - Deleting a task or a dependency places its successors again: tasks that start as soon as possible come back to the bounds that remain, and automatic tasks stay
 - Violations unrelated to the current write are not fixed. A method reschedules all the moving tasks, and the app calls it after loading, for example
 
+### As late as possible
+
+- The schedule is computed to the early side first, with tasks that start as late as possible counted at the earliest date their dependencies and lower bounds allow. Then these tasks go toward their successors, keeping their durations, to the latest date that keeps every dependency to a successor (those of their ancestor groups included) and the upper bound
+- When its predecessors leave no room, the task goes to its earliest date and pushes its successors. A task without predecessors and lower bounds gives way instead, and never pushes its successors
+- Successors that do not move (manual tasks and tasks with progress) count at their dates. The finish of the project is no bound, so a task without successors and an upper bound stays where it was placed
+- Changing the duration keeps the finish and moves the start
+- When a task that starts as late as possible is in a group whose start holds a successor (SS and SF), it goes no later than the successor allows, unless another task of the group already starts early enough
+
+### Planning from the finish
+
+- With `Backward`, a dependency that is not kept is met by moving the predecessor earlier (a pull) instead of the successor later. An automatic task that is already earlier stays (gaps are not closed). Lower bounds stop a pull as upper bounds stop a push, and constraints win over dependencies in both directions
+- A task that starts as late as possible is always at its latest date. A task that starts as soon as possible is placed last, at the earliest date its predecessors allow, and when that is later than its successors allow, the successors win and its predecessors are pulled
+- Changing the duration keeps the finish and moves the start, except for tasks with progress and tasks that start as soon as possible
+- A dependency from the start of a group (SS and SF) does not move the tasks of the group, and stays as a violation when it is not kept
+- A milestone pulled by a successor goes to the end of the working time before it (Friday 17:00 for a successor on Monday)
+- `SetSchedulingDirection` of the Gantt changes the direction and reschedules all the moving tasks in the same change and the same undo step. The direction is saved in the JSON, and undo, redo and loading do not reschedule
+
 ### Task and resource calendars
 
 - A task counts its working time by its own calendar (the project calendar without one) together with the calendars of its resources: only the time when its calendar works and at least one of its resources works (by the calendar of the resource, or the project calendar for a resource without one). Ignore resource calendars uses the task calendar alone, and so do the times when the two have nothing in common
@@ -309,7 +331,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 
 ### When a calendar changes
 
-- When the working time of an automatic or as soon as possible task changes (a calendar it uses changes, it points to another calendar, ignore resource calendars changes, its resources are replaced or added, or the calendar of one of them changes), its start goes to the working time of the new calendar, and its finish is placed again so that the duration counted with the old calendar in working days stays the same
+- When the working time of an automatic, as soon as possible or as late as possible task changes (a calendar it uses changes, it points to another calendar, ignore resource calendars changes, its resources are replaced or added, or the calendar of one of them changes), its start goes to the working time of the new calendar, and its finish is placed again so that the duration counted with the old calendar in working days stays the same. A task whose finish stays when its duration changes keeps its finish here too, and its start is placed again
 - Other tasks (manual tasks, milestones, tasks with a duration of 0, and tasks added by the same intake of the binding) keep their dates
 - Pushing runs after that. All of it is in the same change as the calendar change
 
@@ -335,9 +357,9 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 ### Limits
 
 - When a computed time is beyond the range of `DateTime`, the write throws without changing the snapshot
-- Lag values are from −9,999 to 9,999 days (the same length in hours and minutes: 239,976 hours), and durations from 0 to 9,999 days
+- Lag values are from −9,999 to 9,999 days (the same length in hours and minutes: 239,976 hours; weeks, months and percent have the same range of values), and durations from 0 to 9,999 days
 
-The critical path and the slack are described in Dependency lines, baselines and deadlines in Drawing bars, and the preview of pushes in Commit and validation. There is no as late as possible, since it would move whenever successors or the project finish move. Scheduling from the finish date and showing what decides a date are added later, when needed.
+The critical path and the slack are described in Dependency lines, baselines and deadlines in Drawing bars, and the preview of pushes in Commit and validation.
 
 ## 📋 Table
 
@@ -354,7 +376,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 | Predecessors | The list of predecessors (in the form `2FS+3d`) |
 | Resources | The names of the assigned resources. Units other than 100% follow the name as in MS Project (`Sato [50%]`) |
 | Progress | A small bar at the left, and the % at the right (the ! of delays before the %) |
-| Automatic or manual | A mark on manual tasks, and another on tasks that start as soon as possible |
+| Automatic or manual | A mark on manual tasks, another on tasks that start as soon as possible, and its mirror image on tasks that start as late as possible |
 | Notes | The first line of the notes |
 | Slack | The total slack in working days with the unit text (Critical path and slack in Dependency lines). Empty for completed tasks |
 | Baseline start, baseline finish | The dates of the task in the baseline, with the day of the week (Baseline and deadlines in Drawing bars). Empty without a baseline and for tasks added after it |
@@ -430,7 +452,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - When rows are moved away, deleted or cut, the siblings just above and just below are linked to each other, when both were linked finish-to-start to them
 - The lag stays on the dependency into the lower sibling, so inserting and removing rows leaves the dependencies as they were
 - Consecutive rows count as one, and those without a dependency between them are linked finish-to-start from the top. A group counts as one task, and its children are not linked. The other dependencies of the rows stay, and no dependency is added between two tasks that have one
-- When a new dependency would make a cycle, or the permissions of a task do not allow it, those dependencies stay as they were and only the rows change
+- When a new dependency would make a cycle, the permissions of a task do not allow it, or `AllowedDependencyTypes` has no finish-to-start, those dependencies stay as they were and only the rows change
 - The rows and the dependencies are one change and one undo step. Indent, outdent, typing in the empty row and the methods of the Gantt do not link
 
 ### Rows and the header
@@ -471,7 +493,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 | Predecessors | A list of predecessors | Predecessor format |
 | Resources | A list of names, each with units in brackets when not 100% (`Sato [50%]`). ▼ and Alt+Down open a list where several can be checked. The checks in the list follow the typed names, and checking keeps the units written | Split by the list separator (Languages), after the longest name of a resource that fits at each place, so a name with a separator in it (`Acme, Inc.`) stays one. Each name finds the first resource in the resource order with the same name, in any case and width. An unknown name adds a resource. Units are an integer of 0 or more in `[]` or full-width brackets, and `%` can be left out. A resource written without units keeps its units, and a new one gets 100. A whole text that matches a resource, brackets included (`Team [A]`), is a name. Units that cannot be read reject the cell, and add no resource |
 | Progress | A number | An integer from 0 to 100. The trailing `%` can be left out |
-| Automatic or manual | ▼ and Alt+Down open a list of automatic, manual and as soon as possible | As a list in MusselSheet |
+| Automatic or manual | ▼ and Alt+Down open a list of automatic, manual, as soon as possible and as late as possible | As a list in MusselSheet |
 | Notes | Text with line breaks. Alt+Enter adds a line break | As typed |
 | Deadline | A date. ▼ and Alt+Down open a calendar (at the deadline, or at the finish without one). Groups take one too | Date format. Clearing the cell removes the deadline |
 | Constraint type | ▼ and Alt+Down open a list. Groups take none | The name of the language or of English, or the abbreviation (`SNET`, `SNLT`, `FNET`, `FNLT`, `MSO`, `MFO`), in any case. A new type puts the date at the current start (start constraints) or finish (finish constraints), so the task does not move. The same type keeps the date. Clearing the cell removes the constraint with its date |
@@ -502,18 +524,18 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 
 - A number and a unit: `d` (working days), `h` (working hours), `m` (working minutes) or the unit texts of the language (Languages). Without a unit, the unit shown is used. Fractions are read (`0.5d`, `1.5h`). From 0 to 9,999 days (the same length in hours and minutes)
 - Hours and minutes become working time rounded to the minute. Days are counted by the working time of each day (Counting working time in Scheduling)
-- Entering 0 makes the task a milestone, with the finish at the start. Entering more than 0 on a milestone makes it an ordinary task again
+- Entering 0 makes the task a milestone at its start (at its finish when the finish is kept). Entering more than 0 on a milestone makes it an ordinary task again
 - Durations in weeks, months, calendar days (`ed`) or elapsed time, and estimated durations (`?`), are not read
 
 ### Predecessor format
 
-- `<number><type><lag>` items joined by the list separator. Examples: `2`, `3SS`, `5FS+2d`, `1.2FF-1d`, `4FS+1h`
+- `<number><type><lag>` items joined by the list separator. Examples: `2`, `3SS`, `5FS+2d`, `1.2FF-1d`, `4FS+1h`, `6FS+1w`, `7SS+50%`
 - The number is of the same kind as in the number column (row number or WBS number)
 - The type is FS, SS, FF or SF, in any case, and FS when left out
-- The lag is `+` or `-`, a number and a unit (`d`, `ed`, `h`, `m` or the unit texts of the language). Fractions are read. Without a unit it is in working days, and without a lag it is 0
+- The lag is `+` or `-`, a number and a unit (`d`, `ed`, `h`, `m`, `w`, `mo`, `%` or the unit texts of the language). Fractions are read. Without a unit it is in working days, and without a lag it is 0
 - The list entered becomes all the predecessors of the task. Adding, deleting and changing them is one change
 - The list shows only the number for FS with a lag of 0. Otherwise it adds the type, and the lag when the lag is not 0 (`3SS`, `5FS+2d`). The list is in table order
-- The input is rejected when no task has the number, when it is the task itself, an ancestor or a descendant, when a number appears twice, when it would make a cycle, when it is FF or SF with a group as the successor, and when the lag is out of range
+- The input is rejected when no task has the number, when it is the task itself, an ancestor or a descendant, when a number appears twice, when it would make a cycle, when it is FF or SF with a group as the successor, when the lag is out of range, and when it would make a dependency of a type that is not allowed (Dependency lines)
 
 ### Start, finish and duration
 
@@ -521,7 +543,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 |---|---|---|
 | Start | Duration | Finish |
 | Finish | Start | Duration. A finish before the start is rejected |
-| Duration | Start | Finish |
+| Duration | Start (the finish for as late as possible and with `Backward`, as in Scheduling) | Finish (the start) |
 
 - Entering the start or the finish of a milestone puts both at that time
 - In the hour precision, a finish before the start is rejected by its time. In the day precision, a finish on a date before the start date is rejected
@@ -775,7 +797,7 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - During a drag, no keys other than Esc and the modifier keys are taken
 - A drag that can go nowhere is refused at the start: no shadow shows, the pointer shows the "not allowed" shape with the reason beside it, and the reason shows on release. The drags below are refused
   - A moved task or one of its descendants has its dates turned off
-  - The drag moves the fixed end of a task with a fixed constraint, or the start of a task that starts as soon as possible with a lower bound on its start (Constraints in Scheduling). A task whose finish is bound (an FF or SF dependency, a finish constraint), and one that follows another moved task, are judged at each place instead (Preview)
+  - The drag moves the fixed end of a task with a fixed constraint, or the start of a task that starts as soon as possible with a lower bound on its start, or the finish of one that starts as late as possible with an upper bound on its finish (Constraints in Scheduling). A task whose finish is bound (an FF or SF dependency, a finish constraint), and one that follows another moved task, are judged at each place instead (Preview)
 
 ### Snapping
 
@@ -851,6 +873,13 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - The stacking order, from back to front: the shading of non-working days → the grid lines → markers and periods → the dependency lines → the bars → the bar labels → the today and status date lines → the progress line → the selected lines → the handles
 - A parameter of the view hides the dependency lines (the dependencies stay)
 
+### Labels
+
+- With `ShowDependencyLabels` (off by default), a line has a label with its type and lag, as in the predecessor column (`FS+2d`, `SS`). A finish-to-start line without a lag has none
+- The label sits on the vertical part of the line, at the border of the row of the successor on the side the line comes from. It is drawn over the bars, on a plate in the background color, so that the line and the bars do not cut the text
+- A click or a tap on a label opens the dialog of its dependency. A label is hit before the bars and the lines
+- Labels fade with their lines while a drag moves them and while the task path is on, and are included in exports
+
 ### Creating
 
 - Drag from a round handle outside an end of a bar (the left for the start, the right for the finish) to the other bar. On the other bar, the left half is its start and the right half its finish. The type follows from the pair of the source end and the target end
@@ -864,6 +893,7 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 
 - A click on a round handle (a tap on touch) enters the "Creating a dependency" state, and a click on a half of the other bar creates it. Scrolling works in between, and Esc or a click on the background gives up
 - The lag starts at 0. The type and the lag are changed later in the dialog or in the predecessor column of the table
+- `AllowedDependencyTypes` of the view (all four by default) limits the types that the user can create with lines, cells, the dialog and commands. An end from which no allowed type starts has no round handle, and when only one half of the other bar makes an allowed type, the line goes to that half wherever the pointer is on the bar. Without FS, linking, inserting a successor or a predecessor, and automatic links are off. The dependencies that are there stay with their types, their lags can be changed, and pasted tasks and the methods of the Gantt are not limited
 - The "Link" command links the selected tasks in table order with FS. The "Unlink" command deletes the dependencies between the selected tasks, or all the dependencies of the task when only one is selected (the keys are in Selection, commands and keys)
 
 ### While creating
@@ -871,7 +901,7 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - A preview line runs from the source to the current target (or the pointer). Auto-scrolling at the edges and Esc work as when dragging bars. The line also scrolls at the top and bottom edges
 - When the drag starts, C# gives JS the targets that cannot be linked and the reasons. The halves that can be linked are highlighted, and a target under the pointer that cannot be linked shows the "not allowed" look and the reason (the texts are in Languages)
 - A label near the pointer shows the names of the predecessor and the successor, and the type
-- The targets that cannot be linked are the task itself, its ancestors and descendants, a task already linked to it (in either direction), a task that would make a cycle, the finish of a group (it would be the successor of FF or SF), and tasks whose dependencies are turned off (Dragging bars)
+- The targets that cannot be linked are the task itself, its ancestors and descendants, a task already linked to it (in either direction), a task that would make a cycle, the finish of a group (it would be the successor of FF or SF), a type that is not allowed, and tasks whose dependencies are turned off (Dragging bars)
 
 | Released on | Behaviour |
 |---|---|
@@ -883,12 +913,12 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 
 - A click or a tap on a line selects its dependency. A selected line is drawn in the selection color, in front of the other lines
 - Delete deletes the selected lines. On touch, a × shown at the target end of a selected line deletes it
-- A double-click on a line opens a dialog. It has the names of the predecessor and the successor, a list of types, a lag box, and Delete, OK and Cancel buttons. Enter commits, and Esc closes it. The type and the lag are read as in the predecessor column of the table
+- A double-click on a line, or a click on its label, opens a dialog. It has the names of the predecessor and the successor, a list of types (the allowed ones and the current one), a lag box, and Delete, OK and Cancel buttons. Enter commits, and Esc closes it. The type and the lag are read as in the predecessor column of the table
 - When a change in the dialog is rejected, the dialog stays open with the reason
 
 ### Reconnecting
 
-- A selected line has a handle at each end. Dragging a handle onto a half of another bar reconnects that end. The type is decided again from the new pair of ends
+- A selected line has a handle at each end. Dragging a handle onto a half of another bar reconnects that end. The type is decided again from the new pair of ends, and has to be allowed unless the dependency stays between the same tasks with the same type
 - The checks are the same as when creating, and the dependency being moved counts neither for "a task already linked to it" nor for cycles
 - Releasing on empty space puts the end back. No handle shows at an end on a task whose dependencies are turned off
 
@@ -898,9 +928,9 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - A dependency without slack (the date it asks for is the date the task has) is a solid line, and one with slack a light dashed line. The driving predecessors are the tasks reached back through dependencies without slack, and the driven successors are the tasks that dependencies without slack push (automatic, 0%). A started or manual task has no driving predecessors. Dependencies of a group count for its descendants, as in scheduling
 - The path follows the active task. Of several selected tasks, only the active one counts. With a group active, the lines inside the group stay as they are
 - The `ShowTaskPath` parameter of the view and the `TaskPath` command turn it on and off (off by default), and an event reports the change. While it is on, its item in the context menu has a check mark
-- While it is on, the tooltip of each bar has a line with what sets the dates of the task: the predecessors without slack, written as in the predecessors column, the constraint whose date the task is on, the children at the start and at the finish of a group, the manual mode, or being in progress. It shows up to 10 of them, and "…" for the rest. A task that stays where it was placed has no line, and a tooltip from the app stays as it is
+- While it is on, the tooltip of each bar has a line with what sets the dates of the task: the predecessors without slack, written as in the predecessors column, the successors without slack for a task placed from its successors (as late as possible, or `Backward`; `5FS+2d (successor)`), the constraint whose date the task is on, the children at the start and at the finish of a group, the manual mode, or being in progress. It shows up to 10 of them, and "…" for the rest. A task that stays where it was placed has no line, and a tooltip from the app stays as it is
 - The core returns the path of a task: the predecessors, the driving predecessors, the successors and the driven successors in table order, the dependencies of the path, and those without slack. Export does not draw the path
-- The core returns the reasons of the dates of a task, all of them when several set the same date: predecessors (without slack, by the same rule as the path, in the order they were added), the constraint, children (the direct ones, for the start and then for the finish), manual, started, or as placed. A manual or started task has only that reason. Days off are not a reason of their own, and the dates of predecessors and constraints include the move to working time
+- The core returns the reasons of the dates of a task, all of them when several set the same date: predecessors (without slack, by the same rule as the path, in the order they were added), successors (without slack, for a task placed from its successors), the constraint, children (the direct ones, for the start and then for the finish), manual, started, or as placed. A manual or started task has only that reason. Days off are not a reason of their own, and the dates of predecessors and constraints include the move to working time
 
 ### Critical path and slack
 
@@ -912,7 +942,7 @@ Dependencies are drawn as arrows, and are created, selected, deleted, edited and
 - The `ShowCriticalPath` parameter of the view and the `CriticalPath` command turn it on and off (off by default), and an event reports the change. It is next to the task path in the context menu, with a check mark while it is on. Export draws it while it is on. With the task path on too, lines take the colors of the task path, and the lines under bars and the slack lines stay. Lines with violations stay red
 - The core returns the critical tasks and groups, the critical dependencies, and the slack and late finish of each task
 
-Limiting the types that can be created, labels on lines and marks for ends outside the view are added later, when needed. Dependencies have no strength: a task that should follow its predecessors back starts as soon as possible (Scheduling).
+Marks for ends outside the view are added later, when needed. Dependencies have no strength: a task that should follow its predecessors back starts as soon as possible (Scheduling).
 
 ## 👥 Resource view
 
@@ -1056,13 +1086,12 @@ A parameter of the view chooses how colors are decided. The default is Group.
 ### Styles by condition
 
 - The `TaskClass` parameter of the view takes a function from a task to CSS class names separated by spaces. The classes go on the bar, the baseline and the table row of the task, and on its rows in exports. Names that are not CSS class names (letters, digits, `-` and `_`, starting with a letter, `_`, or `-` and a letter) and names starting with `mussel-gantt-` are left out. The function is called again when the tasks or the function change
+- The `DependencyClass` parameter takes a function from a dependency to CSS class names in the same way. The classes go on the line and its arrow, also in exports and on the lines of a drag. Set on such a class, `--mussel-gantt-link` changes the color of the line and its arrow and `--mussel-gantt-link-width` the width, and `stroke-dasharray` the dashes. The colors of violations, the task path and the critical path win over those of the app, in this order. The function is called once for each line drawn, and again when the Gantt or the function changes
 - The view also adds state classes to bars and rows: `mussel-gantt-is-complete`, `mussel-gantt-is-in-progress` and `mussel-gantt-is-not-started` from the progress, `mussel-gantt-is-late` and `mussel-gantt-is-ahead` when there is a date of progress (even with the stripes turned off), and `mussel-gantt-is-critical` while the critical path is shown. Groups and the total row use their rolled-up values, and the total row gets only the state classes
 - The app's CSS changes the look through CSS variables on those classes. For bars: `--mussel-gantt-fill` (the color), `--mussel-gantt-rest-mix` (the lightness of the rest), `--mussel-gantt-frame-width` and `--mussel-gantt-frame-dash` (a frame and its dashes), `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius`, and `--mussel-gantt-baseline` (the color of the baseline). Milestones and one-day circles keep the height of the whole view. For rows: `--mussel-gantt-text` (the text of the row, the bar label and the exported cells) and `--mussel-gantt-row-background` (the background of the row, over the group color, with the selection, the active cell and cell ranges on top). The rows of the timeline are not filled
 - A selector of the class alone (`.late { … }`) reaches the bar, the baseline, the row and the export. The parts inside bars are not part of the contract
 - The frame of a violation stays red and solid. In forced colors, colors set through classes give way to the system colors, and frames, dashes, heights and radii stay
 - The legend returns only the color sources of the color mode, without the colors of classes
-
-Classes for dependency lines are added later, when needed.
 
 ## 🖱️ Selection, commands and keys
 
@@ -1122,8 +1151,8 @@ Classes for dependency lines are added later, when needed.
 
 - Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected. The tasks that cannot move stay. When moving up or down, so does a selected sibling next to one that stays, so the order of the selected siblings does not change
 - Delete deletes the selected tasks (with their descendants) and dependencies (Model). Delete with cells selected clears values (Table input)
-- Insert successor and insert predecessor act on the active task, and are disabled when the dependencies of that task cannot change (Adding and deleting rows in Table)
-- Move by days takes a `GanttLag` as its argument, in working days, calendar days, working hours or working minutes, negative for earlier. It moves the selected tasks as moving later does, and keeps their durations. A start that falls outside the working time goes to the next working time. Another argument does nothing
+- Insert successor and insert predecessor act on the active task, and are disabled when the dependencies of that task cannot change (Adding and deleting rows in Table). They and Link are disabled when FS is not allowed (Creating in Dependency lines)
+- Move by days takes a `GanttLag` as its argument, in working days, calendar days, working hours, working minutes, weeks or months, negative for earlier. It moves the selected tasks as moving later does, and keeps their durations. A start that falls outside the working time goes to the next working time. Another argument does nothing
 - Expand and collapse act on the selected groups. Expand to level takes the level (1 to 9) as its argument
 - Task information is enabled only when the app has replaced what it does (there is no built-in dialog)
 - Reschedule pushes all the moving tasks again (Scheduling)
@@ -1182,7 +1211,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 | 1 | For an operation that sends a version, nothing has changed what it writes (the dates and progress of tasks, dependencies, cell values, and for dragging rows the tasks, their parents and order) since that version. Earlier commits of the same view do not count, but commands and undo of the same view do | Outdated |
 | 2 | The text is read, and the rules of the model and the per-task permissions (Dragging bars) are checked | Unreadable, against the rules, turned off |
 | 3 | The corrector of the app corrects the tasks the operation changed, and the corrected tasks pass the rules again (Correcting tasks) | A finish before the start, not allowed |
-| 4 | Pushes and group roll-ups are computed (Scheduling) | A date out of range, a date fixed by a constraint or by as soon as possible |
+| 4 | Pushes and group roll-ups are computed (Scheduling) | A date out of range, a date fixed by a constraint, by as soon as possible or by as late as possible |
 | 5 | The validator of the app checks what will be written (Validating) | The reason of the app |
 | 6 | With the change preview on, when other tasks change dates or violations increase, the view draws what will be written and waits for the user (Change preview) | Canceled by the user, without a reason |
 | 7 | The before event (`…ing`). It gets what will be written (the values before and after, pushed successors and roll-ups included). `Cancel` stops the operation, and a reason can be returned | The reason of the app, otherwise "Canceled" |
@@ -1275,7 +1304,7 @@ Concurrent editing is not a goal for now (added later, when needed). The app bui
 
 ## ⏪ Undo
 
-The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes through. A step does not hold snapshots. It holds the values before and after of the tasks, dependencies and resources it changed (only after for added ones, only before for deleted ones), the siblings that tell where a row was, and the calendars and the status date before and after.
+The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes through. A step does not hold snapshots. It holds the values before and after of the tasks, dependencies and resources it changed (only after for added ones, only before for deleted ones), the siblings that tell where a row was, and the calendars, the status date and the scheduling direction before and after.
 
 ### What is recorded
 
@@ -1329,7 +1358,7 @@ An app that keeps its schedule in its own classes (for a database, for example) 
 - IDs are strings, `int`, `long` or `Guid`, and the ID of a task is the text of the value. The parents and calendars are the nullable type of the same kind (`null` is the top level, or no calendar). A calendar ID the property cannot hold is refused, as a parent is. Dates are `DateOnly` or `DateTime`: a `DateOnly` is read with the start or the end of the working time of its day (Tasks in Model), and written back as the date of the time. The date of the current time keeps the time. The lag is `int` or `double`. For other types, the app adds a property that converts them
 - Without bound units, an assignment keeps the units of the task (100 for a new one). In the list of resources, a child may come before its parent
 - The constraint binds two properties, the type (`GanttConstraintType?`) and the date, with `Constraint(type, date)`. An item with only one of them is read as no constraint, and is not written back while the constraint of the model stays as read from it (so a value half entered is kept). A changed constraint writes both, and a removed one empties both
-- The calendars and the status date are not bound, since the view does not edit them. The app sets them with `SetCalendar`, `SetCalendars` and `SetStatusDate`
+- The calendars, the status date and the scheduling direction are not bound, since the view does not edit them. The app sets them with `SetCalendar`, `SetCalendars`, `SetStatusDate` and `SetSchedulingDirection`
 - Binding reads all the lists once, when the function ends: the contents are replaced, the history is cleared, and the Gantt counts as saved (`Gantt.Changed` with `Load`). Dates are computed after every list is read, so the calendars of the assigned resources count from the start. Group roll-ups and pushes computed on reading are written back to the items. A list cannot be added later
 - A Gantt has one binding at a time, and cannot be bound inside `BeginUpdate`. `Dispose` ends the binding. While bound, loading JSON throws, since the text IDs of JSON cannot go into integer IDs
 - It works with Native AOT: the type parameters carry `DynamicallyAccessedMembers`, and the properties are read and written through delegates
@@ -1376,19 +1405,20 @@ The core saves and loads Gantts as JSON. The view exports SVG, PNG and JPEG (in 
 | Field | Content |
 |---|---|
 | `format` | `"mussel-gantt"` |
-| `version` | The version of the save format (now 4) |
+| `version` | The version of the save format (now 5) |
 | `tasks` | The array of tasks, in table order, with the parent as an ID in `parent` |
 | `dependencies` | The array of dependencies |
 | `resources` | The array of resources, in resource order |
 | `calendars`, `projectCalendar` | The calendars (the ID, the name, the base, the working times, the days of the week and the date entries), and the ID of the project calendar. Not written while the only calendar is the default one |
 | `statusDate` | The status date |
+| `schedulingDirection` | `backward`. Not written for `Forward` |
 
 - Fields have short lower-case names. Fields without a value, and default values, are not written. The details are in [API.md](API.md)
-- Times are `yyyy-MM-ddTHH:mm` (with seconds when they have them), the dates of calendars `yyyy-MM-dd`, and working times `HH:mm` (`24:00` for the end of a day). Dependency types are written as names (`FS` and so on), lags as a value and a unit (`d`, `ed`, `h`, `m`), and days of the week as English names, whatever the language
+- Times are `yyyy-MM-ddTHH:mm` (with seconds when they have them), the dates of calendars `yyyy-MM-dd`, and working times `HH:mm` (`24:00` for the end of a day). Dependency types are written as names (`FS` and so on), lags as a value and a unit (`d`, `ed`, `h`, `m`, `w`, `mo`, `%`), and days of the week as English names, whatever the language
 - The start, finish and progress of groups are not written (they come from the descendants), and are not read when present
 - Data is written with the `JsonTypeInfo<T>` of the type passed to the Gantt. `JsonElement` data is written as it is
 - The deadline of a task is `deadline`. JSON without deadlines is read as before
-- The constraint of a task is `constraint`, with `type` (`startNoEarlierThan`, `startNoLaterThan`, `finishNoEarlierThan`, `finishNoLaterThan`, `mustStartOn`, `mustFinishOn`) and `date`. The mode is `mode` (`manual`, `asSoonAsPossible`; automatic is not written). The names are read in any case, and abbreviations (`SNET` and so on) are not read. The constraint of a group is written and read as it is. JSON without constraints is read as before
+- The constraint of a task is `constraint`, with `type` (`startNoEarlierThan`, `startNoLaterThan`, `finishNoEarlierThan`, `finishNoLaterThan`, `mustStartOn`, `mustFinishOn`) and `date`. The mode is `mode` (`manual`, `asSoonAsPossible`, `asLateAsPossible`; automatic is not written). The names are read in any case, and abbreviations (`SNET` and so on) are not read. The constraint of a group is written and read as it is. JSON without constraints is read as before
 - Assignments are `assignments`, with `resource` and `units` (not written at 100). The calendar of a task is `calendar`, and ignore resource calendars is written only when on. A resource has `calendar`, `maxUnits` (not written at 100) and `parent`
 - Unknown fields are skipped when reading
 
@@ -1426,7 +1456,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 
 ### Save format versions and the modified flag
 
-- `version` is the version of the save format. Older versions are migrated step by step to the current one when read. Saving always writes the current version. Version 2 (1.2.0) adds deadlines, version 3 (1.5.0) constraints and as soon as possible, and version 4 (2.0.0) times, calendars, units and the parents of resources. The dates of versions 1 to 3 get the start and the end of the working time of their days by the calendar of the task (Tasks in Model), the `calendar` of a version 3 file becomes the only calendar, and the `resources` of tasks are read as assignments at 100% (`assignments` wins when both are there). Older versions are read as they are. A gantt refuses a newer version, so an older gantt never drops the fields of a newer format silently. The app versions the contents of data in its data type
+- `version` is the version of the save format. Older versions are migrated step by step to the current one when read. Saving always writes the current version. Version 2 (1.2.0) adds deadlines, version 3 (1.5.0) constraints and as soon as possible, version 4 (2.0.0) times, calendars, units and the parents of resources, and version 5 (3.0.0) the scheduling direction, as late as possible and the lags in weeks, months and percent. The dates of versions 1 to 3 get the start and the end of the working time of their days by the calendar of the task (Tasks in Model), the `calendar` of a version 3 file becomes the only calendar, and the `resources` of tasks are read as assignments at 100% (`assignments` wins when both are there). Older versions are read as they are. A gantt refuses a newer version, so an older gantt never drops the fields of a newer format silently. The app versions the contents of data in its data type
 - `IsModified` tells whether the contents have changed since `MarkSaved` was last called. `Load` and `MarkSaved` clear it, and so does undoing back to the contents at the time of saving. Changes that are not recorded (`Skip`) set it too
 
 ### Sanitizing
@@ -1442,7 +1472,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it, and the label of a period starts at that edge
 - Without tasks, nothing is returned (no content and no reason)
 - When the picture would be wider than 1,000,000 px, or would draw more than 100,000 time cells (header cells, the load cells drawn on each resource row and the days on which the calendar of a row differs from the project calendar), nothing is drawn and the reason (`TooLarge`) is returned. PNG and JPEG export check it too
-- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
+- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines with their labels while they are shown, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS and in apps such as Word. Colors are written in hex with their alpha as the opacity, text is placed on the alphabetic baseline, the stripes of late tasks and the dashed slack lines are drawn as lines clipped to their shapes, and circles are split into progress and delay with rectangular clips
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs. The language of the page (the nearest `lang` around the view) is written as `xml:lang` of the root, because the browser picks generic fonts such as `sans-serif` by the language
@@ -1532,7 +1562,7 @@ The code of the core, the component and JS knows no language. A language is data
 ### What every language shares
 
 - The dependency types are abbreviated FS, SS, FF and SF. Local words (such as `終了-開始` in Japanese) are not read
-- For the units of durations and lags, the unit texts of the language are read, and `d` (working days), `ed` (calendar days), `h` (working hours) and `m` (working minutes) in every language
+- For the units of durations and lags, the unit texts of the language are read, and `d` (working days), `ed` (calendar days), `h` (working hours) and `m` (working minutes) in every language. Lags also read `w` (weeks), `mo` (months) and `%` in every language
 - Times are `H:mm` on 24 hours in every language
 - For constraint types, the names of the language are read, and the English names and the abbreviations (`SNET`, `SNLT`, `FNET`, `FNLT`, `MSO`, `MFO`) in every language
 - The `%` of progress. The shared rules for reading text, such as reading full-width ASCII as half-width, are the same as in MusselSheet
@@ -1543,7 +1573,7 @@ The code of the core, the component and JS knows no language. A language is data
 | Item | Use | Japanese |
 |---|---|---|
 | Texts | The display names of commands, column headers, the name of the total row, reasons, issues, violation texts, delay texts, the baseline, deadline and constraint lines of tooltips, the names of constraint types and modes, the lines and buttons of the change preview, and the items of dialogs and menus | Japanese texts |
-| Unit texts | Showing and reading durations and lags | `日` for working days, `暦日` for calendar days, `時間` for working hours, `分` for working minutes |
+| Unit texts | Showing and reading durations and lags | `日` for working days, `暦日` for calendar days, `時間` for working hours, `分` for working minutes, `週` for weeks, `か月` for months |
 | List separators | Showing and reading the lists of predecessors and resources | `,` for showing; `,`, `、` and `;` for reading |
 | Date format with the day of the week | The start and finish in the table | The form `2026/11/28(土)` (the short date of the culture followed by the day of the week) |
 | Header formats | Year, month, week, day, quarter, hour, minute | The forms `2026年`, `11月`, `48週 11/23`, `28`, `第1四半期`, `9` and `15` |

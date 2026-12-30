@@ -51,7 +51,9 @@ public sealed partial class ContentParityTests : BunitContext
         static (random, gantt) => Set(static p => p.CollapsedResourceIds, [.. gantt.Snapshot.Resources.Select(static x => x.Id).Where(_ => random.Next(2) == 0)]),
         static (random, gantt) => Set(static p => p.TaskClass, random.Next(2) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 4 == 0 ? "marked" : null : null),
         static (random, gantt) => Set(static p => p.TooltipText, random.Next(3) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 3 == 0 ? $"{x.Name} at {gantt.Snapshot.Version}" : null : null),
-        static (random, gantt) => Set(static p => p.TaskPermissions, random.Next(3) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 3 == 0 ? GanttTaskPermissions.Progress : GanttTaskPermissions.All : null)
+        static (random, gantt) => Set(static p => p.TaskPermissions, random.Next(3) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 3 == 0 ? GanttTaskPermissions.Progress : GanttTaskPermissions.All : null),
+        static (random, _) => Set(static p => p.ShowDependencyLabels, random.Next(2) == 0),
+        static (random, gantt) => Set(static p => p.DependencyClass, random.Next(2) == 0 ? x => ((x.PredecessorId.Length + x.SuccessorId.Length + gantt.Snapshot.Version) % 3) switch { 0 => "marked", 1 => "other marked", _ => null } : null)
     ];
 
     public ContentParityTests()
@@ -158,8 +160,11 @@ public sealed partial class ContentParityTests : BunitContext
             return ScrollAsync(target);
         }
 
-        Task ScrollAsync(IRenderedComponent<MusselGanttView> target) =>
-            target.InvokeAsync(() => target.Instance.OnWindow(target.Instance.Axis.Origin.DayNumber, first, last, 0, 60));
+        Task ScrollAsync(IRenderedComponent<MusselGanttView> target)
+        {
+            var (top, bottom) = (first, last);
+            return target.InvokeAsync(() => target.Instance.OnWindow(target.Instance.Axis.Origin.DayNumber, top, bottom, 0, 60));
+        }
     }
 
     [Theory]
@@ -301,7 +306,7 @@ public sealed partial class ContentParityTests : BunitContext
         Action<ViewParameters>[] settings = [Set(static p => p.ViewMode, GanttViewMode.Resources)];
         var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
         await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("t0")! with { Name = "renamed" }));
-        await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("t29")! with { Assignments = [new("r", 100)] }));
+        await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("t29")! with { Assignments = [new("r")] }));
     }
 
     [Fact]
@@ -316,7 +321,7 @@ public sealed partial class ContentParityTests : BunitContext
         await CheckWriteAsync(view, gantt, settings, gantt.Undo);
     }
 
-    private static async Task CheckWriteAsync(IRenderedComponent<MusselGanttView> view, Gantt gantt, Action<ViewParameters>[] settings, Action write, [CallerArgumentExpression(nameof(write))] string name = "")
+    private static async Task CheckWriteAsync(IRenderedComponent<MusselGanttView> view, Gantt gantt, IEnumerable<Action<ViewParameters>> settings, Action write, [CallerArgumentExpression(nameof(write))] string name = "")
     {
         await view.InvokeAsync(write).ConfigureAwait(true);
         AssertSame(await NewContentAsync(gantt, [], settings).ConfigureAwait(true), Content(view), name);

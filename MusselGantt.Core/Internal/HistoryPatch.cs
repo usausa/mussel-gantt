@@ -29,6 +29,8 @@ internal sealed class HistoryPatch(HistoryStep step, GanttSnapshot source, bool 
 
     private bool IsStatusDateChanged => (from.StatusDate != to.StatusDate) && (source.StatusDate == from.StatusDate);
 
+    private bool IsDirectionChanged => (from.Direction != to.Direction) && (source.SchedulingDirection == from.Direction);
+
     public bool HasEffect() => IsCertain() || (Run() is not null);
 
     public GanttPreview? Run()
@@ -49,6 +51,11 @@ internal sealed class HistoryPatch(HistoryStep step, GanttSnapshot source, bool 
         if (IsStatusDateChanged)
         {
             editor.SetStatusDate(to.StatusDate);
+        }
+
+        if (IsDirectionChanged)
+        {
+            editor.SetSchedulingDirection(to.Direction);
         }
 
         editor.Complete();
@@ -114,6 +121,7 @@ internal sealed class HistoryPatch(HistoryStep step, GanttSnapshot source, bool 
 
     private bool IsCertain() =>
         IsStatusDateChanged ||
+        IsDirectionChanged ||
         Sides(step.Tasks).Any(x => x.To is null
             ? source.Contains(x.From!.Task.Id)
             : (x.From is null) && !source.Contains(x.To.Task.Id) && ((x.To.Task.ParentId is null) || source.HasChildren(x.To.Task.ParentId))) ||

@@ -19,19 +19,23 @@ internal readonly record struct Rank(long Label, long Serial) : IComparable<Rank
     public int CompareTo(Rank other) => Label != other.Label ? Label.CompareTo(other.Label) : Serial.CompareTo(other.Serial);
 }
 
-internal readonly record struct TaskTotals(long Minutes, long Done, int Leaves, int Open)
+internal readonly record struct TaskTotals(long Minutes, long Done, int Leaves, int Open, int Early, int Late)
 {
     public int Progress => Minutes > 0 ? (int)(Done / Minutes) : (Leaves > 0) && (Open == 0) ? 100 : 0;
 
-    public static TaskTotals operator +(TaskTotals x, TaskTotals y) => new(x.Minutes + y.Minutes, x.Done + y.Done, x.Leaves + y.Leaves, x.Open + y.Open);
+    public static TaskTotals operator +(TaskTotals x, TaskTotals y) => new(x.Minutes + y.Minutes, x.Done + y.Done, x.Leaves + y.Leaves, x.Open + y.Open, x.Early + y.Early, x.Late + y.Late);
 
-    public static TaskTotals operator -(TaskTotals x, TaskTotals y) => new(x.Minutes - y.Minutes, x.Done - y.Done, x.Leaves - y.Leaves, x.Open - y.Open);
+    public static TaskTotals operator -(TaskTotals x, TaskTotals y) => new(x.Minutes - y.Minutes, x.Done - y.Done, x.Leaves - y.Leaves, x.Open - y.Open, x.Early - y.Early, x.Late - y.Late);
 
     public static TaskTotals Of(WorkCalendar work, GanttTask task)
     {
         var minutes = task.Kind == GanttTaskKind.Milestone ? 0 : work.Minutes(task.Start, task.Finish);
-        return new TaskTotals(minutes, minutes * task.Progress, 1, task.Progress == 100 ? 0 : 1);
+        return new TaskTotals(minutes, minutes * task.Progress, 1, task.Progress == 100 ? 0 : 1, Count(task, GanttTaskMode.AsSoonAsPossible), Count(task, GanttTaskMode.AsLateAsPossible));
     }
+
+    public int Following(bool backward) => backward ? Early : Late;
+
+    private static int Count(GanttTask task, GanttTaskMode mode) => ConstraintRules.IsFollowing(task, mode) ? 1 : 0;
 }
 
 internal readonly record struct TaskSpan(DateTime Start, DateTime Finish, bool IsLoose)

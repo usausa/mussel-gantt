@@ -157,7 +157,7 @@ public sealed class ConstraintViewTests : BunitContext
         Assert.Equal((Nov(5), Nov(6)), DatesOf(gantt, "s"));
         var cell = view.Find(".mussel-gantt-table .mussel-gantt-row[data-id='s'] [data-col='Mode']");
         Assert.Equal(GanttTexts.English.Modes[GanttTaskMode.AsSoonAsPossible], cell.GetAttribute("aria-label"));
-        Assert.Equal(ModeMarks.Asap, cell.QuerySelector("svg path")!.GetAttribute("d"));
+        Assert.Equal(ModeMarks.Of(GanttTaskMode.AsSoonAsPossible), cell.QuerySelector("svg path")!.GetAttribute("d"));
 
         var drag = await Move(view, "s", Nov(9), mode.Rejections);
         var start = await view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Start, "s", Nov(4).DayNumber, false, gantt.Snapshot.Version, drag.Rejections, null));
@@ -167,6 +167,27 @@ public sealed class ConstraintViewTests : BunitContext
         Assert.Equal((false, FixedByMode), (start.Accepted, start.Reason));
         Assert.True(finish.Accepted);
         Assert.Equal((Nov(5), Nov(9)), DatesOf(gantt, "s"));
+    }
+
+    [Fact]
+    public async Task TheModeCellTakesAsLateAsPossibleAndItsFinishCannotBeMoved()
+    {
+        var gantt = Create([Task("p", Nov(2), Nov(3)), Task("s", Nov(12), Nov(13))], [Link("p", "s")]);
+        var view = RenderView(gantt);
+
+        var mode = await Commit(view, "p", "Mode", "as late as possible");
+        Assert.True(mode.Accepted);
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "p"));
+        var cell = view.Find(".mussel-gantt-table .mussel-gantt-row[data-id='p'] [data-col='Mode']");
+        Assert.Equal(GanttTexts.English.Modes[GanttTaskMode.AsLateAsPossible], cell.GetAttribute("aria-label"));
+        Assert.Equal(ModeMarks.Of(GanttTaskMode.AsLateAsPossible), cell.QuerySelector("svg path")!.GetAttribute("d"));
+
+        var finish = await view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Finish, "p", Nov(10).DayNumber, false, gantt.Snapshot.Version, mode.Rejections, null));
+        var start = await view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Start, "p", Nov(9).DayNumber, false, gantt.Snapshot.Version, finish.Rejections, null));
+
+        Assert.Equal((false, GanttTexts.English.Reasons[GanttReasonKind.FinishFixedByMode]), (finish.Accepted, finish.Reason));
+        Assert.True(start.Accepted);
+        Assert.Equal((Nov(9), Nov(11)), DatesOf(gantt, "p"));
     }
 
     [Fact]

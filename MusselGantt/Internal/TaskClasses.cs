@@ -23,19 +23,18 @@ internal static class TaskClasses
             builder.Append(" mussel-gantt-is-critical");
         }
 
-        if (custom is not null)
+        foreach (var name in NamesIn(custom))
         {
-            foreach (var name in custom.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (IsName(name) && !name.StartsWith(Reserved, StringComparison.OrdinalIgnoreCase))
-                {
-                    builder.Append(' ').Append(name);
-                }
-            }
+            builder.Append(' ').Append(name);
         }
 
         return builder.ToString();
     }
+
+    public static string? Names(string? custom) => String.Join(' ', NamesIn(custom)) is { Length: > 0 } names ? names : null;
+
+    private static IEnumerable<string> NamesIn(string? custom) =>
+        custom is null ? [] : custom.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(static x => IsName(x) && !x.StartsWith(Reserved, StringComparison.OrdinalIgnoreCase));
 
     private static bool IsName(string name)
     {

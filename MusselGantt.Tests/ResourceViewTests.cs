@@ -88,7 +88,7 @@ public sealed class ResourceViewTests : BunitContext
     {
         const int depth = 100_000;
         var task = new GanttTask { Id = "t", Name = "t", Start = S(Nov(2)), Finish = F(Nov(2)), Assignments = [new($"r{depth - 1}")] };
-        var snapshot = new GanttSnapshot(1, [task], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}", ParentId = i == 0 ? null : $"r{i - 1}" })], CalendarIndex.Default, null);
+        var snapshot = new GanttSnapshot(1, [task], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}", ParentId = i == 0 ? null : $"r{i - 1}" })], CalendarIndex.Default, null, GanttSchedulingDirection.Forward);
 
         var open = ByResource(snapshot);
         var closed = ByResource(snapshot, "r0");

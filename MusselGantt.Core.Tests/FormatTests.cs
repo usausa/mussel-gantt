@@ -244,7 +244,7 @@ public sealed class FormatTests
     [InlineData("s", "4XX", GanttReasonKind.Unreadable, "4XX")]
     [InlineData("s", "x", GanttReasonKind.Unreadable, "x")]
     [InlineData("s", "4+d", GanttReasonKind.Unreadable, "4+d")]
-    [InlineData("s", "4+3w", GanttReasonKind.Unreadable, "4+3w")]
+    [InlineData("s", "4+3y", GanttReasonKind.Unreadable, "4+3y")]
     [InlineData("s", "1.1", GanttReasonKind.Unreadable, "1.1")]
     public void PredecessorsThatBreakTheRulesAreRefused(string taskId, string text, GanttReasonKind kind, string argument)
     {

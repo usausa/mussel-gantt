@@ -176,6 +176,23 @@ internal sealed class TaskTable
         return result;
     }
 
+    public IEnumerable<int> Leaves(int slot)
+    {
+        if (!this[slot].IsGroup)
+        {
+            yield return slot;
+            yield break;
+        }
+
+        foreach (var member in Subtree(slot))
+        {
+            if (!this[member].IsGroup)
+            {
+                yield return member;
+            }
+        }
+    }
+
     public List<int> Differing(TaskTable other)
     {
         var result = new List<int>();

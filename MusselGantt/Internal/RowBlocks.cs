@@ -16,6 +16,10 @@ internal readonly record struct LineKey(object Lines, object Stamp, object? Colo
 
 internal readonly record struct LinkKey(LineItem[] Lines, double Left, double Right, LinkMarkers Markers, TaskPathView? Path);
 
+internal readonly record struct LabelKey(LinkItem[] Links);
+
+internal readonly record struct BoundaryKey(TimeUnit Unit, DayOfWeek WeekStart, DateOnly First, DateOnly Last, DateOnly Origin, double DayWidth, double Top, double Bottom);
+
 internal readonly record struct BarArea(double Left, double Right, int RowHeight, string Hatch, TaskPathView? Path);
 
 internal sealed class Kept<TKey, TValue>
@@ -82,6 +86,8 @@ internal sealed class RowBlock(int key, int first, int count)
     public Kept<LineKey, LineItem[]> Routes { get; } = new();
 
     public Kept<LinkKey, LinkItem[]> Links { get; } = new();
+
+    public Kept<LabelKey, LinkLabelItem[]> LinkLabels => field ??= new();
 
     public LoadItem[]? Loads { get; set; }
 

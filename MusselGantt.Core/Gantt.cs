@@ -250,6 +250,9 @@ public sealed class Gantt
     public void SetStatusDate(DateTime? statusDate, GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, editor => editor.SetStatusDate(statusDate));
 
+    public void SetSchedulingDirection(GanttSchedulingDirection direction, GanttWriteOptions? options = null) =>
+        Write(options, GanttChangeOrigin.Api, editor => editor.SetSchedulingDirection(direction));
+
     public void Reschedule(GanttWriteOptions? options = null) =>
         Write(options, GanttChangeOrigin.Api, static editor => editor.Reschedule());
 

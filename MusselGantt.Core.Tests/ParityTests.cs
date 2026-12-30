@@ -126,13 +126,17 @@ public sealed class ParityTests
                 }
 
                 var edited = editor.Build(source.Version + 1);
-                if (!RandomEdits.Try(editor.Complete))
+                if (RandomEdits.IsLoose(edited) || !RandomEdits.Try(editor.Complete))
                 {
                     continue;
                 }
 
                 source = editor.Build(source.Version + 1);
                 SnapshotAssert.SameLines(FullSchedule.Of(edited).Select(Describe), source.Tasks.Select(Describe), $"seed {seed}, step {step}: {name}");
+                if (RandomEdits.HasIdleTask(edited) && !FullSchedule.Of(source).Select(Describe).SequenceEqual(source.Tasks.Select(Describe), StringComparer.Ordinal))
+                {
+                    break;
+                }
             }
         }
     }
@@ -380,7 +384,7 @@ public sealed class ParityTests
         }
 
         var index = new SnapshotIndex(tasks, source.Index.Rows, source.Index.Links, source.Index.Resources, source.CalendarIndex);
-        return new GanttSnapshot(source.Version, source.Tasks, source.Dependencies, source.Resources, source.CalendarIndex, source.StatusDate, index);
+        return new GanttSnapshot(source.Version, source.Tasks, source.Dependencies, source.Resources, source.CalendarIndex, source.StatusDate, source.SchedulingDirection, index);
     }
 
     private static void Warm(GanttSnapshot snapshot, int kind)

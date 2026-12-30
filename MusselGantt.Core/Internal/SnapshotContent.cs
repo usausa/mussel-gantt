@@ -11,7 +11,8 @@ internal static class SnapshotContent
          SameItems(x.Dependencies, y.Dependencies, Same) &&
          SameItems(x.Resources, y.Resources, Same) &&
          SameCalendars(x, y) &&
-         (x.StatusDate == y.StatusDate));
+         (x.StatusDate == y.StatusDate) &&
+         (x.SchedulingDirection == y.SchedulingDirection));
 
     public static bool SameCalendars(GanttSnapshot x, GanttSnapshot y) =>
         ReferenceEquals(x.CalendarIndex, y.CalendarIndex) ||

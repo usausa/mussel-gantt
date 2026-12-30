@@ -472,7 +472,16 @@
     stroke-width: var(--mussel-gantt-link-width);
 }
 
-.mussel-gantt-link-bad {
+.mussel-gantt-link-label rect {
+    fill: var(--mussel-gantt-background);
+}
+
+.mussel-gantt-chart .mussel-gantt-link-label text {
+    font-size: calc(10em / 12);
+    text-anchor: middle;
+}
+
+.mussel-gantt-link.mussel-gantt-link-bad {
     stroke: var(--mussel-gantt-violation);
 }
 
@@ -484,28 +493,28 @@
     fill: var(--mussel-gantt-violation);
 }
 
-.mussel-gantt-path-predecessor,
-.mussel-gantt-path-successor {
+.mussel-gantt-link.mussel-gantt-path-predecessor,
+.mussel-gantt-link.mussel-gantt-path-successor {
     stroke-width: calc(var(--mussel-gantt-link-width) + 0.8);
 }
 
-.mussel-gantt-path-predecessor {
+.mussel-gantt-link.mussel-gantt-path-predecessor {
     stroke: var(--mussel-gantt-path-predecessor);
 }
 
-.mussel-gantt-path-successor {
+.mussel-gantt-link.mussel-gantt-path-successor {
     stroke: var(--mussel-gantt-path-successor);
 }
 
-.mussel-gantt-path-slack {
+.mussel-gantt-link.mussel-gantt-path-slack {
     stroke-dasharray: 4 3;
 }
 
-.mussel-gantt-path-predecessor.mussel-gantt-path-slack {
+.mussel-gantt-link.mussel-gantt-path-predecessor.mussel-gantt-path-slack {
     stroke: color-mix(in oklch, var(--mussel-gantt-path-predecessor) 45%, var(--mussel-gantt-background));
 }
 
-.mussel-gantt-path-successor.mussel-gantt-path-slack {
+.mussel-gantt-link.mussel-gantt-path-successor.mussel-gantt-path-slack {
     stroke: color-mix(in oklch, var(--mussel-gantt-path-successor) 45%, var(--mussel-gantt-background));
 }
 
@@ -525,7 +534,7 @@
     fill: color-mix(in oklch, var(--mussel-gantt-path-successor) 45%, var(--mussel-gantt-background));
 }
 
-.mussel-gantt-link-critical {
+.mussel-gantt-link.mussel-gantt-link-critical {
     stroke: var(--mussel-gantt-critical-path);
     stroke-width: calc(var(--mussel-gantt-link-width) + 0.8);
 }
@@ -998,12 +1007,12 @@ rect.mussel-gantt-baseline-bar {
         fill-opacity: 1;
     }
 
-    .mussel-gantt-path-predecessor.mussel-gantt-path-slack {
+    .mussel-gantt-link.mussel-gantt-path-predecessor.mussel-gantt-path-slack {
         stroke: var(--mussel-gantt-path-predecessor);
         stroke-opacity: 0.45;
     }
 
-    .mussel-gantt-path-successor.mussel-gantt-path-slack {
+    .mussel-gantt-link.mussel-gantt-path-successor.mussel-gantt-path-slack {
         stroke: var(--mussel-gantt-path-successor);
         stroke-opacity: 0.45;
     }
@@ -1060,6 +1069,7 @@ rect.mussel-gantt-baseline-bar {
 
 .mussel-gantt-task.mussel-gantt-dragging,
 .mussel-gantt-link.mussel-gantt-dragging,
+.mussel-gantt-link-label.mussel-gantt-dragging,
 .mussel-gantt-link-selected.mussel-gantt-dragging,
 .mussel-gantt-link.mussel-gantt-reconnecting {
     opacity: 0.3;
@@ -1128,6 +1138,7 @@ rect.mussel-gantt-baseline-bar {
 
 .mussel-gantt-previewing .mussel-gantt-task.mussel-gantt-dragging,
 .mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-dragging,
+.mussel-gantt-previewing .mussel-gantt-link-label.mussel-gantt-dragging,
 .mussel-gantt-previewing .mussel-gantt-link-selected.mussel-gantt-dragging,
 .mussel-gantt-previewing .mussel-gantt-link.mussel-gantt-reconnecting {
     opacity: 1;
@@ -1945,12 +1956,12 @@ rect.mussel-gantt-baseline-bar {
         stroke-width: 3;
     }
 
-    .mussel-gantt-link-bad {
+    .mussel-gantt-link.mussel-gantt-link-bad {
         stroke-dasharray: 2 2;
     }
 
-    .mussel-gantt-path-predecessor.mussel-gantt-path-slack,
-    .mussel-gantt-path-successor.mussel-gantt-path-slack {
+    .mussel-gantt-link.mussel-gantt-path-predecessor.mussel-gantt-path-slack,
+    .mussel-gantt-link.mussel-gantt-path-successor.mussel-gantt-path-slack {
         stroke: CanvasText;
     }
 

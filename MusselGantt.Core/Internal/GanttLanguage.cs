@@ -10,6 +10,10 @@ internal sealed record GanttLanguage(string WorkingDayUnit, string CalendarDayUn
 
     public string WorkingMinuteUnit { get; init; } = "m";
 
+    public string WorkingWeekUnit { get; init; } = "w";
+
+    public string WorkingMonthUnit { get; init; } = "mo";
+
     public string MonthDayPattern { get; init; } = "M/d";
 
     public string DateWithDayFormat { get; init; } = "{0}";

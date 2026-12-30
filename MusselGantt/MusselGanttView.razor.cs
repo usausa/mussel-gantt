@@ -157,6 +157,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private object? taskClassesKey;
 
+    private readonly Dictionary<GanttDependencyKey, string?> dependencyClasses = [];
+
+    private (GanttSnapshot Snapshot, Func<GanttDependency, string?>? ClassOf) dependencyClassesKey;
+
     private object? lineOptionsKey;
 
     private object lineStamp = new();
@@ -186,6 +190,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private DateTime? progressAsOf;
 
     private bool? readOnlyParameter;
+
+    private GanttDependencyTypes? allowedTypesParameter;
 
     private bool? taskPathParameter;
 
@@ -328,6 +334,12 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public bool ShowDependencies { get; set; } = true;
 
     [Parameter]
+    public bool ShowDependencyLabels { get; set; }
+
+    [Parameter]
+    public GanttDependencyTypes AllowedDependencyTypes { get; set; } = GanttDependencyTypes.All;
+
+    [Parameter]
     public bool ShowTaskPath { get; set; }
 
     [Parameter]
@@ -371,6 +383,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     [Parameter]
     public Func<GanttTask, string?>? TaskClass { get; set; }
+
+    [Parameter]
+    public Func<GanttDependency, string?>? DependencyClass { get; set; }
 
     [Parameter]
     public GanttColorMode ColorMode { get; set; }
@@ -709,6 +724,16 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             }
         }
 
+        if (AllowedDependencyTypes != allowedTypesParameter)
+        {
+            var refresh = allowedTypesParameter is not null;
+            allowedTypesParameter = AllowedDependencyTypes;
+            if (refresh)
+            {
+                Commands.Refresh();
+            }
+        }
+
         if (ShowTaskPath != taskPathParameter)
         {
             var refresh = taskPathParameter is not null;
@@ -858,6 +883,13 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             taskClasses.Clear();
         }
 
+        var dependencyKey = (current, DependencyClass);
+        if (dependencyKey != dependencyClassesKey)
+        {
+            dependencyClassesKey = dependencyKey;
+            dependencyClasses.Clear();
+        }
+
         var rowOptions = ((current.Resources, current.CalendarIndex), (Numbering, Hourly, ShownDurationUnit), (options, language, uiCulture.Name), (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered, shownPreview);
         if (tableRows.Begin(colors, rowOptions))
         {
@@ -870,7 +902,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             totalBar = null;
         }
 
-        var lineOptions = ((Axis.Origin, Axis.DayWidth, Hourly), RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null);
+        var lineOptions = ((Axis.Origin, Axis.DayWidth, Hourly), RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, DependencyClass, ShowDependencyLabels ? (language, textSize) : ((GanttLanguage, double)?)null);
         if (!Equals(lineOptions, lineOptionsKey))
         {
             lineOptionsKey = lineOptions;

@@ -8,7 +8,7 @@ internal sealed class RandomEdits(int seed)
 
     private static readonly GanttDependencyType[] Types = [GanttDependencyType.FinishToStart, GanttDependencyType.FinishToStart, GanttDependencyType.StartToStart, GanttDependencyType.FinishToFinish, GanttDependencyType.StartToFinish];
 
-    private static readonly GanttLagUnit[] Units = [GanttLagUnit.WorkingDays, GanttLagUnit.CalendarDays, GanttLagUnit.WorkingHours, GanttLagUnit.WorkingMinutes];
+    private static readonly GanttLagUnit[] Units = [GanttLagUnit.WorkingDays, GanttLagUnit.CalendarDays, GanttLagUnit.WorkingHours, GanttLagUnit.WorkingMinutes, GanttLagUnit.WorkingWeeks, GanttLagUnit.WorkingMonths, GanttLagUnit.Percent];
 
     private static readonly GanttCalendar[] Calendars =
     [
@@ -63,7 +63,7 @@ internal sealed class RandomEdits(int seed)
             if (gantt.Snapshot.PositionAt(row) is > 1 and var position)
             {
                 var above = gantt.Snapshot.Tasks[gantt.Snapshot.SiblingRowAt(row, position - 1)].Id;
-                Try(() => gantt.Connect(new GanttDependency { PredecessorId = above, SuccessorId = gantt.Snapshot.Tasks[row].Id, Lag = new GanttLag(Next(3) == 0 ? Next(4) - 1 : 0, Pick(Units)) }));
+                Try(() => gantt.Connect(new GanttDependency { PredecessorId = above, SuccessorId = gantt.Snapshot.Tasks[row].Id, Lag = CreateLag() }));
             }
         }
     }
@@ -124,6 +124,13 @@ internal sealed class RandomEdits(int seed)
         };
     }
 
+    public static bool IsLoose(GanttSnapshot snapshot) =>
+        ((snapshot.SchedulingDirection == GanttSchedulingDirection.Backward) || snapshot.Tasks.Any(static x => x.Mode == GanttTaskMode.AsLateAsPossible)) &&
+        snapshot.Dependencies.Any(x => (x.Lag.Unit == GanttLagUnit.Percent) && (x.Lag.Value != 0) && snapshot.HasChildren(x.PredecessorId));
+
+    public static bool HasIdleTask(GanttSnapshot snapshot) =>
+        snapshot.Tasks.Any(x => !snapshot.HasChildren(x.Id) && (x.Start != x.Finish) && (snapshot.WorkOf(x).Days(x.Start, x.Finish) == 0));
+
     public static bool Try(Action action)
     {
         try
@@ -168,7 +175,7 @@ internal sealed class RandomEdits(int seed)
         var updated = (amount % 10) switch
         {
             0 => task with { Name = $"name {amount}" },
-            1 => task with { Mode = (GanttTaskMode)(amount % 3) },
+            1 => task with { Mode = (GanttTaskMode)((amount / 10) % 4) },
             2 => task with { Constraint = amount % 4 == 0 ? null : new GanttConstraint((GanttConstraintType)(amount % 6), S(day)) },
             3 => task with { CalendarId = (amount % 5) switch { 0 => null, 1 => "short", 2 => "all", 3 => "off", _ => "project" } },
             4 => task with { Assignments = amount % 3 == 0 ? [] : [new(resourceId, 50 + ((amount % 2) * 50))] },
@@ -194,8 +201,9 @@ internal sealed class RandomEdits(int seed)
         };
     }
 
-    private static (string Name, Action<SnapshotEditor> Run) ChangeCalendars(GanttSnapshot source, int amount, DateOnly day) => (amount % 4) switch
+    private static (string Name, Action<SnapshotEditor> Run) ChangeCalendars(GanttSnapshot source, int amount, DateOnly day) => (amount % 5) switch
     {
+        4 => ("direction", editor => editor.SetSchedulingDirection(source.SchedulingDirection == GanttSchedulingDirection.Forward ? GanttSchedulingDirection.Backward : GanttSchedulingDirection.Forward)),
         0 => ("status date", editor => editor.SetStatusDate(amount % 3 == 0 ? null : F(day))),
         1 => ("calendars", editor => editor.SetCalendars(Calendars.Where(x => (x.Id is "project") || (amount % 3 != 0) || (x.Id is "all")), "project")),
         2 => ("every calendar", editor => editor.SetCalendars(Calendars, amount % 3 == 0 ? "all" : "project")),
@@ -222,7 +230,7 @@ internal sealed class RandomEdits(int seed)
             Start = milestone ? F(Days[first]) : S(Days[first]),
             Finish = F(Days[milestone ? first : last]),
             ParentId = parentId,
-            Mode = Next(6) switch { 0 => GanttTaskMode.Manual, 1 => GanttTaskMode.AsSoonAsPossible, _ => GanttTaskMode.Auto },
+            Mode = Next(8) switch { 0 => GanttTaskMode.Manual, 1 => GanttTaskMode.AsSoonAsPossible, 2 or 3 => GanttTaskMode.AsLateAsPossible, _ => GanttTaskMode.Auto },
             Progress = Next(4) == 0 ? 50 : 0,
             CalendarId = Next(6) == 0 ? source.Calendars[Next(source.Calendars.Length)].Id : null,
             Assignments = (Next(3) == 0) && !source.Resources.IsEmpty ? [new(source.Resources[Next(source.Resources.Length)].Id)] : []
@@ -235,6 +243,12 @@ internal sealed class RandomEdits(int seed)
             PredecessorId = source.Tasks[Next(source.Tasks.Length)].Id,
             SuccessorId = source.Tasks[Next(source.Tasks.Length)].Id,
             Type = Pick(Types),
-            Lag = new GanttLag(Next(3) == 0 ? Next(4) - 1 : 0, Pick(Units))
+            Lag = CreateLag()
         };
+
+    private GanttLag CreateLag()
+    {
+        var unit = Pick(Units);
+        return new GanttLag(Next(3) == 0 ? (Next(4) - 1) * (unit == GanttLagUnit.Percent ? 50 : 1) : 0, unit);
+    }
 }

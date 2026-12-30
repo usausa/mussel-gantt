@@ -22,6 +22,8 @@ internal sealed record GanttJsonDocument
     public GanttJsonCalendar? Calendar { get; init; }
 
     public string? StatusDate { get; init; }
+
+    public string? SchedulingDirection { get; init; }
 }
 
 internal sealed record GanttJsonTask

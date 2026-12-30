@@ -104,6 +104,17 @@ public enum GanttTaskPermissions
     All = Dates | Progress | Dependencies | Other | Constraints
 }
 
+[Flags]
+public enum GanttDependencyTypes
+{
+    None = 0,
+    FinishToStart = 1,
+    StartToStart = 2,
+    FinishToFinish = 4,
+    StartToFinish = 8,
+    All = FinishToStart | StartToStart | FinishToFinish | StartToFinish
+}
+
 public enum GanttElementKind
 {
     Bar,

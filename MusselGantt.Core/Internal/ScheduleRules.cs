@@ -46,15 +46,47 @@ internal static class ScheduleRules
         return new GanttScheduleStatus(GanttScheduleState.Late, expected, Round(Math.Max(0, now - point)), reason);
     }
 
-    public static (GanttTaskEnd End, DateTime Bound) Bound(WorkCalendar lagWork, WorkCalendar work, GanttDependency dependency, GanttTask predecessor, GanttTask successor)
+    public static (GanttTaskEnd End, DateTime Bound) Bound(WorkCalendar lagWork, WorkCalendar work, GanttDependencyType type, GanttLag lag, GanttTask predecessor, GanttTask successor) =>
+        Bound(lagWork, work, type, lag, IsFromFinish(type) ? predecessor.Finish : predecessor.Start, successor);
+
+    public static (GanttTaskEnd End, DateTime Bound) Bound(WorkCalendar lagWork, WorkCalendar work, GanttDependencyType type, GanttLag lag, DateTime anchor, GanttTask successor)
     {
-        var anchor = dependency.Type is GanttDependencyType.FinishToStart or GanttDependencyType.FinishToFinish ? predecessor.Finish : predecessor.Start;
         var milestone = successor.Kind == GanttTaskKind.Milestone;
-        var end = Target(dependency.Type, milestone);
+        var end = Target(type, milestone);
         var side = SideOf(end, milestone);
-        var bound = Advance(lagWork, anchor, dependency.Lag, side);
+        var bound = Advance(lagWork, anchor, lag, side);
         return (end, ReferenceEquals(lagWork, work) ? bound : work.Snap(bound, side));
     }
+
+    public static DateTime LatestAnchor(WorkCalendar lagWork, WorkCalendar work, GanttDependencyType type, GanttLag lag, bool milestone, DateTime start, DateTime finish)
+    {
+        var end = Target(type, milestone);
+        var limit = work.At(work.Ticks(end == GanttTaskEnd.Start ? start : finish), TimeSide.Start);
+        if (lag.Value == 0)
+        {
+            return limit;
+        }
+
+        switch (lag.Unit)
+        {
+            case GanttLagUnit.CalendarDays:
+                return Dates.AddElapsed(limit, -lag.Value);
+            case GanttLagUnit.WorkingHours or GanttLagUnit.WorkingMinutes:
+                return lagWork.At(lagWork.Ticks(limit) - Dates.TicksOf(lag), TimeSide.Start);
+        }
+
+        var side = SideOf(end, milestone);
+        var anchor = lagWork.AtDays(lagWork.Days(limit) - lag.Value, TimeSide.Start);
+        while (Advance(lagWork, anchor, lag, side) > limit)
+        {
+            anchor = lagWork.AddTime(anchor, -TimeSpan.TicksPerMinute, TimeSide.Start);
+        }
+
+        var next = lagWork.AddTime(anchor, TimeSpan.TicksPerMinute, TimeSide.Start);
+        return Advance(lagWork, next, lag, side) <= limit ? next : anchor;
+    }
+
+    public static bool IsFromFinish(GanttDependencyType type) => type is GanttDependencyType.FinishToStart or GanttDependencyType.FinishToFinish;
 
     public static GanttTaskEnd Target(GanttDependencyType type, bool successorMilestone) =>
         successorMilestone || (type is GanttDependencyType.FinishToStart or GanttDependencyType.StartToStart) ? GanttTaskEnd.Start : GanttTaskEnd.Finish;
@@ -105,11 +137,11 @@ internal static class ScheduleRules
         }
 
         var duration = work.Days(task.Start, task.Finish);
-        if (!(duration > 0))
-        {
-            return Dates.Add(finish, task.Start - task.Finish);
-        }
+        return duration > 0 ? StartFrom(work, finish, duration, reach) : Dates.Add(finish, task.Start - task.Finish);
+    }
 
+    public static DateTime StartFrom(WorkCalendar work, DateTime finish, double duration, bool reach)
+    {
         var start = work.AddDays(finish, -duration, TimeSide.Start);
         if (start > finish)
         {
@@ -129,6 +161,32 @@ internal static class ScheduleRules
 
         var next = work.AddTime(start, TimeSpan.TicksPerMinute, TimeSide.Start);
         return reach || (work.Compare(FinishFrom(work, next, duration), finish) <= 0) ? next : start;
+    }
+
+    public static DateTime LatestStart(WorkCalendar work, GanttTask task, GanttDependencyType type, DateTime anchor)
+    {
+        if (IsFromFinish(type))
+        {
+            return StartFor(work, task, work.Snap(anchor, TimeSide.Finish), false);
+        }
+
+        var start = work.Snap(anchor, TimeSide.Start);
+        return (task.Start == task.Finish) || (start > anchor) ? work.Snap(anchor, TimeSide.Finish) : start;
+    }
+
+    public static DateTime? Min(DateTime? x, DateTime? y)
+    {
+        if (x is not { } first)
+        {
+            return y;
+        }
+
+        if (y is not { } second)
+        {
+            return x;
+        }
+
+        return first < second ? first : second;
     }
 
     public static DateTime? Max(DateTime? x, DateTime? y)

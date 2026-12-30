@@ -155,7 +155,7 @@ internal sealed class CriticalIndex(CriticalOptions options)
         }
     }
 
-    private IEnumerable<int> Leaves(int slot) => Tasks[slot].IsGroup ? Tasks.Subtree(slot).Where(x => !Tasks[x].IsGroup) : [slot];
+    private IEnumerable<int> Leaves(int slot) => Tasks.Leaves(slot);
 
     private State Calculate(int slot)
     {
@@ -218,10 +218,11 @@ internal sealed class CriticalIndex(CriticalOptions options)
     private DateTime? LatestOf(GanttLink link)
     {
         DateTime? result = null;
+        var lag = snapshot.Index.LagOf(link);
         foreach (var leaf in Leaves(link.To))
         {
             var task = Tasks[leaf].Task;
-            if ((LatestAnchor(snapshot.CalendarIndex.Of(task.CalendarId), snapshot.Index.WorkAt(leaf), link.Dependency, task, states[leaf].Days) is { } anchor) && !(result <= anchor))
+            if ((LatestAnchor(snapshot.CalendarIndex.Of(task.CalendarId), snapshot.Index.WorkAt(leaf), link.Dependency.Type, lag, task, states[leaf].Days) is { } anchor) && !(result <= anchor))
             {
                 result = anchor;
             }
@@ -236,7 +237,7 @@ internal sealed class CriticalIndex(CriticalOptions options)
         var work = snapshot.Index.WorkAt(leaf);
         try
         {
-            var (end, bound) = ScheduleRules.Bound(snapshot.CalendarIndex.Of(successor.CalendarId), work, link.Dependency, Tasks[link.From].Task, successor);
+            var (end, bound) = ScheduleRules.Bound(snapshot.CalendarIndex.Of(successor.CalendarId), work, link.Dependency.Type, snapshot.Index.LagOf(link), Tasks[link.From].Task, successor);
             return work.Compare(end == GanttTaskEnd.Start ? successor.Start : successor.Finish, bound) <= 0;
         }
         catch (GanttException)
@@ -257,15 +258,14 @@ internal sealed class CriticalIndex(CriticalOptions options)
         }
     }
 
-    private static DateTime? LatestAnchor(WorkCalendar lagWork, WorkCalendar work, GanttDependency dependency, GanttTask successor, double days)
+    private static DateTime? LatestAnchor(WorkCalendar lagWork, WorkCalendar work, GanttDependencyType type, GanttLag lag, GanttTask successor, double days)
     {
         try
         {
             var milestone = successor.Kind == GanttTaskKind.Milestone;
-            var end = ScheduleRules.Target(dependency.Type, milestone);
+            var end = ScheduleRules.Target(type, milestone);
             var point = end == GanttTaskEnd.Start ? successor.Start : successor.Finish;
             var late = days == 0 ? point : work.AddDays(point, days, ScheduleRules.SideOf(end, milestone));
-            var lag = dependency.Lag;
             return lag.Unit switch
             {
                 GanttLagUnit.CalendarDays => lagWork.AddElapsed(lagWork.At(lagWork.Ticks(late), TimeSide.Start), -lag.Value, TimeSide.Point),

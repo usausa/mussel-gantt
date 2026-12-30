@@ -11,7 +11,7 @@ public sealed partial class MusselGanttView
 
     private void KeepLinks(SnapshotEditor editor, IEnumerable<string> leaving, Func<IReadOnlyList<string>> edit)
     {
-        var autoLinks = AutoLinkEnabled && Gantt.CanChangeDependencies ? new AutoLinks(editor, CanLink, leaving) : null;
+        var autoLinks = AutoLinkEnabled && Gantt.CanChangeDependencies && AllowsType(GanttDependencyType.FinishToStart) ? new AutoLinks(editor, CanLink, leaving) : null;
         var arrived = edit();
         autoLinks?.Settle(arrived);
     }

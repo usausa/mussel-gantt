@@ -554,7 +554,7 @@ public sealed class ScheduleTests
                 var task = ((i % 6) != 0) && (Next(10) == 0) ? Milestone(id, days[first], parentId) : Task(id, days[first], days[last], parentId);
                 tasks.Add(task with
                 {
-                    Mode = Next(6) switch { 0 => GanttTaskMode.Manual, 1 => GanttTaskMode.AsSoonAsPossible, _ => GanttTaskMode.Auto },
+                    Mode = Next(6) switch { 0 => GanttTaskMode.Manual, 1 => GanttTaskMode.AsSoonAsPossible, 2 when (seed % 3) != 0 => GanttTaskMode.AsLateAsPossible, _ => GanttTaskMode.Auto },
                     Progress = Next(5) == 0 ? 50 : 0
                 });
             }
@@ -563,13 +563,18 @@ public sealed class ScheduleTests
             for (var i = 0; i < 40; i++)
             {
                 var from = Next(29);
-                var link = Link($"t{from}", $"t{from + 1 + Next(29 - from)}", types[Next(types.Length)], Next(4) == 0 ? Next(3) - 1 : 0, Next(2) == 0 ? GanttLagUnit.WorkingDays : GanttLagUnit.CalendarDays);
+                var link = Link($"t{from}", $"t{from + 1 + Next(29 - from)}", types[Next(types.Length)], Next(4) == 0 ? Next(3) - 1 : 0, Next(3) switch { 0 => GanttLagUnit.WorkingDays, 1 => GanttLagUnit.CalendarDays, _ => GanttLagUnit.WorkingWeeks });
                 Try(() => gantt.Connect(link));
             }
 
             gantt.Reschedule();
             for (var step = 0; step < 40; step++)
             {
+                if ((seed % 2 == 0) && (step == 20))
+                {
+                    gantt.SetSchedulingDirection(GanttSchedulingDirection.Backward);
+                }
+
                 var id = $"t{Next(30)}";
                 var day = days[Next(days.Length)];
                 var operation = Next(6);

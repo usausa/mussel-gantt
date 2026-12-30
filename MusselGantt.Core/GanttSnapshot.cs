@@ -17,6 +17,7 @@ public sealed class GanttSnapshot : IElementReader
         ImmutableArray<GanttResource> resources,
         CalendarIndex calendars,
         DateTime? statusDate,
+        GanttSchedulingDirection direction,
         SnapshotIndex? index = null)
     {
         Version = version;
@@ -25,6 +26,7 @@ public sealed class GanttSnapshot : IElementReader
         Resources = resources;
         CalendarIndex = calendars;
         StatusDate = statusDate;
+        SchedulingDirection = direction;
         this.index = index;
     }
 
@@ -42,6 +44,8 @@ public sealed class GanttSnapshot : IElementReader
 
     public DateTime? StatusDate { get; }
 
+    public GanttSchedulingDirection SchedulingDirection { get; }
+
     public ImmutableArray<GanttTask> TopLevel => Index.TopLevel;
 
     public DateTime? Start => Tasks.IsEmpty ? null : Index.Tasks[TaskTable.Root].Span.Start;
@@ -52,7 +56,7 @@ public sealed class GanttSnapshot : IElementReader
 
     public ImmutableArray<GanttViolation> Violations => Index.Violations;
 
-    internal static GanttSnapshot Empty { get; } = new(0, [], [], [], CalendarIndex.Default, null);
+    internal static GanttSnapshot Empty { get; } = new(0, [], [], [], CalendarIndex.Default, null, GanttSchedulingDirection.Forward);
 
     internal CalendarIndex CalendarIndex { get; }
 
@@ -256,10 +260,10 @@ public sealed class GanttSnapshot : IElementReader
     internal List<int>? DifferingFrom(GanttSnapshot other) =>
         ReferenceEquals(Index.Tasks.Numbers, other.Index.Tasks.Numbers) ? Index.Tasks.Differing(other.Index.Tasks) : null;
 
-    internal GanttSnapshot WithVersion(long version) => new(version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate, index);
+    internal GanttSnapshot WithVersion(long version) => new(version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate, SchedulingDirection, index);
 
     internal GanttSnapshot Compacted() =>
-        new(Version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate, SnapshotIndex.Of(Tasks, Dependencies, Resources, CalendarIndex, Index.Links));
+        new(Version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate, SchedulingDirection, SnapshotIndex.Of(Tasks, Dependencies, Resources, CalendarIndex, Index.Links));
 
     private static ImmutableArray<GanttDependency> DependenciesOf(ReadOnlySpan<GanttLink> links)
     {

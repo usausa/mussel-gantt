@@ -59,7 +59,9 @@ public enum GanttReasonKind
     App,
     FixedByConstraint,
     FixedByMode,
-    AlreadyAssigned
+    AlreadyAssigned,
+    FinishFixedByMode,
+    DependencyTypeNotAllowed
 }
 
 public sealed record GanttReason(GanttReasonKind Kind, string? Message = null)

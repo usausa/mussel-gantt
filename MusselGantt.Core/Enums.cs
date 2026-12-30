@@ -10,7 +10,14 @@ public enum GanttTaskMode
 {
     Auto,
     Manual,
-    AsSoonAsPossible
+    AsSoonAsPossible,
+    AsLateAsPossible
+}
+
+public enum GanttSchedulingDirection
+{
+    Forward,
+    Backward
 }
 
 public enum GanttConstraintType
@@ -51,7 +58,8 @@ public enum GanttScheduleReasonKind
     Child,
     Manual,
     Started,
-    AsPlaced
+    AsPlaced,
+    Successor
 }
 
 public enum GanttTaskEnd
@@ -73,7 +81,10 @@ public enum GanttLagUnit
     WorkingDays,
     CalendarDays,
     WorkingHours,
-    WorkingMinutes
+    WorkingMinutes,
+    WorkingWeeks,
+    WorkingMonths,
+    Percent
 }
 
 public enum GanttDurationUnit

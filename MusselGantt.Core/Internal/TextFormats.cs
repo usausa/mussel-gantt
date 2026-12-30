@@ -14,6 +14,12 @@ internal static class TextFormats
 
     private const string WorkingMinute = "m";
 
+    private const string WorkingWeek = "w";
+
+    private const string WorkingMonth = "mo";
+
+    private const string Percent = "%";
+
     private static readonly (string Name, GanttDependencyType Type)[] TypeNames =
     [
         ("FS", GanttDependencyType.FinishToStart),
@@ -70,6 +76,9 @@ internal static class TextFormats
             GanttLagUnit.CalendarDays => language.CalendarDayUnit,
             GanttLagUnit.WorkingHours => language.WorkingHourUnit,
             GanttLagUnit.WorkingMinutes => language.WorkingMinuteUnit,
+            GanttLagUnit.WorkingWeeks => language.WorkingWeekUnit,
+            GanttLagUnit.WorkingMonths => language.WorkingMonthUnit,
+            GanttLagUnit.Percent => Percent,
             _ => language.WorkingDayUnit
         };
 
@@ -132,6 +141,19 @@ internal static class TextFormats
         var builder = new StringBuilder();
         AppendDependency(builder, snapshot, dependency, numbering, language);
         return builder.ToString();
+    }
+
+    public static string Successor(GanttSnapshot snapshot, GanttDependency dependency, GanttNumbering numbering, GanttLanguage language) =>
+        Number(snapshot, dependency.SuccessorId, numbering) + Relation(dependency, language);
+
+    public static string Relation(GanttDependency dependency, GanttLanguage language)
+    {
+        if (dependency.Lag.Value != 0)
+        {
+            return TypeName(dependency.Type) + Lag(dependency.Lag, language);
+        }
+
+        return dependency.Type == GanttDependencyType.FinishToStart ? string.Empty : TypeName(dependency.Type);
     }
 
     public static string DateWithDay(DateOnly date, GanttLanguage language) =>
@@ -389,15 +411,7 @@ internal static class TextFormats
 
     private static void AppendDependency(StringBuilder builder, GanttSnapshot snapshot, GanttDependency dependency, GanttNumbering numbering, GanttLanguage language)
     {
-        builder.Append(Number(snapshot, dependency.PredecessorId, numbering));
-        if ((dependency.Type != GanttDependencyType.FinishToStart) || (dependency.Lag.Value != 0))
-        {
-            builder.Append(TypeName(dependency.Type));
-            if (dependency.Lag.Value != 0)
-            {
-                builder.Append(Lag(dependency.Lag, language));
-            }
-        }
+        builder.Append(Number(snapshot, dependency.PredecessorId, numbering)).Append(Relation(dependency, language));
     }
 
     private static GanttTask? FindByRow(GanttSnapshot snapshot, string number) =>
@@ -552,6 +566,21 @@ internal static class TextFormats
         if (String.Equals(unit, CalendarDay, StringComparison.OrdinalIgnoreCase) || String.Equals(unit, language.CalendarDayUnit, StringComparison.OrdinalIgnoreCase))
         {
             return GanttLagUnit.CalendarDays;
+        }
+
+        if (String.Equals(unit, WorkingWeek, StringComparison.OrdinalIgnoreCase) || String.Equals(unit, language.WorkingWeekUnit, StringComparison.OrdinalIgnoreCase))
+        {
+            return GanttLagUnit.WorkingWeeks;
+        }
+
+        if (String.Equals(unit, WorkingMonth, StringComparison.OrdinalIgnoreCase) || String.Equals(unit, language.WorkingMonthUnit, StringComparison.OrdinalIgnoreCase))
+        {
+            return GanttLagUnit.WorkingMonths;
+        }
+
+        if (String.Equals(unit, Percent, StringComparison.Ordinal))
+        {
+            return GanttLagUnit.Percent;
         }
 
         return ReadDurationUnit(unit, language) switch

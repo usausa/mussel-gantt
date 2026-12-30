@@ -181,7 +181,7 @@ public sealed partial class MusselGanttView
                 replacement = old with { Type = type, Lag = TextFormats.KeepLag(value, old) };
                 reason ??= (type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish) && Gantt.Snapshot.HasChildren(key.SuccessorId)
                     ? Reason(GanttReasonKind.GroupSuccessor)
-                    : null;
+                    : CheckType(replacement);
                 return Plan(reason, editor => editor.ReplaceDependency(replacement));
             },
             async changes =>
@@ -644,6 +644,13 @@ public sealed partial class MusselGanttView
             return Reason(GanttReasonKind.NotAllowed);
         }
 
-        return DependencyRules.Check(current, dependency, replacing, id => TextFormats.Number(current, id, Numbering));
+        return DependencyRules.Check(current, dependency, replacing, id => TextFormats.Number(current, id, Numbering)) ?? CheckType(dependency);
     }
+
+    private GanttReason? CheckType(GanttDependency dependency) =>
+        AllowsType(dependency.Type) || (Gantt.Snapshot.FindDependency(dependency.PredecessorId, dependency.SuccessorId)?.Type == dependency.Type)
+            ? null
+            : new GanttReason(GanttReasonKind.DependencyTypeNotAllowed) { Arguments = [TextFormats.TypeName(dependency.Type)] };
+
+    private bool AllowsType(GanttDependencyType type) => (AllowedDependencyTypes & (GanttDependencyTypes)(1 << (int)type)) != 0;
 }

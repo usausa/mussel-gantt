@@ -66,6 +66,13 @@ internal static partial class PlacedContent
             {
                 element.SetAttribute("y", Text(top + Number(y)));
             }
+            else if (element.ClassList.Contains("mussel-gantt-link-label"))
+            {
+                foreach (var part in element.Children)
+                {
+                    part.SetAttribute("y", Text(top + Number(part.GetAttribute("y")!)));
+                }
+            }
             else
             {
                 Assert.True(element.ClassList.Contains("mussel-gantt-indicator"), element.OuterHtml);

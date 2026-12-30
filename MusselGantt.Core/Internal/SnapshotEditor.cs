@@ -11,21 +11,13 @@ internal sealed class SnapshotEditor : IElementReader
 
     private readonly SnapshotDraft draft;
 
-    private readonly HashSet<int> pushFrom = [];
-
-    private readonly HashSet<int> regroup = [];
-
-    private readonly HashSet<int> pushed = [];
+    private readonly Scheduler scheduler;
 
     private readonly Dictionary<int, (GanttTask Original, GanttTask Written)> written = [];
-
-    private readonly HashSet<int> compacted = [];
 
     private readonly HashSet<int> taken = [];
 
     private readonly JsonTypeInfo? dataType;
-
-    private bool pushAll;
 
     public SnapshotEditor(GanttSnapshot source, JsonTypeInfo? dataType)
         : this(new SnapshotDraft(source), dataType)
@@ -36,6 +28,7 @@ internal sealed class SnapshotEditor : IElementReader
     {
         this.draft = draft;
         this.dataType = dataType;
+        scheduler = new Scheduler(draft, Changes);
     }
 
     public ChangeSet Changes { get; } = new();
@@ -136,7 +129,7 @@ internal sealed class SnapshotEditor : IElementReader
             throw new GanttException($"The task '{beforeId}' is not a sibling of the new task.");
         }
 
-        pushFrom.Add(draft.Add(task, parent, index));
+        scheduler.Edit(draft.Add(task, parent, index));
         Changes.Tasks.MarkAdded(task.Id);
         Changes.Targets.Add(task.Id);
     }
@@ -192,7 +185,7 @@ internal sealed class SnapshotEditor : IElementReader
         Changes.Targets.Add(task.Id);
         if ((parts & PushParts) != GanttChangeParts.None)
         {
-            pushFrom.Add(slot);
+            scheduler.Edit(slot);
         }
 
         if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None) && !taken.Contains(slot))
@@ -215,7 +208,14 @@ internal sealed class SnapshotEditor : IElementReader
         if (parts != GanttChangeParts.None)
         {
             Changes.Tasks.MarkUpdated(task.Id, parts);
-            (Tasks[slot].IsGroup ? regroup : pushFrom).Add(slot);
+            if (Tasks[slot].IsGroup)
+            {
+                scheduler.Regroup(slot);
+            }
+            else
+            {
+                scheduler.Edit(slot);
+            }
         }
     }
 
@@ -246,10 +246,7 @@ internal sealed class SnapshotEditor : IElementReader
         {
             draft.RemoveLink(link);
             Changes.Dependencies.MarkDeleted(link.Dependency.Key);
-            if (!removed.Contains(link.To))
-            {
-                pushFrom.Add(link.To);
-            }
+            scheduler.Relink(link.From, link.To);
         }
 
         foreach (var slot in order)
@@ -260,7 +257,7 @@ internal sealed class SnapshotEditor : IElementReader
             }
 
             draft.Remove(slot);
-            regroup.Add(parent);
+            scheduler.Regroup(parent);
         }
     }
 
@@ -407,13 +404,7 @@ internal sealed class SnapshotEditor : IElementReader
             throw new GanttException($"The duration {duration} is out of the range from 0 to {Dates.MaxDuration}.");
         }
 
-        var task = RequireLeaf(id);
-        var start = StartOf(task);
-        WriteTask(
-            task,
-            duration == 0
-                ? task with { Kind = GanttTaskKind.Milestone, Finish = task.Start }
-                : task with { Kind = GanttTaskKind.Task, Start = start, Finish = ScheduleRules.FinishFrom(WorkOf(task), start, duration) });
+        Resize(id, duration == 0, (work, start) => ScheduleRules.FinishFrom(work, start, duration), (work, finish) => ScheduleRules.StartFrom(work, finish, duration, false));
     }
 
     public void SetWorkingTime(string id, TimeSpan time)
@@ -423,14 +414,33 @@ internal sealed class SnapshotEditor : IElementReader
             throw new GanttException($"The working time {time} is out of the range from 0 to {Dates.MaxDuration} days.");
         }
 
-        var task = RequireLeaf(id);
-        var start = StartOf(task);
-        WriteTask(
-            task,
-            time == TimeSpan.Zero
-                ? task with { Kind = GanttTaskKind.Milestone, Finish = task.Start }
-                : task with { Kind = GanttTaskKind.Task, Start = start, Finish = WorkOf(task).AddTime(start, time.Ticks, TimeSide.Finish) });
+        Resize(id, time == TimeSpan.Zero, (work, start) => work.AddTime(start, time.Ticks, TimeSide.Finish), (work, finish) => work.AddTime(finish, -time.Ticks, TimeSide.Start));
     }
+
+    private void Resize(string id, bool milestone, Func<WorkCalendar, DateTime, DateTime> finishOf, Func<WorkCalendar, DateTime, DateTime> startOf)
+    {
+        var task = RequireLeaf(id);
+        var work = WorkOf(task);
+        var keepsFinish = KeepsFinish(task);
+        if (milestone)
+        {
+            var date = keepsFinish ? task.Finish : task.Start;
+            WriteTask(task, task with { Kind = GanttTaskKind.Milestone, Start = date, Finish = date });
+        }
+        else if (keepsFinish)
+        {
+            var finish = task.Kind == GanttTaskKind.Milestone ? work.Snap(task.Finish, TimeSide.Finish) : task.Finish;
+            WriteTask(task, task with { Kind = GanttTaskKind.Task, Start = startOf(work, finish), Finish = finish });
+        }
+        else
+        {
+            var start = task.Kind == GanttTaskKind.Milestone ? work.Snap(task.Start, TimeSide.Start) : task.Start;
+            WriteTask(task, task with { Kind = GanttTaskKind.Task, Start = start, Finish = finishOf(work, start) });
+        }
+    }
+
+    private bool KeepsFinish(GanttTask task) =>
+        (task.Progress == 0) && ((task.Mode == GanttTaskMode.AsLateAsPossible) || ((draft.Direction == GanttSchedulingDirection.Backward) && (task.Mode != GanttTaskMode.AsSoonAsPossible)));
 
     public void SetDates(string id, DateTime start, DateTime finish)
     {
@@ -445,7 +455,7 @@ internal sealed class SnapshotEditor : IElementReader
         Shift(id, (work, leaf) => work.AddTime(leaf.Start, time.Ticks, ScheduleRules.SideOf(GanttTaskEnd.Start, leaf.Kind == GanttTaskKind.Milestone)), time == TimeSpan.Zero);
 
     public void Shift(string id, GanttLag amount) =>
-        Shift(id, (work, leaf) => ScheduleRules.Advance(work, leaf.Start, amount, ScheduleRules.SideOf(GanttTaskEnd.Start, leaf.Kind == GanttTaskKind.Milestone)), amount.Value == 0);
+        Shift(id, (work, leaf) => ScheduleRules.Advance(work, leaf.Start, Calendars.LagOf(amount, work, leaf), ScheduleRules.SideOf(GanttTaskEnd.Start, leaf.Kind == GanttTaskKind.Milestone)), amount.Value == 0);
 
     public void SetProgress(string id, int progress)
     {
@@ -484,7 +494,7 @@ internal sealed class SnapshotEditor : IElementReader
         var link = Tasks.LinkOf(key) ?? throw MissingDependency(key);
         draft.RemoveLink(link);
         Changes.Dependencies.MarkDeleted(key);
-        pushFrom.Add(link.To);
+        scheduler.Relink(link.From, link.To);
     }
 
     public bool Relink(IReadOnlyList<GanttLink> removed, IReadOnlyList<(GanttDependency Dependency, long? Order)> added)
@@ -507,7 +517,7 @@ internal sealed class SnapshotEditor : IElementReader
         foreach (var link in removed)
         {
             Changes.Dependencies.MarkDeleted(link.Dependency.Key);
-            pushFrom.Add(link.To);
+            scheduler.Relink(link.From, link.To);
         }
 
         foreach (var (dependency, _) in added)
@@ -530,7 +540,7 @@ internal sealed class SnapshotEditor : IElementReader
 
         draft.ReplaceLink(link, dependency);
         Changes.Dependencies.MarkUpdated(dependency.Key, parts);
-        pushFrom.Add(link.To);
+        scheduler.Relink(link.From, link.To);
     }
 
     public void SetPredecessors(string successorId, IEnumerable<GanttDependency> items)
@@ -734,7 +744,7 @@ internal sealed class SnapshotEditor : IElementReader
     {
         draft.SetCalendars(value);
         Changes.CalendarChanged = true;
-        pushAll = true;
+        scheduler.EditAll();
     }
 
     public void SetStatusDate(DateTime? value)
@@ -746,9 +756,24 @@ internal sealed class SnapshotEditor : IElementReader
         }
     }
 
-    public int PushedCount => pushed.Count;
+    public void SetSchedulingDirection(GanttSchedulingDirection value)
+    {
+        if (!Enum.IsDefined(value))
+        {
+            throw new GanttException("The scheduling direction is not defined.");
+        }
 
-    public void Reschedule() => pushAll = true;
+        if (draft.Direction != value)
+        {
+            draft.Direction = value;
+            Changes.SchedulingDirectionChanged = true;
+            scheduler.EditAll();
+        }
+    }
+
+    public int PushedCount => scheduler.PushedCount;
+
+    public void Reschedule() => scheduler.EditAll();
 
     public void Correct(GanttSnapshot source, Func<GanttTask?, GanttTask, GanttTask> correct)
     {
@@ -784,11 +809,12 @@ internal sealed class SnapshotEditor : IElementReader
 
     public void Complete()
     {
-        if (pushAll || (pushFrom.Count > 0) || (regroup.Count > 0))
+        if (!scheduler.Run(Patching))
         {
-            Push();
-            CheckWritten();
+            throw Cycle();
         }
+
+        CheckWritten();
 
         draft.Recheck();
     }
@@ -873,8 +899,6 @@ internal sealed class SnapshotEditor : IElementReader
     private (int Slot, WorkCalendar Work)[] AssignedTo(Func<string, bool> included) =>
         [.. Slots().Where(x => Tasks[x].Task.Assignments.Any(a => included(a.ResourceId))).Select(x => (x, draft.WorkAt(x)))];
 
-    private DateTime StartOf(GanttTask task) => task.Kind == GanttTaskKind.Milestone ? WorkOf(task).Snap(task.Start, TimeSide.Start) : task.Start;
-
     private WorkCalendar WorkOf(GanttTask task) => WorkOf(task, IsGroup(task.Id));
 
     private bool IsRecounted(int slot) => Tasks[slot] is { IsGroup: false, Task: { Mode: not GanttTaskMode.Manual, Kind: GanttTaskKind.Task } };
@@ -892,7 +916,7 @@ internal sealed class SnapshotEditor : IElementReader
             return;
         }
 
-        pushFrom.Add(slot);
+        scheduler.Edit(slot);
         if (!IsRecounted(slot))
         {
             return;
@@ -905,8 +929,9 @@ internal sealed class SnapshotEditor : IElementReader
             return;
         }
 
-        var start = after.Snap(task.Start, TimeSide.Start);
-        var finish = ScheduleRules.FinishFrom(after, start, duration);
+        var keepsFinish = KeepsFinish(task);
+        var start = keepsFinish ? ScheduleRules.StartFrom(after, after.Snap(task.Finish, TimeSide.Finish), duration, false) : after.Snap(task.Start, TimeSide.Start);
+        var finish = keepsFinish ? after.Snap(task.Finish, TimeSide.Finish) : ScheduleRules.FinishFrom(after, start, duration);
         if ((start != task.Start) || (finish != task.Finish))
         {
             draft.Write(slot, task with { Start = start, Finish = finish }, GanttChangeParts.Dates);
@@ -1173,14 +1198,14 @@ internal sealed class SnapshotEditor : IElementReader
     private void MarkAdded(GanttDependency dependency)
     {
         Changes.Dependencies.MarkAdded(dependency.Key);
-        pushFrom.Add(Tasks.SlotOf(dependency.SuccessorId));
+        scheduler.Relink(Tasks.SlotOf(dependency.PredecessorId), Tasks.SlotOf(dependency.SuccessorId));
     }
 
     private void MarkParentChange(int slot, int oldParent)
     {
-        pushFrom.Add(slot);
-        regroup.Add(oldParent);
-        regroup.Add(Tasks[slot].Parent);
+        scheduler.Edit(slot);
+        scheduler.Regroup(oldParent);
+        scheduler.Regroup(Tasks[slot].Parent);
     }
 
     private void WriteTask(GanttTask original, GanttTask updated, bool target = true)
@@ -1205,59 +1230,11 @@ internal sealed class SnapshotEditor : IElementReader
 
         draft.Write(slot, updated, parts);
         Changes.Tasks.MarkUpdated(updated.Id, parts);
-        pushFrom.Add(slot);
+        scheduler.Edit(slot);
     }
 
     private void Remember(int slot, GanttTask original, GanttTask updated) =>
         written[slot] = (written.TryGetValue(slot, out var entry) ? entry.Original : original, updated);
-
-    private void Push()
-    {
-        if (!draft.Rank())
-        {
-            throw Cycle();
-        }
-
-        var graph = new TaskGraph(Tasks);
-        var started = new HashSet<int>();
-        foreach (var slot in pushAll ? Slots() : pushFrom.Where(x => Tasks.At(x) is not null))
-        {
-            if (!Patching)
-            {
-                started.Add(TaskGraph.In(slot));
-            }
-            else if (Tasks[slot].Parent is var parent and not TaskTable.Root)
-            {
-                started.Add(graph.Out(parent));
-            }
-        }
-
-        foreach (var slot in pushAll ? Slots() : regroup.Where(x => (x != TaskTable.Root) && (Tasks.At(x) is not null)))
-        {
-            started.Add(graph.Out(slot));
-        }
-
-        var reached = new HashSet<int>(started);
-        var waiting = new PriorityQueue<int, Rank>(started.Select(x => (x, graph.RankOf(x))));
-        while (waiting.TryDequeue(out var node, out _))
-        {
-            var slot = TaskGraph.SlotOf(node);
-            var changed = TaskGraph.IsOut(node) ? Aggregate(slot) : Tasks[slot].IsGroup || (!Patching && Place(slot));
-            var count = graph.NextCount(node);
-            for (var i = 0; i < count; i++)
-            {
-                var next = graph.Next(node, i);
-                if ((next >= 0) && (Patching ? TaskGraph.IsOut(next) : changed || started.Contains(node) || (TaskGraph.IsOut(node) && TaskGraph.IsOut(next))) && reached.Add(next))
-                {
-                    waiting.Enqueue(next, graph.RankOf(next));
-                }
-            }
-        }
-
-        pushFrom.Clear();
-        regroup.Clear();
-        pushAll = false;
-    }
 
     private void CheckWritten()
     {
@@ -1274,101 +1251,17 @@ internal sealed class SnapshotEditor : IElementReader
             {
                 GanttConstraintType.MustStartOn when startMoved => GanttReasonKind.FixedByConstraint,
                 GanttConstraintType.MustFinishOn when finishMoved => GanttReasonKind.FixedByConstraint,
-                _ when startMoved && compacted.Contains(slot) => GanttReasonKind.FixedByMode,
+                _ when startMoved && (task.Mode == GanttTaskMode.AsSoonAsPossible) && scheduler.IsHeld(slot) => GanttReasonKind.FixedByMode,
+                _ when finishMoved && (task.Mode == GanttTaskMode.AsLateAsPossible) && scheduler.IsHeld(slot) => GanttReasonKind.FinishFixedByMode,
                 _ => (GanttReasonKind?)null
             };
             if (reason is { } kind)
             {
-                throw new GanttException($"The task '{task.Id}' cannot be moved because of its {(kind == GanttReasonKind.FixedByMode ? "mode" : "constraint")}.") { Reason = new GanttReason(kind) };
+                throw new GanttException($"The task '{task.Id}' cannot be moved because of its {(kind == GanttReasonKind.FixedByConstraint ? "constraint" : "mode")}.") { Reason = new GanttReason(kind) };
             }
         }
 
         written.Clear();
-        compacted.Clear();
-    }
-
-    private bool Place(int slot)
-    {
-        var task = Tasks[slot].Task;
-        if (!ConstraintRules.IsMoving(task))
-        {
-            return false;
-        }
-
-        var work = draft.WorkAt(slot);
-        var lagWork = Calendars.Of(task.CalendarId);
-        DateTime? startBound = null;
-        DateTime? finishBound = null;
-        for (var current = slot; current != TaskTable.Root; current = Tasks[current].Parent)
-        {
-            foreach (var link in Tasks[current].Incoming.Items)
-            {
-                var (end, bound) = ScheduleRules.Bound(lagWork, work, link.Dependency, Tasks[link.From].Task, task);
-                if (end == GanttTaskEnd.Start)
-                {
-                    startBound = ScheduleRules.Max(startBound, bound);
-                }
-                else
-                {
-                    finishBound = ScheduleRules.Max(finishBound, bound);
-                }
-            }
-        }
-
-        if (ConstraintRules.FixedStart(work, task) is not { } target)
-        {
-            var (lowerStart, lowerFinish) = ConstraintRules.Lower(work, task);
-            finishBound = ScheduleRules.Max(finishBound, lowerFinish);
-            var earliest = ScheduleRules.EarliestStart(work, task, ScheduleRules.Max(startBound, lowerStart), finishBound);
-            if ((task.Mode == GanttTaskMode.AsSoonAsPossible) && (earliest is not null))
-            {
-                compacted.Add(slot);
-            }
-
-            target = (task.Mode == GanttTaskMode.AsSoonAsPossible) || ((earliest is { } value) && ((work.Compare(value, task.Start) > 0) || IsShort(work, task, finishBound))) ? earliest ?? task.Start : task.Start;
-            if ((ConstraintRules.LatestStart(work, task) is { } latest) && (work.Compare(target, latest) > 0))
-            {
-                target = latest;
-            }
-        }
-
-        if (target == task.Start)
-        {
-            return false;
-        }
-
-        var (start, finish) = ScheduleRules.MoveTo(work, task, target);
-        draft.Write(slot, task with { Start = start, Finish = finish }, GanttChangeParts.Dates);
-        Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Dates);
-        pushed.Add(slot);
-        return true;
-    }
-
-    private static bool IsShort(WorkCalendar work, GanttTask task, DateTime? finishBound) =>
-        (finishBound is { } bound) && (work.Compare(task.Finish, bound) < 0);
-
-    private bool Aggregate(int slot)
-    {
-        var span = Tasks.Tighten(slot);
-        var group = Tasks[slot].Task;
-        var progress = Tasks[slot].Totals.Progress;
-        var parts = GanttChangeParts.None;
-        if ((span.Start != group.Start) || (span.Finish != group.Finish))
-        {
-            parts |= GanttChangeParts.Dates;
-        }
-
-        if (progress != group.Progress)
-        {
-            parts |= GanttChangeParts.Progress;
-        }
-
-        if (parts != GanttChangeParts.None)
-        {
-            draft.Write(slot, group with { Start = span.Start, Finish = span.Finish, Progress = progress }, parts);
-            Changes.Tasks.MarkUpdated(group.Id, parts);
-        }
-
-        return parts != GanttChangeParts.None;
+        scheduler.Release();
     }
 }

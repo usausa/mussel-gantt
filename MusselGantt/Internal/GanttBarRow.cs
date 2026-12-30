@@ -3,7 +3,6 @@ namespace MusselGantt.Internal;
 using System.Globalization;
 using System.Text;
 
-using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
 internal sealed class GanttBarRow : GanttItems<BarRowItem>

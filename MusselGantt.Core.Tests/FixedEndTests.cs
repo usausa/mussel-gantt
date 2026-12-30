@@ -127,7 +127,7 @@ public sealed class FixedEndTests
                         var reason = start && finish
                             ? Refusal(gantt, editor => Shift(editor, roots, days))
                             : Drag(snapshot, task, start, days) is { } dates ? Refusal(gantt, editor => editor.SetDates(task.Id, dates.Start, dates.Finish)) : kind;
-                        Assert.True(reason is GanttReasonKind.FixedByConstraint or GanttReasonKind.FixedByMode, $"seed {seed}: {String.Join(',', roots)} by {days} ({start}, {finish}) is {kind} but {reason}");
+                        Assert.True(reason is GanttReasonKind.FixedByConstraint or GanttReasonKind.FixedByMode or GanttReasonKind.FinishFixedByMode, $"seed {seed}: {String.Join(',', roots)} by {days} ({start}, {finish}) is {kind} but {reason}");
                     }
 
                     seen.Add((kind, group, roots.Length));
@@ -135,7 +135,7 @@ public sealed class FixedEndTests
             }
         }
 
-        Assert.Equal(8, seen.Count);
+        Assert.Equal(12, seen.Count);
     }
 
     private static Gantt Edited(RandomEdits random)

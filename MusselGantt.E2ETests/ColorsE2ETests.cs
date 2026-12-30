@@ -4,6 +4,8 @@ using static Microsoft.Playwright.Assertions;
 
 public sealed class ColorsE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
 {
+    private const string LineColor = "rgb(237, 161, 0)";
+
     private static readonly string? ForcedMode = Environment.GetEnvironmentVariable("MUSSELGANTT_E2E_MODE");
 
     private SamplePage? opened;
@@ -43,6 +45,7 @@ public sealed class ColorsE2ETests(AppFixture app) : IClassFixture<AppFixture>, 
         var frame = sample.Bar("survey").Locator("rect.mussel-gantt-frame");
         var done = sample.Bar("needs").Locator(".mussel-gantt-done");
         var label = sample.Bar("data").Locator(".mussel-gantt-label");
+        var line = sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='needs'][data-to='survey']");
 
         await Expect(frame).ToHaveCSSAsync("stroke-width", "0px");
         await sample.Page.Locator("input[data-action=state-styles]").CheckAsync();
@@ -55,6 +58,9 @@ public sealed class ColorsE2ETests(AppFixture app) : IClassFixture<AppFixture>, 
         await Expect(done).ToHaveCSSAsync("fill", "rgb(87, 96, 106)");
         await Expect(sample.Row("data")).ToHaveCSSAsync("color", "rgb(154, 103, 0)");
         await Expect(label).ToHaveCSSAsync("fill", "rgb(154, 103, 0)");
+        await Expect(line).ToHaveCSSAsync("stroke-dasharray", "4px, 2px");
+        await Expect(line).ToHaveCSSAsync("stroke", LineColor);
+        Assert.Equal(LineColor, await line.EvaluateAsync<string>("e => getComputedStyle(document.getElementById(/#([^\")]+)/.exec(getComputedStyle(e).markerEnd)[1]).querySelector('path')).fill"));
 
         await sample.RevealAsync("prepare");
         var rest = await SamplePage.RectAsync(sample.Bar("prepare").Locator("rect.mussel-gantt-rest"));
@@ -79,6 +85,8 @@ public sealed class ColorsE2ETests(AppFixture app) : IClassFixture<AppFixture>, 
         await Expect(label).ToHaveCSSAsync("fill", text);
         await Expect(sample.Row("data")).ToHaveCSSAsync("color", text);
         await Expect(frame).ToHaveCSSAsync("stroke-dasharray", "4px, 2px");
+        await Expect(line).ToHaveCSSAsync("stroke", text);
+        await Expect(line).ToHaveCSSAsync("stroke-dasharray", "4px, 2px");
     }
 
     private async Task<SamplePage> OpenAsync(string path, string mode) =>

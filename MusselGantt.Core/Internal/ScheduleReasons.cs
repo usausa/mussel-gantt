@@ -17,12 +17,17 @@ internal static class ScheduleReasons
             return [new GanttScheduleReason(task.Id, task.Mode == GanttTaskMode.Manual ? GanttScheduleReasonKind.Manual : GanttScheduleReasonKind.Started, GanttTaskEnd.Start, task.Start, null, null, null)];
         }
 
-        var links = TaskPaths.DrivingLinks(snapshot, row);
-        links.Sort(static (x, y) => x.Link.Order.CompareTo(y.Link.Order));
-        var builder = ImmutableArray.CreateBuilder<GanttScheduleReason>(links.Count + 1);
-        foreach (var (link, end, bound) in links)
+        var backward = snapshot.SchedulingDirection == GanttSchedulingDirection.Backward;
+        var following = ConstraintRules.IsFollowing(task, backward ? GanttTaskMode.AsSoonAsPossible : GanttTaskMode.AsLateAsPossible);
+        var builder = ImmutableArray.CreateBuilder<GanttScheduleReason>();
+        if (!backward || following)
         {
-            builder.Add(new GanttScheduleReason(task.Id, GanttScheduleReasonKind.Predecessor, end, bound, link.Dependency, null, null));
+            AddLinks(builder, task, GanttScheduleReasonKind.Predecessor, TaskPaths.DrivingLinks(snapshot, row));
+        }
+
+        if (backward || following)
+        {
+            AddLinks(builder, task, GanttScheduleReasonKind.Successor, TaskPaths.HoldingLinks(snapshot, row));
         }
 
         if ((task.Constraint is { } constraint) && (ConstraintRules.Meeting(snapshot.WorkAt(row), task, constraint) is { } date))
@@ -36,6 +41,15 @@ internal static class ScheduleReasons
         }
 
         return builder.DrainToImmutable();
+    }
+
+    private static void AddLinks(ImmutableArray<GanttScheduleReason>.Builder builder, GanttTask task, GanttScheduleReasonKind kind, List<(GanttLink Link, GanttTaskEnd End, DateTime Bound)> links)
+    {
+        links.Sort(static (x, y) => x.Link.Order.CompareTo(y.Link.Order));
+        foreach (var (link, end, bound) in links)
+        {
+            builder.Add(new GanttScheduleReason(task.Id, kind, end, bound, link.Dependency, null, null));
+        }
     }
 
     private static ImmutableArray<GanttScheduleReason> OfGroup(GanttSnapshot snapshot, GanttTask group, int row)

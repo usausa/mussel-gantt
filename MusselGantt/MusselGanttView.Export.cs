@@ -545,12 +545,12 @@ public sealed partial class MusselGanttView
                 AddExportProgress(builder, data, left, right, middle);
                 break;
             case GanttColumnKind.Mode:
-                if (data.Manual || data.Asap)
+                if (ModeMarks.Of(data.Mode) is { } mark)
                 {
                     builder.OpenElement(218, "path");
                     builder.AddAttribute(219, "class", "mussel-gantt-export-mark");
                     builder.AddAttribute(220, "transform", $"translate({Svg.Number(left + ExportPadding)} {Svg.Number(middle - 7)}) scale(0.875)");
-                    builder.AddAttribute(221, "d", data.Manual ? ModeMarks.Pin : ModeMarks.Asap);
+                    builder.AddAttribute(221, "d", mark);
                     builder.CloseElement();
                 }
 

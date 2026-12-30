@@ -141,6 +141,12 @@ public sealed class ScheduleReasonTests
                     var driving = snapshot.GetTaskPath(task.Id).DrivingDependencies.Select(static x => x.Key).ToList();
                     var actual = reasons.Where(static x => x.Kind == GanttScheduleReasonKind.Predecessor).Select(static x => x.Dependency!.Key).ToList();
                     Assert.NotEmpty(reasons);
+                    if ((snapshot.SchedulingDirection == GanttSchedulingDirection.Backward) && (task.Mode != GanttTaskMode.AsSoonAsPossible))
+                    {
+                        Assert.Empty(actual);
+                        continue;
+                    }
+
                     Assert.Equal(driving.Where(x => x.SuccessorId == task.Id).ToHashSet(), actual.Where(x => x.SuccessorId == task.Id).ToHashSet());
                     Assert.Subset(driving.ToHashSet(), actual.ToHashSet());
                     checkedReasons += actual.Count;

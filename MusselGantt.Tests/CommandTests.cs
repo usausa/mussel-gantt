@@ -239,6 +239,8 @@ public sealed class CommandTests : BunitContext
     [InlineData(-9, GanttLagUnit.CalendarDays, 2, 4)]
     [InlineData(16, GanttLagUnit.WorkingHours, 13, 17)]
     [InlineData(480, GanttLagUnit.WorkingMinutes, 12, 16)]
+    [InlineData(1, GanttLagUnit.WorkingWeeks, 18, 20)]
+    [InlineData(-0.05, GanttLagUnit.WorkingMonths, 10, 12)]
     public async Task MoveByShiftsTheSelectedTasksByTheGivenAmountInOneStep(double value, GanttLagUnit unit, int start, int finish)
     {
         var gantt = Sample();
@@ -267,6 +269,7 @@ public sealed class CommandTests : BunitContext
         await Select(view, "g", "c");
         Assert.True(command.IsEnabled);
         await Execute(view, GanttCommands.MoveBy, "5");
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(100, GanttLagUnit.Percent)));
         await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(0)));
         Assert.False(gantt.CanUndo);
         await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.MoveBy, new GanttLag(5)));
