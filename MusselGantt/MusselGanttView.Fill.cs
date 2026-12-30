@@ -58,7 +58,7 @@ public sealed partial class MusselGanttView
     {
         for (var i = layout.Count - 1; i >= 0; i--)
         {
-            if (layout[i] >= 0)
+            if (layout[i] is >= 0 or RowLayout.GroupRow)
             {
                 return i;
             }
@@ -203,7 +203,7 @@ public sealed partial class MusselGanttView
             .Select(x => (Offset: rows[x.PredecessorId] - rows[task.Id], Dependency: x))
             .ToList());
         var first = rows[tasks[0].Id];
-        var parentId = LastShownTask(current)?.ParentId;
+        var parentId = AddedParent(current);
         return position =>
         {
             var pattern = patterns[FillSeries.Mod(position, patterns.Count)];
@@ -225,7 +225,7 @@ public sealed partial class MusselGanttView
                 }
             }
 
-            return (pattern.Count > 0) && (list.Count == 0) ? null : TextFormats.Predecessors(current, list, Numbering, language);
+            return (pattern.Count > 0) && (list.Count == 0) ? null : TextFormats.Predecessors(current, list, TaskNumbers, language);
         };
     }
 
@@ -235,7 +235,7 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Duration => DurationText(current.GetDuration(task.Id), current.GetWorkingTime(task.Id)),
         GanttColumnKind.Start => EditDateTime(task.Start, task.Kind == GanttTaskKind.Milestone),
         GanttColumnKind.Finish => EditDateTime(task.Finish, true),
-        GanttColumnKind.Predecessors => TextFormats.Predecessors(current, task.Id, Numbering, language),
+        GanttColumnKind.Predecessors => TextFormats.Predecessors(current, task.Id, TaskNumbers, language),
         GanttColumnKind.Resources => TextFormats.Resources(current, task, language),
         GanttColumnKind.Progress => task.Progress.ToString(CultureInfo.InvariantCulture),
         GanttColumnKind.Mode => Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),

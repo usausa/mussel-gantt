@@ -71,6 +71,8 @@ internal sealed class ResourceRows : IRowOrder
 
     public int AnchorOf(int taskRow) => anchors[taskRow];
 
+    public bool HasUnfiltered(int first, int end) => false;
+
     public int ResourceAt(int index) => resources[index];
 
     public int LevelAt(int index) => levels[index];
@@ -262,7 +264,7 @@ internal sealed class ResourceRows : IRowOrder
             shown.Add(row);
         }
 
-        return shown;
+        return options.Sort is { } sort ? [.. sort.Order(snapshot, shown, false).Select(x => shown[x])] : shown;
     }
 
     private (int Row, int Lane)[] Stack(List<int> tasks)

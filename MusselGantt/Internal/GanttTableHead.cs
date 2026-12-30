@@ -9,6 +9,8 @@ internal sealed class GanttTableHead : ComponentBase
 
     private IReadOnlyList<string>? renderedTexts;
 
+    private (string? Id, GanttSortMode Mode) renderedSort;
+
     [Parameter]
     [EditorRequired]
     public ViewColumns Columns { get; set; } = default!;
@@ -17,12 +19,19 @@ internal sealed class GanttTableHead : ComponentBase
     [EditorRequired]
     public IReadOnlyList<string> Texts { get; set; } = default!;
 
-    protected override bool ShouldRender() => !ReferenceEquals(Columns, renderedColumns) || !ReferenceEquals(Texts, renderedTexts);
+    [Parameter]
+    public string? SortBy { get; set; }
+
+    [Parameter]
+    public GanttSortMode SortMode { get; set; }
+
+    protected override bool ShouldRender() => !ReferenceEquals(Columns, renderedColumns) || !ReferenceEquals(Texts, renderedTexts) || (renderedSort != (SortBy, SortMode));
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedColumns = Columns;
         renderedTexts = Texts;
+        renderedSort = (SortBy, SortMode);
         builder.OpenElement(0, "div");
         builder.AddAttribute(1, "class", "mussel-gantt-header");
         builder.AddAttribute(2, "role", "row");
@@ -64,9 +73,16 @@ internal sealed class GanttTableHead : ComponentBase
         builder.AddAttribute(18, "class", "mussel-gantt-colhead-text");
         builder.AddContent(19, Texts[index]);
         builder.CloseElement();
-        builder.OpenElement(20, "span");
-        builder.AddAttribute(21, "class", "mussel-gantt-resize");
-        builder.AddAttribute(22, "data-resize", column.Id);
+        if (String.Equals(column.Id, SortBy, StringComparison.Ordinal))
+        {
+            builder.OpenElement(20, "span");
+            builder.AddAttribute(21, "class", SortMode == GanttSortMode.Descending ? "mussel-gantt-sort mussel-gantt-sort-descending" : "mussel-gantt-sort");
+            builder.CloseElement();
+        }
+
+        builder.OpenElement(22, "span");
+        builder.AddAttribute(23, "class", "mussel-gantt-resize");
+        builder.AddAttribute(24, "data-resize", column.Id);
         builder.CloseElement();
         builder.CloseElement();
     }

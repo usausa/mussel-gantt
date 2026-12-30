@@ -5,9 +5,9 @@ import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
     keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, allowsType, linksFrom, connectEnd, connectReason, nextMenuIndex, edgeScroll, aimAxis,
-    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, visibleUnits, indicatorSide, parseLinkEnds, linkEdge,
+    reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, dragKey, shiftPlace, shiftLink, spanOf, shapeOf, placeEdges, doneEdge, isHeld, nextHold, routeLink, visibleUnits, indicatorSide, parseLinkEnds, linkEdge,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, assignedUnits, nextIndex, filterItems, currentItem,
-    canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
+    canDrawAt, createAxis, axisLimits, daysMoved, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newDates, newTimes, snapCell, snapBar,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
     recountTimes, shiftRangeTimes, dropAmount, dropRange, parseColor, hexColor, exportPaint, exportOpacity, hatchPath, insetBox, GanttView
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
@@ -16,6 +16,7 @@ const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.me
 const limits = scale.limits;
 const schedule = JSON.parse(readFileSync(new URL('./fixtures/schedule.json', import.meta.url), 'utf8'));
 const hours = JSON.parse(readFileSync(new URL('./fixtures/hours.json', import.meta.url), 'utf8'));
+const weekFriday = dayNumber(2026, 11, 6);
 const snaps = JSON.parse(readFileSync(new URL('./fixtures/snap.json', import.meta.url), 'utf8'));
 const routes = JSON.parse(readFileSync(new URL('./fixtures/route.json', import.meta.url), 'utf8'));
 const first = 739914;
@@ -420,11 +421,11 @@ test('a dragged bar asks for its shadows by the moved end, the row and the Alt k
 test('the place of an answer follows the origin and the day width of the timeline', () => {
     const place = { id: 'a', left: 120, right: 200, done: 150 };
     const from = { origin: 100, dayWidth: 40 };
-    assert.deepEqual(shiftPlace(place, from, { origin: 100, dayWidth: 40 }), place);
-    assert.deepEqual(shiftPlace(place, from, { origin: 97, dayWidth: 40 }), { id: 'a', left: 240, right: 320, done: 270 });
-    assert.deepEqual(shiftPlace(place, from, { origin: 101, dayWidth: 20 }), { id: 'a', left: 40, right: 80, done: 55 });
-    assert.deepEqual(shiftPlace(place, { origin: 100, dayWidth: 40.004 }, { origin: 100, dayWidth: 40 }), place);
-    assert.deepEqual(shiftLink({ from: 'a', to: 'b', fromX: 200, toX: 240 }, from, { origin: 97, dayWidth: 40 }), { from: 'a', to: 'b', fromX: 320, toX: 360 });
+    assert.deepEqual(shiftPlace(place, from, createAxis(100, 40)), place);
+    assert.deepEqual(shiftPlace(place, from, createAxis(97, 40)), { id: 'a', left: 240, right: 320, done: 270 });
+    assert.deepEqual(shiftPlace(place, from, createAxis(101, 20)), { id: 'a', left: 40, right: 80, done: 55 });
+    assert.deepEqual(shiftPlace(place, { origin: 100, dayWidth: 40.004 }, createAxis(100, 40)), place);
+    assert.deepEqual(shiftLink({ from: 'a', to: 'b', fromX: 200, toX: 240 }, from, createAxis(97, 40)), { from: 'a', to: 'b', fromX: 320, toX: 360 });
 });
 
 test('a task of one day is a dot unless it is a group or the view draws a bar', () => {
@@ -434,6 +435,8 @@ test('a task of one day is a dot unless it is a group or the view draws a bar', 
     assert.equal(shapeOf({}, 10, 10, true), bar);
     assert.equal(shapeOf({ group: true }, 10, 10, false), bar);
     assert.equal(shapeOf({ milestone: true }, 10, 10, false), diamond);
+    assert.equal(shapeOf({}, 10, 10, false, true), bar);
+    assert.equal(shapeOf({ milestone: true }, 10, 10, false, true), diamond);
 });
 
 test('a dot and a diamond have the edges of their day and in the hour view their time', () => {
@@ -691,6 +694,90 @@ test('working minutes, working days and snaps match the C# calendar in minutes',
             assert.equal(calendar.snap(time, 'point'), point, `${item.name} point ${time}`);
         }
     }
+});
+
+test('the places without the days off match the C# axis', () => {
+    for (const item of hours.calendars) {
+        const calendar = createTimeCalendar(item.calendar);
+        for (const [origin, time, hidden, x, left, right, center] of item.places) {
+            const axis = createAxis(origin, 40, calendar);
+            const day = Math.floor(time / 1440);
+            const message = `${item.name} from ${origin} at ${time}`;
+            assert.equal(axis.hides(day), hidden === 1, message);
+            assert.ok(Math.abs(axis.x(time / 1440) - x) < 1e-5, message);
+            assert.deepEqual([axis.x(day), axis.x(day + 1), axis.x(day + 0.5)], [left, right, center], message);
+        }
+
+        for (const [origin, index, day] of item.shownDays) {
+            const axis = createAxis(origin, 40, calendar);
+            const message = `${item.name} from ${origin} at ${index}`;
+            assert.equal(axis.at(index * 40), day, message);
+            assert.equal(axis.at((index + 1) * 40, true), day + 1, message);
+            assert.equal(axis.at((index * 40) + 10), day + 0.25, message);
+        }
+    }
+});
+
+test('an edge moves over the days off as if they were not there', () => {
+    const [friday, saturday, sunday, monday] = [weekFriday, weekFriday + 1, weekFriday + 2, weekFriday + 3];
+    const axis = createAxis(friday - 4, 40, createTimeCalendar({ off: [0, 6] }));
+    assert.deepEqual([axis.x(friday), axis.x(saturday), axis.x(sunday + 0.5), axis.x(monday)], [160, 200, 200, 200]);
+
+    assert.deepEqual([-1, 0, 1, 5].map(x => axis.stepped(friday, x)), [-1, 0, 3, 7]);
+    assert.deepEqual([-1, 0, 1, 2].map(x => axis.stepped(saturday, x)), [-1, 0, 2, 3]);
+    assert.deepEqual([axis.moved(friday, 60), axis.moved(saturday, -20, true), axis.moved(saturday, 0, true)], [3.5, -0.5, 0]);
+    assert.deepEqual([axis.moved(friday, 40), axis.moved(saturday, -40, true), axis.moved(friday, 40, true)], [3, -1, 1]);
+
+    assert.deepEqual([50, 61, -30].map(dx => daysMoved(axis, friday, dx)), [3, 4, -1]);
+    const coarse = createAxis(friday - 4, 5, axis.shown);
+    assert.deepEqual([10, 14, 25, -14].map(dx => daysMoved(coarse, friday, dx)), [0, 7, 7, -7]);
+});
+
+test('a place without the days off is found again at every width', () => {
+    const calendar = createTimeCalendar({ off: [0, 6] });
+    for (const width of [0.1, 0.7, 2.3, 7.1, 23.9, 44.7]) {
+        const axis = createAxis(weekFriday - 4, width, calendar);
+        for (let index = 0; index < 400; index++) {
+            const day = calendar.dayAt(calendar.daysBefore(weekFriday - 4) + index);
+            assert.equal(axis.at(axis.x(day)), day, `${index} at ${width}`);
+            assert.equal(axis.at(axis.x(day + 1), true), day + 1, `${index} at ${width} from the end`);
+        }
+    }
+});
+
+test('a place outside the calendar without the days off stays in it', () => {
+    const calendar = createTimeCalendar({ off: [0, 6] });
+    const axis = createAxis(0, 40, calendar);
+    assert.equal(axis.x(-5), 0);
+    assert.equal(axis.at(-400), 0);
+    const last = calendar.dayAt(Number.MAX_SAFE_INTEGER);
+    assert.equal(calendar.dayAt(calendar.daysBefore(last + 100)), last);
+});
+
+test('an edge on a day off stays there until it moves', () => {
+    const axis = createAxis(weekFriday - 4, 40, createTimeCalendar({ off: [0, 6] }));
+    assert.equal(axis.moved(weekFriday + 1, 0), 0);
+    assert.equal(axis.moved(weekFriday + 2, 0, true), 0);
+});
+
+test('a bar on a day off only stands on both sides of its boundary', () => {
+    const calendar = createTimeCalendar({ off: [0, 6] });
+    assert.deepEqual(spanOf(createAxis(weekFriday, 40, calendar), 40, 40), [39, 41]);
+    assert.deepEqual(spanOf(createAxis(weekFriday, 40, calendar), 40, 40.5), [40, 40.5]);
+    assert.deepEqual(spanOf(createAxis(weekFriday, 40), 40, 40), [40, 40]);
+});
+
+test('a place moves by the shown days when the timeline starts earlier', () => {
+    const calendar = createTimeCalendar({ off: [0, 6] });
+    const place = { id: 'a', left: 40, right: 80, done: 60 };
+    assert.deepEqual(shiftPlace(place, createAxis(weekFriday, 40, calendar), createAxis(weekFriday - 7, 40, calendar)), { id: 'a', left: 240, right: 280, done: 260 });
+});
+
+test('a week without its days off needs wider days for the same scale', () => {
+    const axis = createAxis(100, 40, createTimeCalendar({ off: [0, 6] }));
+    assert.deepEqual(axisLimits([20, 5, 1], axis, 0), [20, 7, 1.4]);
+    assert.deepEqual(axisLimits([2304, 576, 20, 5, 1], axis, 2), [2304, 576, 20, 7, 1.4]);
+    assert.deepEqual(axisLimits([20, 5, 1], createAxis(100, 40), 0), [20, 5, 1]);
 });
 
 test('adding working days and working minutes matches the C# calendar', () => {
@@ -1025,7 +1112,13 @@ test('an image dropped while it is built is not kept', async () => {
 function scrollView(t) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const view = Object.create(GanttView.prototype);
-    const place = { origin: 1000, dayWidth: 20 };
+    const place = {
+        origin: 1000,
+        dayWidth: 20,
+        get axis() {
+            return createAxis(this.origin, this.dayWidth);
+        }
+    };
     const calls = [];
     Object.assign(view, {
         scroller: { scrollLeft: 0, scrollTop: 0, clientWidth: 1000 },

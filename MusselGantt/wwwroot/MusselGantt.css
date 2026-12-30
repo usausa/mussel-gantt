@@ -268,6 +268,19 @@
     text-overflow: ellipsis;
 }
 
+.mussel-gantt-sort {
+    flex: none;
+    margin-left: 4px;
+    border: 4px solid transparent;
+    border-top-width: 0;
+    border-bottom: 5px solid currentcolor;
+}
+
+.mussel-gantt-sort-descending {
+    border-top: 5px solid currentcolor;
+    border-bottom-width: 0;
+}
+
 .mussel-gantt-resize {
     position: absolute;
     top: 0;
@@ -328,6 +341,12 @@
 .mussel-gantt-group .mussel-gantt-text,
 .mussel-gantt-resource .mussel-gantt-text {
     font-weight: 600;
+}
+
+.mussel-gantt-count {
+    flex: none;
+    margin-left: 6px;
+    color: var(--mussel-gantt-muted-text);
 }
 
 .mussel-gantt-overallocated .mussel-gantt-text {
@@ -615,6 +634,12 @@ circle.mussel-gantt-frame {
     y: calc(var(--mussel-gantt-side) / -2);
     width: var(--mussel-gantt-side);
     height: var(--mussel-gantt-side);
+}
+
+.mussel-gantt-span {
+    y: calc((var(--mussel-gantt-row) - 3px) / 2);
+    height: 3px;
+    fill: var(--mussel-gantt-fill);
 }
 
 .mussel-gantt-diamond {

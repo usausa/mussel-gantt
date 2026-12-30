@@ -32,8 +32,8 @@ public sealed partial class MusselGanttView
     {
         firstRow = Math.Max(0, first);
         LastRow = Math.Max(firstRow, last);
-        firstDate = DayAt(originDay, firstDay);
-        lastDate = DayAt(originDay, lastDay);
+        firstDate = ShownDayAt(originDay, firstDay);
+        lastDate = ShownDayAt(originDay, lastDay);
         StateHasChanged();
     }
 
@@ -68,8 +68,8 @@ public sealed partial class MusselGanttView
     internal async Task<double> OnZoomAsync(int originDay, double width, int firstDay, int lastDay)
     {
         dayWidth = ClampDayWidth(width);
-        firstDate = DayAt(originDay, firstDay);
-        lastDate = DayAt(originDay, lastDay);
+        firstDate = ShownDayAt(originDay, firstDay);
+        lastDate = ShownDayAt(originDay, lastDay);
         if (IsBound(DayWidthChanged, nameof(DayWidth)))
         {
             dayWidthParameter = dayWidth;
@@ -450,6 +450,8 @@ public sealed partial class MusselGanttView
             NoText = noText
         };
     }
+
+    private DateOnly ShownDayAt(int originDay, int day) => new TimeAxis(DayAt(originDay, 0), 1, 1, Axis.Shown).DateAt(day);
 
     private static DateOnly DayAt(int originDay, int day) =>
         DateOnly.FromDayNumber((int)Math.Clamp((long)originDay + day, 0, DateOnly.MaxValue.DayNumber));

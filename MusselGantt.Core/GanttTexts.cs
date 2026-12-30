@@ -135,6 +135,12 @@ public sealed record GanttTexts
             ["EditDependency"] = "Edit Dependency",
             ["HideColumn"] = "Hide Column",
             ["ShowColumn"] = "Show Column",
+            ["SortAscending"] = "Sort Ascending",
+            ["SortDescending"] = "Sort Descending",
+            ["ReapplySort"] = "Reapply Sort",
+            ["ClearSort"] = "Clear Sort",
+            ["FreezeColumns"] = "Freeze Up to This Column",
+            ["UnfreezeColumns"] = "Unfreeze Columns",
             ["TaskPath"] = "Task Path",
             ["CriticalPath"] = "Critical Path",
             ["Baseline"] = "Baseline",
@@ -194,6 +200,7 @@ public sealed record GanttTexts
         NoText = "No",
         TotalRowName = "Project",
         UnassignedRowName = "Unassigned Tasks",
+        UngroupedRowName = "(None)",
         WorkingDayUnit = "d",
         CalendarDayUnit = "ed",
         WorkingHourUnit = "h",
@@ -204,6 +211,7 @@ public sealed record GanttTexts
         ListSeparators = [",", ";"],
         DateWithDayFormat = "{1} {0}",
         YearFormat = "{0}",
+        FiscalYearFormat = "FY{0}",
         YearMonthFormat = "{2} {0}",
         MonthFormat = "{2}",
         QuarterFormat = "Q{3}",
@@ -287,9 +295,13 @@ public sealed record GanttTexts
 
     public string? UnassignedRowName { get; init; }
 
+    public string? UngroupedRowName { get; init; }
+
     public string? DateWithDayFormat { get; init; }
 
     public string? YearFormat { get; init; }
+
+    public string? FiscalYearFormat { get; init; }
 
     public string? YearMonthFormat { get; init; }
 

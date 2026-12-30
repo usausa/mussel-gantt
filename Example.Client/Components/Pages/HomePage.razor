@@ -15,9 +15,22 @@
             <MudMenuItem Label="1 日後" data-action="move-day-later" OnClick="@(() => MoveAsync(new GanttLag(1)))" />
             <MudMenuItem Label="1 週間後" data-action="move-week-later" OnClick="@(() => MoveAsync(new GanttLag(7, GanttLagUnit.CalendarDays)))" />
         </MudMenu>
+        <MudMenu Label="グループ化" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" data-action="group">
+            <MudMenuItem Label="なし" data-action="group-none" OnClick="@(() => groupBy = null)" />
+            <MudMenuItem Label="担当" data-action="group-resource" OnClick="@(() => groupBy = resourceGroup)" />
+            <MudMenuItem Label="状態" data-action="group-state" OnClick="@(() => groupBy = StateOf)" />
+        </MudMenu>
+        <MudMenu Label="会計年度" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" data-action="fiscal">
+            @foreach (var month in FiscalMonths)
+            {
+                <MudMenuItem Label="@($"{month} 月開始")" data-action="@($"fiscal-{month}")" OnClick="@(() => fiscalMonth = month)" />
+            }
+        </MudMenu>
         <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="first-bar" OnClick="ScrollToFirstBarAsync">最初のバーへ</MudButton>
         <MudSwitch T="bool" @bind-Value="autoLink" Label="自動リンク" Color="Color.Primary" Size="Size.Small" data-action="auto-link" />
         <MudSwitch T="bool" @bind-Value="dependencyLabels" Label="依存の種類とラグ" Color="Color.Primary" Size="Size.Small" data-action="dependency-labels" />
+        <MudSwitch T="bool" @bind-Value="hideDaysOff" Label="休日を非表示" Color="Color.Primary" Size="Size.Small" data-action="hide-days-off" />
+        <MudSwitch T="bool" @bind-Value="wbsCodes" Label="WBS コード" Color="Color.Primary" Size="Size.Small" data-action="wbs-codes" />
         <MudSwitch T="bool" Value="Backward" ValueChanged="SetBackward" Label="終わりから計画" Color="Color.Primary" Size="Size.Small" data-action="backward" />
         @if (message is not null)
         {
@@ -25,6 +38,6 @@
         }
     </div>
     <div class="gantt-host">
-        <MusselGanttView @ref="view" Gantt="gantt" Baseline="baseline" ShowTotalRow="true" ShowProgressLine="true" Markers="Markers" ReadOnly="ReadOnly" AutoLinkEnabled="autoLink" ShowDependencyLabels="dependencyLabels" AllowedDependencyTypes="AllowedTypes" CommitMode="CommitMode" ValidationMode="ValidationMode" SelectionChanged="OnSelectionChanged" TaskChanging="OnTaskChanging" CellCommitting="OnCellCommitting" TaskReordering="OnTaskReordering" />
+        <MusselGanttView @ref="view" Gantt="gantt" Baseline="baseline" ShowTotalRow="true" ShowProgressLine="true" Markers="Markers" ReadOnly="ReadOnly" AutoLinkEnabled="autoLink" ShowDependencyLabels="dependencyLabels" GroupBy="groupBy" FiscalYearStartMonth="fiscalMonth" HideNonWorkingDays="hideDaysOff" Numbering="@(wbsCodes ? GanttNumbering.Wbs : GanttNumbering.Row)" WbsFormat="WbsFormat" AllowedDependencyTypes="AllowedTypes" CommitMode="CommitMode" ValidationMode="ValidationMode" SelectionChanged="OnSelectionChanged" TaskChanging="OnTaskChanging" CellCommitting="OnCellCommitting" TaskReordering="OnTaskReordering" />
     </div>
 </div>

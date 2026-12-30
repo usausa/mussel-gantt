@@ -59,7 +59,7 @@ public sealed partial class MusselGanttView
             var texts = new Dictionary<string, string?>(StringComparer.Ordinal);
             for (var index = 0; index < layout.Count; index++)
             {
-                var row = layout[index];
+                var row = layout.GroupAt(index) is { } group && (group.Index == index) ? group.Rows[0] : layout[index];
                 if ((row < 0) || (DropParent(current, row) is not { } parentId))
                 {
                     continue;
@@ -167,6 +167,18 @@ public sealed partial class MusselGanttView
         }
 
         var above = row < 0 ? RowLayout.TotalRow : layout[row];
+        if (above == RowLayout.GroupRow)
+        {
+            var first = current.Tasks[layout.GroupAt(row)!.Rows[0]];
+            (parentId, beforeId) = (first.ParentId, first.Id);
+            return (parentId is null) || Allows(parentId, GanttTaskPermissions.Other) ? null : Reason(GanttReasonKind.NotAllowed);
+        }
+
+        if (Grouped && (above == RowLayout.EmptyRow))
+        {
+            return null;
+        }
+
         var aboveId = above >= 0 ? current.Tasks[above].Id : above == RowLayout.EmptyRow ? LastShownTask(current)?.Id : null;
         (parentId, beforeId) = DropTarget(current, aboveId, []);
         return (parentId is null) || Allows(parentId, GanttTaskPermissions.Other) ? null : Reason(GanttReasonKind.NotAllowed);

@@ -97,10 +97,10 @@ internal static class TextFormats
         _ => "FS"
     };
 
-    public static string Predecessors(GanttSnapshot snapshot, string taskId, GanttNumbering numbering, GanttLanguage language) =>
+    public static string Predecessors(GanttSnapshot snapshot, string taskId, TaskNumbering numbering, GanttLanguage language) =>
         Predecessors(snapshot, snapshot.GetPredecessors(taskId), numbering, language);
 
-    public static string Predecessors(GanttSnapshot snapshot, IReadOnlyList<GanttDependency> list, GanttNumbering numbering, GanttLanguage language)
+    public static string Predecessors(GanttSnapshot snapshot, IReadOnlyList<GanttDependency> list, TaskNumbering numbering, GanttLanguage language)
     {
         if (list.Count == 0)
         {
@@ -136,14 +136,14 @@ internal static class TextFormats
         return builder.ToString();
     }
 
-    public static string Dependency(GanttSnapshot snapshot, GanttDependency dependency, GanttNumbering numbering, GanttLanguage language)
+    public static string Dependency(GanttSnapshot snapshot, GanttDependency dependency, TaskNumbering numbering, GanttLanguage language)
     {
         var builder = new StringBuilder();
         AppendDependency(builder, snapshot, dependency, numbering, language);
         return builder.ToString();
     }
 
-    public static string Successor(GanttSnapshot snapshot, GanttDependency dependency, GanttNumbering numbering, GanttLanguage language) =>
+    public static string Successor(GanttSnapshot snapshot, GanttDependency dependency, TaskNumbering numbering, GanttLanguage language) =>
         Number(snapshot, dependency.SuccessorId, numbering) + Relation(dependency, language);
 
     public static string Relation(GanttDependency dependency, GanttLanguage language)
@@ -215,14 +215,15 @@ internal static class TextFormats
         GanttSnapshot snapshot,
         string taskId,
         string text,
-        GanttNumbering numbering,
+        TaskNumbering numbering,
         GanttLanguage language)
     {
         var builder = ImmutableArray.CreateBuilder<GanttDependency>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var reading = numbering.Format is { } format ? numbering with { Format = WbsCodes.Convert(format, x => TextReading.Normalize(x, language)) } : numbering;
         foreach (var item in Split(TextReading.Normalize(text, language), language.ListSeparators))
         {
-            if (!TryReadItem(item, numbering, language, out var number, out var type, out var lag))
+            if (!TryReadItem(snapshot, item, reading, language, out var number, out var predecessor, out var type, out var lag))
             {
                 return ([], Reason(GanttReasonKind.Unreadable, item));
             }
@@ -232,7 +233,6 @@ internal static class TextFormats
                 return ([], Reason(GanttReasonKind.OutOfRange, item));
             }
 
-            var predecessor = numbering == GanttNumbering.Wbs ? snapshot.FindByWbsNumber(number) : FindByRow(snapshot, number);
             if (predecessor is null)
             {
                 return ([], Reason(GanttReasonKind.MissingTask, number));
@@ -404,18 +404,12 @@ internal static class TextFormats
         return null;
     }
 
-    public static string Number(GanttSnapshot snapshot, string id, GanttNumbering numbering) =>
-        numbering == GanttNumbering.Wbs
-            ? snapshot.GetWbsNumber(id) ?? string.Empty
-            : snapshot.GetRowNumber(id).ToString(CultureInfo.InvariantCulture);
+    public static string Number(GanttSnapshot snapshot, string id, TaskNumbering numbering) => numbering.NumberOf(snapshot, id);
 
-    private static void AppendDependency(StringBuilder builder, GanttSnapshot snapshot, GanttDependency dependency, GanttNumbering numbering, GanttLanguage language)
+    private static void AppendDependency(StringBuilder builder, GanttSnapshot snapshot, GanttDependency dependency, TaskNumbering numbering, GanttLanguage language)
     {
         builder.Append(Number(snapshot, dependency.PredecessorId, numbering)).Append(Relation(dependency, language));
     }
-
-    private static GanttTask? FindByRow(GanttSnapshot snapshot, string number) =>
-        Int32.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var row) ? snapshot.FindByRowNumber(row) : null;
 
     private static GanttReason Reason(GanttReasonKind kind, string argument) => new(kind) { Arguments = [argument] };
 
@@ -488,18 +482,52 @@ internal static class TextFormats
         return index - start;
     }
 
-    private static bool TryReadItem(string item, GanttNumbering numbering, GanttLanguage language, out string number, out GanttDependencyType type, out GanttLag? lag)
+    private static bool TryReadItem(GanttSnapshot snapshot, string item, TaskNumbering numbering, GanttLanguage language, out string number, out GanttTask? predecessor, out GanttDependencyType type, out GanttLag? lag)
     {
-        number = string.Empty;
-        type = GanttDependencyType.FinishToStart;
-        lag = null;
+        predecessor = null;
+        if ((numbering.Kind == GanttNumbering.Row) || (numbering.Format is not { } format))
+        {
+            number = item[..NumberLength(item, numbering.Kind)];
+            if ((number.Length == 0) || !TryReadRelation(item[number.Length..], language, out type, out lag))
+            {
+                type = default;
+                lag = null;
+                return false;
+            }
+
+            predecessor = numbering.Find(snapshot, number);
+            return true;
+        }
+
+        (number, type, lag) = (string.Empty, default, null);
+        var prefix = item.StartsWith(format.Prefix, StringComparison.OrdinalIgnoreCase) ? format.Prefix.Length : 0;
+        for (var length = item.Length; length > prefix; length--)
+        {
+            if (((length < item.Length) && format.Levels.Any(x => x.Separator.Contains(item[length], StringComparison.Ordinal))) || !TryReadRelation(item[length..], language, out var readType, out var readLag))
+            {
+                continue;
+            }
+
+            (number, type, lag) = (item[..length], readType, readLag);
+            predecessor = numbering.Find(snapshot, number);
+            if (predecessor is not null)
+            {
+                return true;
+            }
+        }
+
+        return number.Length > 0;
+    }
+
+    private static int NumberLength(string item, GanttNumbering numbering)
+    {
         var index = 0;
         while (true)
         {
             var digits = CountDigits(item, index);
             if (digits == 0)
             {
-                return false;
+                return 0;
             }
 
             index += digits;
@@ -509,10 +537,15 @@ internal static class TextFormats
                 continue;
             }
 
-            break;
+            return index;
         }
+    }
 
-        number = item[..index];
+    private static bool TryReadRelation(string item, GanttLanguage language, out GanttDependencyType type, out GanttLag? lag)
+    {
+        type = GanttDependencyType.FinishToStart;
+        lag = null;
+        var index = 0;
         if (index + 2 <= item.Length)
         {
             foreach (var (name, value) in TypeNames)

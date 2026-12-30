@@ -47,6 +47,7 @@ public sealed class MusselGanttOptions
             MonthDayPattern = DateTexts.MonthDayPattern(gregorian),
             DateWithDayFormat = Find(culture, static x => x.DateWithDayFormat) ?? "{0}",
             YearFormat = Find(culture, static x => x.YearFormat) ?? "{0}",
+            FiscalYearFormat = Find(culture, static x => x.FiscalYearFormat) ?? "{0}",
             YearMonthFormat = Find(culture, static x => x.YearMonthFormat) ?? "{0}",
             MonthFormat = Find(culture, static x => x.MonthFormat) ?? "{1}",
             QuarterFormat = Find(culture, static x => x.QuarterFormat) ?? "{3}",
@@ -82,6 +83,8 @@ public sealed class MusselGanttOptions
     internal string TotalRowName(CultureInfo culture) => Find(culture, static x => x.TotalRowName) ?? string.Empty;
 
     internal string UnassignedRowName(CultureInfo culture) => Find(culture, static x => x.UnassignedRowName) ?? string.Empty;
+
+    internal string UngroupedRowName(CultureInfo culture) => Find(culture, static x => x.UngroupedRowName) ?? string.Empty;
 
     internal string CommandName(string name, CultureInfo culture) => Find(culture, static x => x.Commands, name) ?? name;
 

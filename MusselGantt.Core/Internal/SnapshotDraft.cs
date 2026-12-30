@@ -99,6 +99,20 @@ internal sealed class SnapshotDraft : IElementReader
         linked.RemoveRange(saved.Links, linked.Count - saved.Links);
     }
 
+    public TaskBounds Try(Func<TaskBounds> place)
+    {
+        var kept = Tasks;
+        Tasks = kept.Fork();
+        try
+        {
+            return place();
+        }
+        finally
+        {
+            Tasks = kept;
+        }
+    }
+
     public WorkCalendar WorkAt(int slot)
     {
         var node = Tasks[slot];

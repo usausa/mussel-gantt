@@ -1,10 +1,12 @@
 namespace MusselGantt.Internal;
 
-internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<int, WorkCalendar> workAt, bool backward)
+internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<int, WorkCalendar> workAt, bool backward, GroupLimits? limits = null)
 {
     private Dictionary<int, (DateTime Start, DateTime Finish)?> ExpectedDates => field ??= [];
 
     private Dictionary<int, (DateTime? Start, DateTime? Finish)> Spans => field ??= [];
+
+    private Dictionary<(int Group, bool Kept), TaskSpan?> Provisionals => field ??= [];
 
     private Dictionary<GanttLink, DateTime?> Anchors => field ??= [];
 
@@ -55,6 +57,11 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
             foreach (var link in tasks[current].Outgoing.Items)
             {
                 var type = link.Dependency.Type;
+                if ((limits is not null) && limits.Covers(link))
+                {
+                    continue;
+                }
+
                 if (!IsHeldBy(link, slot) || (LatestAnchorOf(link) is not { } anchor) || IsStartedByOther(link, slot, anchor))
                 {
                     continue;
@@ -62,6 +69,18 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
 
                 start = ScheduleRules.Min(start, ScheduleRules.LatestStart(work, task, type, anchor));
                 passed |= (ScheduleRules.IsFromFinish(type) ? task.Finish : task.Start) > anchor;
+            }
+
+            if (limits?.LatestFinish(current) is { } latest)
+            {
+                DateTime? limit = ScheduleRules.LatestStart(work, task, GanttDependencyType.FinishToStart, latest);
+                if (!backward && (Expected(slot) is null) && (SpanOf(current).Finish is { } finish))
+                {
+                    limit = ScheduleRules.Max(limit, ProvisionalAt(slot, finish, false).Start);
+                }
+
+                start = ScheduleRules.Min(start, limit);
+                passed |= task.Finish > latest;
             }
         }
 
@@ -77,19 +96,69 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
             return fromFinish ? node.Task.Finish : node.Task.Start;
         }
 
-        var (start, finish) = node.IsGroup ? SpanOf(link.From) : (Expected(link.From)?.Start, Expected(link.From)?.Finish);
-        return fromFinish ? finish : start;
-    }
-
-    public DateTime? LatestAnchorOf(GanttLink link)
-    {
-        if (Anchors.TryGetValue(link, out var known))
+        if (node.IsGroup)
         {
-            return known;
+            var (start, finish) = SpanOf(link.From);
+            return fromFinish ? finish : start ?? (GroupLimits.IsPercent(link) ? ProvisionalOf(link)?.Start : null);
         }
 
+        return fromFinish ? Expected(link.From)?.Finish : Expected(link.From)?.Start;
+    }
+
+    public bool IsLimited(int slot)
+    {
+        for (var current = slot; (limits is not null) && (current != TaskTable.Root); current = tasks[current].Parent)
+        {
+            if (limits.Groups.Contains(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public DateTime? EarliestStart(int slot)
+    {
         DateTime? result = null;
-        var lag = LagOf(link);
+        for (var current = slot; (limits is not null) && (current != TaskTable.Root); current = tasks[current].Parent)
+        {
+            result = ScheduleRules.Max(result, limits.EarliestStart(current));
+        }
+
+        return result;
+    }
+
+    public TaskSpan? SpanOf(int group, bool settled)
+    {
+        TaskSpan? span = null;
+        foreach (var leaf in tasks.Leaves(group))
+        {
+            var task = tasks[leaf].Task;
+            if (!settled && IsFollowing(leaf) && (Expected(leaf) is var (start, finish)))
+            {
+                task = task with { Start = start, Finish = finish };
+            }
+
+            span = span is { } known ? known.With(task) : TaskSpan.Of(task);
+        }
+
+        return span;
+    }
+
+    public DateTime? FirstFinishOf(int group)
+    {
+        if (SpanOf(group).Finish is not { } finish)
+        {
+            return null;
+        }
+
+        return tasks.Leaves(group).Where(IsFollowing).Select(x => (DateTime?)ProvisionalAt(x, finish, false).Finish).Aggregate(ScheduleRules.Min);
+    }
+
+    public DateTime? LimitOf(GanttLink link, GanttLag lag)
+    {
+        DateTime? result = null;
         foreach (var leaf in tasks.Leaves(link.To))
         {
             var task = tasks[leaf].Task;
@@ -99,6 +168,17 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
             }
         }
 
+        return result;
+    }
+
+    public DateTime? LatestAnchorOf(GanttLink link)
+    {
+        if (Anchors.TryGetValue(link, out var known))
+        {
+            return known;
+        }
+
+        var result = LimitOf(link, LagOf(link));
         Anchors[link] = result;
         return result;
     }
@@ -143,7 +223,59 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
     private bool IsStartedByOther(GanttLink link, int slot, DateTime anchor) =>
         (link.From != slot) && !ScheduleRules.IsFromFinish(link.Dependency.Type) && tasks.Leaves(link.From).Any(x => !IsFollowing(x) && (tasks[x].Task.Start <= anchor));
 
-    private GanttLag LagOf(GanttLink link) => calendars.LagOf(link.Dependency.Lag, workAt(link.From), tasks[link.From].Task);
+    private GanttLag LagOf(GanttLink link)
+    {
+        var lag = link.Dependency.Lag;
+        return !backward && (lag.Unit == GanttLagUnit.Percent) && tasks[link.From].IsGroup && HasFollowing(link.From) && (ProvisionalOf(link) is { } span)
+            ? CalendarIndex.PercentOf(lag, calendars.ProjectWork.Days(span.Start, span.Finish))
+            : calendars.LagOf(lag, workAt(link.From), tasks[link.From].Task);
+    }
+
+    private TaskSpan? ProvisionalOf(GanttLink link)
+    {
+        var group = link.From;
+        var kept = (limits is not null) && (GroupLimits.RateOf(link) > 0);
+        if (Provisionals.TryGetValue((group, kept), out var known))
+        {
+            return known;
+        }
+
+        TaskSpan? span = null;
+        if (SpanOf(group).Finish is { } finish)
+        {
+            foreach (var leaf in tasks.Leaves(group))
+            {
+                var task = ProvisionalAt(leaf, finish, kept);
+                span = span is { } current ? current.With(task) : TaskSpan.Of(task);
+            }
+        }
+
+        Provisionals[(group, kept)] = span;
+        return span;
+    }
+
+    private GanttTask ProvisionalAt(int leaf, DateTime groupFinish, bool kept)
+    {
+        var task = tasks[leaf].Task;
+        if (!IsFollowing(leaf))
+        {
+            return task;
+        }
+
+        if (Expected(leaf) is var (expectedStart, expectedFinish))
+        {
+            return task with { Start = expectedStart, Finish = expectedFinish };
+        }
+
+        if (kept && (task.Finish <= groupFinish))
+        {
+            return task;
+        }
+
+        var work = workAt(leaf);
+        var (start, finish) = ScheduleRules.MoveTo(work, task, ScheduleRules.StartFor(work, task, work.Snap(groupFinish, TimeSide.Finish), false));
+        return task with { Start = start, Finish = finish };
+    }
 
     private IEnumerable<int> Sources(int slot)
     {

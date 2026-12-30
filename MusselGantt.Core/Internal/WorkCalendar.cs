@@ -169,6 +169,11 @@ internal sealed class WorkCalendar
 
     public int DaysPerWeek => (int)blockDays[7];
 
+    public int DaysBefore(int day) => (int)WorkDaysBefore(day);
+
+    public DateOnly DayAt(int index) =>
+        index < 0 ? DateOnly.MinValue : WorkDaysBefore(Dates.MaxDay + 1) <= index ? DateOnly.MaxValue : DateOnly.FromDayNumber(DayOfIndex(index));
+
     public ReadOnlySpan<int> ExceptionDays => exceptionDays;
 
     public IEnumerable<GanttCalendarDay> SpecifiedDays => days.Values;

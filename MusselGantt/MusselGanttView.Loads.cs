@@ -56,7 +56,7 @@ public sealed partial class MusselGanttView
 
     private void PrepareLoads()
     {
-        var key = (snapshot, band, FirstDayOfWeek);
+        var key = (snapshot, band, ScaleRules);
         if (!Equals(key, loadsKey) || (loads.Count > LoadCacheLimit))
         {
             loadsKey = key;

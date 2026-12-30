@@ -193,7 +193,7 @@ internal sealed class GanttTableCells : ComponentBase
                 });
             }
         }
-        if ((data.Kind is RowKind.Resource or RowKind.Unassigned) && (kind == GanttColumnKind.Name))
+        if ((data.Kind is RowKind.Resource or RowKind.Unassigned or RowKind.Heading) && (kind == GanttColumnKind.Name))
         {
             AddName(builder);
         }
@@ -280,7 +280,7 @@ internal sealed class GanttTableCells : ComponentBase
     private bool Editable(GanttColumnKind kind)
     {
         var data = Data;
-        if (data.Kind is RowKind.Total or RowKind.Resource or RowKind.Unassigned)
+        if (data.Kind is RowKind.Total or RowKind.Resource or RowKind.Unassigned or RowKind.Heading)
         {
             return false;
         }
@@ -331,11 +331,25 @@ internal sealed class GanttTableCells : ComponentBase
             builder.AddAttribute(63, "data-toggle-resource", data.ResourceId);
             builder.CloseElement();
         }
+        else if (data.Heading is { } heading)
+        {
+            builder.OpenElement(64, "span");
+            builder.AddAttribute(65, "class", "mussel-gantt-toggle");
+            builder.AddAttribute(66, "data-toggle-group", heading);
+            builder.CloseElement();
+        }
 
         builder.OpenElement(58, "span");
         builder.AddAttribute(59, "class", "mussel-gantt-text");
         builder.AddContent(60, data.Name);
         builder.CloseElement();
+        if (data.Kind == RowKind.Heading)
+        {
+            builder.OpenElement(67, "span");
+            builder.AddAttribute(68, "class", "mussel-gantt-count");
+            builder.AddContent(69, data.Count);
+            builder.CloseElement();
+        }
     }
 
     private void AddProgress(RenderTreeBuilder builder)

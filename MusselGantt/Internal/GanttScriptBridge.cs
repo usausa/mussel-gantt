@@ -59,6 +59,9 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
     public Task ToggleResourceAsync(string id) => view.IsDisposed ? Task.CompletedTask : view.OnToggleResourceAsync(id);
 
     [JSInvokable]
+    public Task ToggleGroupAsync(string name) => view.IsDisposed ? Task.CompletedTask : view.OnToggleGroupAsync(name);
+
+    [JSInvokable]
     public Task ScrolledAsync(int originDay, double leftDay, double top, double shownDays) =>
         view.IsDisposed ? Task.CompletedTask : view.OnScrolledAsync(originDay, leftDay, top, shownDays);
 

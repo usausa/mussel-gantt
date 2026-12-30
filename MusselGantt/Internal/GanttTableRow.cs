@@ -49,7 +49,7 @@ internal sealed class GanttTableRow : GanttItems<TableRowItem>
 
             builder.AddAttribute(8, "data-id", task.Id);
         }
-        else if (data.Kind is RowKind.Resource or RowKind.Unassigned)
+        else if (data.Kind is RowKind.Resource or RowKind.Unassigned or RowKind.Heading)
         {
             builder.AddAttribute(9, "aria-level", data.Level + 1);
             if (data.Toggle)
@@ -99,6 +99,10 @@ internal sealed class GanttTableRow : GanttItems<TableRowItem>
         if (data.Kind == RowKind.Total)
         {
             classes.Append(" mussel-gantt-total");
+        }
+        else if (data.Kind == RowKind.Heading)
+        {
+            classes.Append(" mussel-gantt-heading");
         }
         else if (data.Kind == RowKind.Empty)
         {

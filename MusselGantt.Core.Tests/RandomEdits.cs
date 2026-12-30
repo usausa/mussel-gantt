@@ -18,9 +18,13 @@ internal sealed class RandomEdits(int seed)
         new() { Id = "off", Name = "Off", BaseCalendarId = "project", Days = [new() { Date = Days[3], Kind = GanttDayKind.NonWorking }, new() { Date = Days[8], Kind = GanttDayKind.NonWorking }, new() { Date = Days[4].AddDays(1), Kind = GanttDayKind.Working }] }
     ];
 
+    private static readonly int[] Percents = [-250, -100, -50, 25, 50, 100, 150, 300];
+
     private ulong state = (ulong)seed;
 
     private int created;
+
+    public bool IsPercentHeavy { get; init; }
 
     public int Next(int bound)
     {
@@ -240,7 +244,7 @@ internal sealed class RandomEdits(int seed)
     private GanttDependency CreateLink(GanttSnapshot source) =>
         new()
         {
-            PredecessorId = source.Tasks[Next(source.Tasks.Length)].Id,
+            PredecessorId = (IsPercentHeavy && (source.Tasks.Where(x => source.HasChildren(x.Id)).ToArray() is { Length: > 0 } groups) && (Next(2) == 0) ? groups[Next(groups.Length)] : source.Tasks[Next(source.Tasks.Length)]).Id,
             SuccessorId = source.Tasks[Next(source.Tasks.Length)].Id,
             Type = Pick(Types),
             Lag = CreateLag()
@@ -248,6 +252,11 @@ internal sealed class RandomEdits(int seed)
 
     private GanttLag CreateLag()
     {
+        if (IsPercentHeavy && (Next(3) > 0))
+        {
+            return new GanttLag(Pick(Percents), GanttLagUnit.Percent);
+        }
+
         var unit = Pick(Units);
         return new GanttLag(Next(3) == 0 ? (Next(4) - 1) * (unit == GanttLagUnit.Percent ? 50 : 1) : 0, unit);
     }

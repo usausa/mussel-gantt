@@ -148,11 +148,11 @@ public sealed partial class MusselGanttView
             return Reason(GanttReasonKind.Changed);
         }
 
-        return ReadOnly || ByResource || (layout.FilteredCount > 0) || !roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) ? Reason(GanttReasonKind.NotAllowed) : null;
+        return ReadOnly || ByResource || Arranged || !roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) ? Reason(GanttReasonKind.NotAllowed) : null;
     }
 
     private GanttReason? DropRefusal(MoveCheck check, GanttSnapshot current, string parentId) =>
-        check.Check(parentId, id => TextFormats.Number(current, id, Numbering)) ?? (Allows(parentId, GanttTaskPermissions.Other) ? null : Reason(GanttReasonKind.NotAllowed));
+        check.Check(parentId, id => TextFormats.Number(current, id, TaskNumbers)) ?? (Allows(parentId, GanttTaskPermissions.Other) ? null : Reason(GanttReasonKind.NotAllowed));
 
     private string? DropParent(GanttSnapshot current, int row)
     {
@@ -165,12 +165,23 @@ public sealed partial class MusselGanttView
         var moved = new HashSet<string>(roots, StringComparer.Ordinal);
         if ((aboveId is null) || (current.RowOf(aboveId) is not (>= 0 and var row)))
         {
-            return (null, FirstUnmoved(current.TopLevel, null, moved));
+            return (null, FirstUnmoved(Siblings(current, null), null, moved));
         }
 
         var parentId = DropParent(current, row);
+        return (parentId, FirstUnmoved(Siblings(current, parentId), String.Equals(parentId, aboveId, StringComparison.Ordinal) ? null : aboveId, moved));
+    }
+
+    private ImmutableArray<GanttTask> Siblings(GanttSnapshot current, string? parentId)
+    {
         var siblings = parentId is null ? current.TopLevel : current.GetChildren(parentId);
-        return (parentId, FirstUnmoved(siblings, String.Equals(parentId, aboveId, StringComparison.Ordinal) ? null : aboveId, moved));
+        if ((sort is null) || Grouped)
+        {
+            return siblings;
+        }
+
+        var shown = ShownLayout(current);
+        return [.. siblings.Where(x => shown.AnchorOf(x.Id) >= 0).OrderBy(x => shown.AnchorOf(x.Id))];
     }
 
     private static string? FirstUnmoved(ImmutableArray<GanttTask> siblings, string? afterId, HashSet<string> moved)

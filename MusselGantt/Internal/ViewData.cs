@@ -65,7 +65,8 @@ internal enum RowKind
     Total,
     Empty,
     Resource,
-    Unassigned
+    Unassigned,
+    Heading
 }
 
 internal readonly record struct RowHead(int Index, int Height, bool Expanded, string Number, string Predecessors, int Position, int SetSize);
@@ -77,6 +78,10 @@ internal sealed record TableRowData(RowKind Kind, GanttTask? Task, int Level, bo
     public bool Toggle { get; init; }
 
     public string? ResourceId { get; init; }
+
+    public string? Heading { get; init; }
+
+    public int Count { get; init; }
 
     public bool Overallocated { get; init; }
 
@@ -172,7 +177,8 @@ internal enum BarShape
 {
     Bar,
     Dot,
-    Diamond
+    Diamond,
+    Line
 }
 
 internal sealed record BarRowData(string Id, BarShape Shape, double Left, double Right, double Done)

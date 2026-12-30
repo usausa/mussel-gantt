@@ -65,9 +65,11 @@ internal sealed class CalendarIndex
     {
         GanttLagUnit.WorkingWeeks => new GanttLag(lag.Value * ProjectWork.DaysPerWeek),
         GanttLagUnit.WorkingMonths => new GanttLag(lag.Value * WeeksPerMonth * ProjectWork.DaysPerWeek),
-        GanttLagUnit.Percent => new GanttLag(lag.Value * ScheduleRules.Duration(predecessorWork, predecessor) / 100),
+        GanttLagUnit.Percent => PercentOf(lag, ScheduleRules.Duration(predecessorWork, predecessor)),
         _ => lag
     };
+
+    public static GanttLag PercentOf(GanttLag lag, double duration) => new(lag.Value * duration / 100);
 
     public WorkCalendar WorkOf(GanttTask task, bool group, IReadOnlyDictionary<string, GanttResource> resources)
     {

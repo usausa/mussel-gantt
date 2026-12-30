@@ -57,6 +57,8 @@ public sealed partial class MusselGanttView
         if (ShowsTable && (kind is "column" or "cell"))
         {
             var column = columnId ?? Selection.ActiveColumnId;
+            AddGroup(entries, ColumnEntries(GanttCommands.SortAscending, GanttCommands.SortDescending, GanttCommands.ClearSort));
+            AddGroup(entries, ColumnEntries(GanttCommands.FreezeColumns, GanttCommands.UnfreezeColumns));
             var items = new List<ScriptMenuEntry>();
             if (!hidden.Contains(GanttCommands.HideColumn) && (column is not null))
             {
@@ -73,6 +75,9 @@ public sealed partial class MusselGanttView
             }
 
             AddGroup(entries, items);
+
+            IEnumerable<ScriptMenuEntry> ColumnEntries(params string[] names) =>
+                column is null ? [] : names.Where(x => !hidden.Contains(x)).Select(x => Entry(x, column, null));
         }
 
         AddGroup(entries, options.Menu.Items.Where(x => !hidden.Contains(x.Name)).Select(x => new ScriptMenuEntry(x.Name, x.TextFor(CultureInfo.CurrentUICulture), null, true, null)));

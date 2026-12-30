@@ -36,8 +36,8 @@ public sealed class TextSizeTests : BunitContext
     {
         var english = MusselGanttOptions.Default.LanguageFor(English);
 
-        Assert.Equal("W45 11/2", TimeScale.Fit(TimeUnit.Week, Nov(2), 70, 12, english, DayOfWeek.Monday));
-        Assert.Equal("11/2", TimeScale.Fit(TimeUnit.Week, Nov(2), 70, 16, english, DayOfWeek.Monday));
+        Assert.Equal("W45 11/2", TimeScale.Fit(TimeUnit.Week, Nov(2), 70, 12, english, new(DayOfWeek.Monday)));
+        Assert.Equal("11/2", TimeScale.Fit(TimeUnit.Week, Nov(2), 70, 16, english, new(DayOfWeek.Monday)));
     }
 
     [Fact]

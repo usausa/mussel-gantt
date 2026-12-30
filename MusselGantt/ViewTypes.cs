@@ -36,6 +36,18 @@ public enum GanttPrecision
     Hour
 }
 
+public enum GanttFiscalYearNaming
+{
+    EndYear,
+    StartYear
+}
+
+public enum GanttSortMode
+{
+    Ascending,
+    Descending
+}
+
 public enum GanttSnapUnit
 {
     Auto,

@@ -82,11 +82,11 @@ public sealed class FormatTests
     [Fact]
     public void TimeLabelsFollowTheFormatsOfTheLanguage()
     {
-        Assert.Equal(["2026年", "2026年11月", "11月", "第4四半期", "48週 11/23"], Labels(Japanese));
-        Assert.Equal(["2026", "Nov 2026", "Nov", "Q4", "W48 11/23"], Labels(English));
+        Assert.Equal(["2026年", "2026年度", "2026年11月", "11月", "第4四半期", "48週 11/23"], Labels(Japanese));
+        Assert.Equal(["2026", "FY2026", "Nov 2026", "Nov", "Q4", "W48 11/23"], Labels(English));
 
         static string[] Labels(GanttLanguage language) =>
-            [.. new[] { language.YearFormat, language.YearMonthFormat, language.MonthFormat, language.QuarterFormat, language.WeekFormat }.Select(x => TextFormats.TimeLabel(x, language, 2026, 11, 4, 48, Nov(23)))];
+            [.. new[] { language.YearFormat, language.FiscalYearFormat, language.YearMonthFormat, language.MonthFormat, language.QuarterFormat, language.WeekFormat }.Select(x => TextFormats.TimeLabel(x, language, 2026, 11, 4, 48, Nov(23)))];
     }
 
     [Fact]

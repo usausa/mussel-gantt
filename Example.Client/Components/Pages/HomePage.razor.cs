@@ -9,9 +9,15 @@ public sealed partial class HomePage
 
     private const string FailedText = "エクスポートできませんでした";
 
+    private static readonly int[] FiscalMonths = [1, 4, 7, 10];
+
+    private static readonly GanttWbsFormat WbsFormat = new() { Prefix = "PRJ-", Levels = [new(GanttWbsCharacters.UppercaseLetters), new() { Length = 2 }] };
+
     private readonly GanttSnapshot baseline;
 
     private readonly Gantt gantt;
+
+    private readonly Func<GanttTask, string?> resourceGroup;
 
     public HomePage()
     {
@@ -19,6 +25,7 @@ public sealed partial class HomePage
         baseline = SampleSchedules.PlannedBaseline(today);
         gantt = SampleSchedules.Planned(today, baseline);
         gantt.Changed += OnChanged;
+        resourceGroup = task => task.Assignments.Length > 0 ? gantt.Snapshot.FindResource(task.Assignments[0].ResourceId)?.Name : null;
     }
 
     private MusselGanttView? view;
@@ -28,6 +35,14 @@ public sealed partial class HomePage
     private bool autoLink;
 
     private bool dependencyLabels;
+
+    private bool hideDaysOff;
+
+    private bool wbsCodes;
+
+    private int fiscalMonth = 1;
+
+    private Func<GanttTask, string?>? groupBy;
 
     private bool movable;
 
@@ -69,6 +84,13 @@ public sealed partial class HomePage
             StateHasChanged();
         }
     }
+
+    private static string StateOf(GanttTask task) => task.Progress switch
+    {
+        0 => "未着手",
+        100 => "完了",
+        _ => "進行中"
+    };
 
     private void SetBackward(bool value) =>
         gantt.SetSchedulingDirection(value ? GanttSchedulingDirection.Backward : GanttSchedulingDirection.Forward);

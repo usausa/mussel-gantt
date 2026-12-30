@@ -213,14 +213,9 @@ public sealed partial class MusselGanttView
 
         for (var index = 0; index < ExportRows; index++)
         {
-            var row = layout[index];
-            if ((row == RowLayout.TotalRow) && (TotalBar() is { } total))
+            if (RowBar(index) is { } data)
             {
-                Take(total);
-            }
-            else if (row >= 0)
-            {
-                Take(BarRow(row));
+                Take(data);
             }
 
             foreach (var (stacked, _) in layout.LanesAt(index))
@@ -229,13 +224,13 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return (Math.Max(0, (int)Math.Floor(left / Axis.DayWidth) - 1), Math.Min(Axis.DayCount - 1, (int)Math.Ceiling(right / Axis.DayWidth)));
+        return (Math.Max(0, (int)Math.Floor(left / Axis.DayWidth) - 1), Math.Min(Axis.ShownCount - 1, (int)Math.Ceiling(right / Axis.DayWidth)));
     }
 
     private bool ExportTooLarge(bool includeTable, int firstDay, int lastDay)
     {
-        var first = Axis.DateAt(firstDay);
-        var last = Axis.DateAt(lastDay);
+        var first = Axis.FirstDateAt(firstDay);
+        var last = Axis.LastDateAt(lastDay);
         var width = Axis.XEnd(last) - Axis.X(first);
         if (includeTable)
         {
@@ -289,7 +284,7 @@ public sealed partial class MusselGanttView
             {
                 var resource = snapshot.Resources[layout.ResourceAt(index)];
                 var mark = LoadMarked(index, resource);
-                foreach (var (start, end) in TimeScale.TimeCells(TimeScale.Lower(band), first, last, FirstDayOfWeek))
+                foreach (var (start, end) in TimeScale.TimeCells(TimeScale.Lower(band), first, last, ScaleRules, Axis.Shown))
                 {
                     if (LoadDrawn(LoadOf(resource.Id, start, end ?? DateTime.MaxValue), mark) && (++cells > MaxExportCells))
                     {
@@ -312,7 +307,7 @@ public sealed partial class MusselGanttView
         return cells;
     }
 
-    private long ExportCells(TimeUnit unit, DateOnly first, DateOnly last) => TimeScale.TimeCells(unit, first, last, FirstDayOfWeek).Take(MaxExportCells + 1).LongCount();
+    private long ExportCells(TimeUnit unit, DateOnly first, DateOnly last) => TimeScale.TimeCells(unit, first, last, ScaleRules, Axis.Shown).Take(MaxExportCells + 1).LongCount();
 
     private void CompleteExportRender()
     {
@@ -338,8 +333,8 @@ public sealed partial class MusselGanttView
             columnsWidth += column.Width;
         }
 
-        var left = Axis.X(Axis.DateAt(frame.FirstDay));
-        var width = Axis.XEnd(Axis.DateAt(frame.LastDay)) - left;
+        var left = Axis.X(Axis.FirstDateAt(frame.FirstDay));
+        var width = Axis.XEnd(Axis.LastDateAt(frame.LastDay)) - left;
         var head = HeadHeight;
         var body = layout.Top(rows) * (double)RowHeight;
         var total = columnsWidth + width;
@@ -373,7 +368,7 @@ public sealed partial class MusselGanttView
         builder.AddComponentParameter(29, nameof(GanttScaleView.Language), language);
         builder.AddComponentParameter(30, nameof(GanttScaleView.Work), snapshot.Work);
         builder.AddComponentParameter(31, nameof(GanttScaleView.StatusDate), snapshot.StatusDate);
-        builder.AddComponentParameter(32, nameof(GanttScaleView.WeekStart), FirstDayOfWeek);
+        builder.AddComponentParameter(32, nameof(GanttScaleView.Rules), ScaleRules);
         builder.AddComponentParameter(33, nameof(GanttScaleView.RowHeight), RowHeight);
         builder.AddComponentParameter(34, nameof(GanttScaleView.PinLabels), true);
         builder.AddComponentParameter(35, nameof(GanttScaleView.TextSize), textSize);
@@ -519,10 +514,14 @@ public sealed partial class MusselGanttView
                 {
                     AddExportPath(builder, 203, "mussel-gantt-export-mark", Toggle(indent, middle, !collapsedResources.Contains(data.ResourceId!)));
                 }
+                else if (data.Heading is { } heading)
+                {
+                    AddExportPath(builder, 203, "mussel-gantt-export-mark", Toggle(indent, middle, !collapsedGroups.Contains(heading)));
+                }
 
                 var classes = data.Group ? "mussel-gantt-export-text mussel-gantt-export-strong" : "mussel-gantt-export-text";
                 var over = (data.Kind == RowKind.Resource) && OverallocatedIn(data.ResourceId!, frame.FirstDay, frame.LastDay);
-                AddExportText(builder, 206, over ? classes + " mussel-gantt-export-over" : classes, indent + ExportIndent, middle, data.Name);
+                AddExportText(builder, 206, over ? classes + " mussel-gantt-export-over" : classes, indent + ExportIndent, middle, data.Kind == RowKind.Heading ? $"{data.Name} ({data.Count.ToString(CultureInfo.InvariantCulture)})" : data.Name);
                 break;
             }
 

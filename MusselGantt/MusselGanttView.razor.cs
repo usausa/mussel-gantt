@@ -238,6 +238,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public GanttNumbering Numbering { get; set; }
 
     [Parameter]
+    public GanttWbsFormat? WbsFormat { get; set; }
+
+    [Parameter]
     public int RowHeight { get; set; } = 28;
 
     [Parameter]
@@ -283,6 +286,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public GanttSnap Snap { get; set; }
 
     [Parameter]
+    public bool HideNonWorkingDays { get; set; }
+
+    [Parameter]
     public double DayWidth { get; set; } = StandardDayWidth;
 
     [Parameter]
@@ -296,6 +302,12 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     [Parameter]
     public DayOfWeek FirstDayOfWeek { get; set; } = DayOfWeek.Monday;
+
+    [Parameter]
+    public int FiscalYearStartMonth { get; set; } = 1;
+
+    [Parameter]
+    public GanttFiscalYearNaming FiscalYearNaming { get; set; }
 
     [Parameter]
     public GanttGridLines GridLines { get; set; } = GanttGridLines.Lower;
@@ -441,9 +453,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     internal int RenderLast => Math.Min(Math.Max(0, layout.Count - 1), ((LastBlock + 1) * RowBlocks.Size) - 1);
 
-    internal int FirstDay => Math.Clamp(Axis.DayOf(firstDate ?? Axis.Origin), 0, Axis.DayCount - 1);
+    internal int FirstDay => Math.Clamp(Axis.DayOf(firstDate ?? Axis.Origin), 0, Axis.ShownCount - 1);
 
-    internal int LastDay => Math.Clamp(Axis.DayOf(lastDate ?? Axis.Origin), FirstDay, Axis.DayCount - 1);
+    internal int LastDay => Math.Clamp(Axis.DayOf(lastDate ?? Axis.Origin), FirstDay, Axis.ShownCount - 1);
 
     [Inject]
     private IJSRuntime Runtime { get; set; } = default!;
@@ -452,6 +464,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     private IServiceProvider Services { get; set; } = default!;
 
     private MusselGanttOptions? RegisteredOptions => Services.GetService(typeof(MusselGanttOptions)) as MusselGanttOptions;
+
+    private TaskNumbering TaskNumbers => new(Numbering, WbsFormat);
+
+    private ScaleRules ScaleRules => new(FirstDayOfWeek, Math.Clamp(FiscalYearStartMonth, 1, 12), FiscalYearNaming);
 
     private bool ShowsTable => Layout != GanttLayout.Timeline;
 
@@ -646,6 +662,12 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             columns = Columns ?? GanttColumn.Defaults;
         }
 
+        if (FrozenColumns != frozenParameter)
+        {
+            frozenParameter = FrozenColumns;
+            frozenColumns = Math.Max(0, FrozenColumns);
+        }
+
         if (!ReferenceEquals(CollapsedIds, collapsedParameter))
         {
             collapsedParameter = CollapsedIds;
@@ -784,6 +806,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         UpdateFilter(load);
+        UpdateSort(load);
+        UpdateGroups(load);
         StartClock();
     }
 
@@ -844,10 +868,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         PlaceAnchor();
         snapshot = current;
         progressAsOf = ProgressDate == GanttProgressDate.Today ? current.Work.DayEnd(PreviousDay(today)) : current.StatusDate;
-        if ((columnsKey is not { } shown) || !ReferenceEquals(shown.Columns, columns) || (shown.Frozen != FrozenColumns))
+        if ((columnsKey is not { } shown) || !ReferenceEquals(shown.Columns, columns) || (shown.Frozen != frozenColumns))
         {
-            columnsKey = (columns, FrozenColumns);
-            viewColumns = new ViewColumns(columns, Math.Max(0, FrozenColumns));
+            columnsKey = (columns, frozenColumns);
+            viewColumns = new ViewColumns(columns, frozenColumns);
         }
 
         var coloring = new ColorOptions(ColorMode, AutoColorLevel, PaletteSize);
@@ -859,7 +883,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         Axis = CreateAxis(current);
-        band = TimeScale.Band(Axis.DayWidth, textSize, Hourly);
+        band = TimeScale.Band(Axis.DayWidth, textSize, Hourly, Axis.WeekDays);
         if ((firstDate is null) || (lastDate is null))
         {
             var position = startPosition ?? new GanttScrollPosition(InitialDate(current), 0);
@@ -890,19 +914,19 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             dependencyClasses.Clear();
         }
 
-        var rowOptions = ((current.Resources, current.CalendarIndex), (Numbering, Hourly, ShownDurationUnit), (options, language, uiCulture.Name), (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered, shownPreview);
+        var rowOptions = ((current.Resources, current.CalendarIndex), (TaskNumbers, Hourly, ShownDurationUnit), (options, language, uiCulture.Name), (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, (filtered, Grouped), shownPreview);
         if (tableRows.Begin(colors, rowOptions))
         {
             totalRow = null;
         }
 
-        var barOptions = ((current.Resources, current.CalendarIndex), (Axis.Origin, Axis.DayWidth, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, showTaskPath, shownPreview);
+        var barOptions = ((current.Resources, current.CalendarIndex), (Axis.Origin, Axis.DayWidth, Axis.Shown, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), TaskNumbers, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, showTaskPath, shownPreview);
         if (barRows.Begin(colors, barOptions))
         {
             totalBar = null;
         }
 
-        var lineOptions = ((Axis.Origin, Axis.DayWidth, Hourly), RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, DependencyClass, ShowDependencyLabels ? (language, textSize) : ((GanttLanguage, double)?)null);
+        var lineOptions = ((Axis.Origin, Axis.DayWidth, Axis.Shown, Hourly), RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, DependencyClass, ShowDependencyLabels ? (language, textSize) : ((GanttLanguage, double)?)null);
         if (!Equals(lineOptions, lineOptionsKey))
         {
             lineOptionsKey = lineOptions;
@@ -912,7 +936,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         exportRendered = exportFrames.Count > 0;
     }
 
-    private RowOptions Rows => new(ByResource ? collapsedResources : collapsed) { Filtered = filtered, ByResource = ByResource, Hourly = Hourly };
+    private RowOptions Rows => new(ByResource ? collapsedResources : Grouped ? collapsedGroups : collapsed) { Filtered = filtered, ByResource = ByResource, Hourly = Hourly, Sort = sort, Groups = groups };
 
     private RowLayout ShownLayout(GanttSnapshot current) =>
         layout.IsFor(current, Rows with { Total = layout.Options.Total, Empty = layout.Options.Empty }) ? layout : new RowLayout(current, Rows);
@@ -930,6 +954,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
         return null;
     }
+
+    private string? AddedParent(GanttSnapshot current) => Grouped ? null : LastShownTask(current)?.ParentId;
 
     private GanttTask? ShownTaskAbove(GanttSnapshot current, string id)
     {
@@ -1080,7 +1106,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             end = Later(end, extendedEnd, ref room);
         }
 
-        return new TimeAxis(start, end.DayNumber - start.DayNumber + 1, dayWidth);
+        return new TimeAxis(start, end.DayNumber - start.DayNumber + 1, dayWidth, HideNonWorkingDays ? current.Work : null);
     }
 
     private int MaxTimelineDays => (int)(MaxTimelineWidth / ClampDayWidth(ShownMaxDayWidth));
@@ -1209,6 +1235,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             if ((e.Origin == GanttChangeOrigin.Load) && ReferenceEquals(sender, subscribed))
             {
                 ApplyFilter(e.After);
+                ApplySort(e.After);
+                ApplyGroups(e.After);
             }
 
             if ((e.RenamedTasks.Length > 0) && ReferenceEquals(sender, subscribed))

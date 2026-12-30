@@ -34,7 +34,7 @@ public sealed partial class MusselGanttView
         builder.AddComponentParameter(4, nameof(GanttScaleView.Language), language);
         builder.AddComponentParameter(5, nameof(GanttScaleView.Work), snapshot.Work);
         builder.AddComponentParameter(6, nameof(GanttScaleView.StatusDate), snapshot.StatusDate);
-        builder.AddComponentParameter(7, nameof(GanttScaleView.WeekStart), FirstDayOfWeek);
+        builder.AddComponentParameter(7, nameof(GanttScaleView.Rules), ScaleRules);
         builder.AddComponentParameter(8, nameof(GanttScaleView.RowHeight), RowHeight);
         builder.AddComponentParameter(9, nameof(GanttScaleView.TextSize), textSize);
         builder.AddComponentParameter(10, nameof(GanttScaleView.Markers), Markers);
@@ -184,8 +184,8 @@ public sealed partial class MusselGanttView
 
     private void AddChart(RenderTreeBuilder builder, ChartFrame frame)
     {
-        var first = Axis.DateAt(frame.FirstDay);
-        var last = Axis.DateAt(frame.LastDay);
+        var first = Axis.FirstDateAt(frame.FirstDay);
+        var last = Axis.LastDateAt(frame.LastDay);
         var left = Axis.X(first);
         var right = Axis.XEnd(last);
         var rows = frame.Blocks.Items.Count > 0;
@@ -209,7 +209,7 @@ public sealed partial class MusselGanttView
             if (layout.ByResource)
             {
                 PrepareLoads();
-                var cells = TimeScale.TimeCells(TimeScale.Lower(band), first, last, FirstDayOfWeek).ToList();
+                var cells = TimeScale.TimeCells(TimeScale.Lower(band), first, last, ScaleRules, Axis.Shown).ToList();
                 AddLayer<GanttLoadBlock>(builder, 12, "mussel-gantt-loads", frame, block => LoadItems(block, cells, last));
             }
 
@@ -244,7 +244,7 @@ public sealed partial class MusselGanttView
         builder.OpenRegion(20);
         if (ShowToday && (today >= first) && (today <= last))
         {
-            AddVerticalLine(builder, 20, "mussel-gantt-today", Hourly ? Axis.X(now) : Axis.X(today) + (Axis.DayWidth / 2), top, bottom);
+            AddVerticalLine(builder, 20, "mussel-gantt-today", Hourly ? Axis.X(now) : Place.Center(today), top, bottom);
         }
 
         if ((snapshot.StatusDate is { } status) && (Dates.EndDay(status) >= first) && (Dates.EndDay(status) <= last))
@@ -428,7 +428,7 @@ public sealed partial class MusselGanttView
             var index = block.First + i;
             var row = layout[index];
             string? color;
-            if (row is RowLayout.TotalRow or RowLayout.UnassignedRow)
+            if (row is RowLayout.TotalRow or RowLayout.UnassignedRow or RowLayout.GroupRow)
             {
                 color = null;
             }
@@ -504,8 +504,7 @@ public sealed partial class MusselGanttView
 
             if (marker.Finish is { } finish)
             {
-                var start = Place.Start(marker.Start);
-                var end = Place.Finish(marker.Start, finish);
+                var (start, end) = Place.Span(marker.Start, finish);
                 builder.OpenElement(602, "rect");
                 builder.AddAttribute(603, "class", "mussel-gantt-period");
                 builder.AddAttribute(604, "style", Geometry.MarkerStyle(marker));
@@ -538,11 +537,11 @@ public sealed partial class MusselGanttView
 
     private void AddBoundaries(RenderTreeBuilder builder, int sequence, string classes, Kept<BoundaryKey, string> kept, TimeUnit unit, DateOnly first, DateOnly last, double top, double bottom)
     {
-        var key = new BoundaryKey(unit, FirstDayOfWeek, first, last, Axis.Origin, Axis.DayWidth, top, bottom);
+        var key = new BoundaryKey(unit, ScaleRules, first, last, Axis.Origin, Axis.DayWidth, Axis.Shown, top, bottom);
         if (!kept.Has(key))
         {
             var path = new StringBuilder();
-            foreach (var (start, _) in TimeScale.TimeCells(unit, first, last, FirstDayOfWeek))
+            foreach (var (start, _) in TimeScale.TimeCells(unit, first, last, ScaleRules, Axis.Shown))
             {
                 if (Dates.Day(start) >= first)
                 {
@@ -838,7 +837,8 @@ public sealed partial class MusselGanttView
             return right ? center + half : center - half;
         }
 
-        return right ? Place.Finish(task.Start, task.Finish) : Place.Start(task.Start);
+        var (left, finish) = Place.Span(task.Start, task.Finish);
+        return right ? finish : left;
     }
 
     private static (double Left, double Right) Reach(BarRowData data)
@@ -870,7 +870,7 @@ public sealed partial class MusselGanttView
         var numbered = false;
         for (var i = 0; i < bars.Length; i++)
         {
-            bars[i] = RowBar(layout[block.First + i]);
+            bars[i] = RowBar(block.First + i);
             numbered |= bars[i] is { Violated: true };
         }
 
@@ -993,10 +993,11 @@ public sealed partial class MusselGanttView
         items.Add(new BaselineItem(data.Id, left, data.BaseRight, data.BaseMark, data.Shape != BarShape.Bar, dimmed, data.Classes, key, top));
     }
 
-    private BarRowData? RowBar(int row) => row switch
+    private BarRowData? RowBar(int index) => layout[index] switch
     {
-        >= 0 => BarRow(row),
+        >= 0 and var row => BarRow(row),
         RowLayout.TotalRow => TotalBar(),
+        RowLayout.GroupRow => HeadingBar(index),
         _ => null
     };
 
@@ -1034,8 +1035,7 @@ public sealed partial class MusselGanttView
     private BarRowData TotalShape(GanttSnapshot source, DateTime start, DateTime finish)
     {
         var place = Place;
-        var left = place.Start(start);
-        var right = place.Finish(start, finish);
+        var (left, right) = place.Span(start, finish);
         var progress = source.Progress;
         return new BarRowData(string.Empty, BarShape.Bar, left, right, Geometry.DoneRight(source.Work, start, progress, source.Work.Days(start, finish), left, right, place))
         {
@@ -1081,8 +1081,7 @@ public sealed partial class MusselGanttView
         }
         else
         {
-            var x1 = place.Start(task.Start);
-            var x2 = place.Finish(task.Start, task.Finish);
+            var (x1, x2) = place.Span(task.Start, task.Finish);
             data = new BarRowData(task.Id, BarShape.Bar, x1, x2, Geometry.DoneRight(snapshot.WorkAt(row), task, duration, x1, x2, place))
             {
                 LabelX = x2 + LabelGap,
@@ -1101,7 +1100,8 @@ public sealed partial class MusselGanttView
             }
             else
             {
-                data = data with { BaseLeft = place.Start(baseline.Start), BaseRight = place.Finish(baseline.Start, baseline.Finish) };
+                var (left, right) = place.Span(baseline.Start, baseline.Finish);
+                data = data with { BaseLeft = left, BaseRight = right };
             }
         }
 
@@ -1160,8 +1160,7 @@ public sealed partial class MusselGanttView
         }
         else
         {
-            var left = place.Start(task.Start);
-            var right = place.Finish(task.Start, task.Finish);
+            var (left, right) = place.Span(task.Start, task.Finish);
             shape = new BarRowData(string.Empty, BarShape.Bar, left, right, Geometry.DoneRight(source.WorkAt(row), task, source.DurationAt(row), left, right, place));
         }
 
@@ -1297,7 +1296,7 @@ public sealed partial class MusselGanttView
             switch (reason)
             {
                 case { Kind: GanttScheduleReasonKind.Successor, Dependency: { } following }:
-                    items.Add(TextFormats.Fill(options.Text(uiCulture, static x => x.SuccessorReasonFormat), TextFormats.Successor(snapshot, following, Numbering, language)));
+                    items.Add(TextFormats.Fill(options.Text(uiCulture, static x => x.SuccessorReasonFormat), TextFormats.Successor(snapshot, following, TaskNumbers, language)));
                     break;
                 case { Dependency: { } dependency }:
                     dependencies.Add(dependency);
@@ -1306,7 +1305,7 @@ public sealed partial class MusselGanttView
                     items.Add(options.ConstraintTypeName(constraint.Type, uiCulture));
                     break;
                 case { ChildId: { } childId }:
-                    items.Add(TextFormats.Fill(options.Text(uiCulture, static x => x.ChildReasonFormat), TextFormats.Number(snapshot, childId, Numbering), options.ColumnName(reason.End == GanttTaskEnd.Start ? GanttColumnKind.Start : GanttColumnKind.Finish, uiCulture)));
+                    items.Add(TextFormats.Fill(options.Text(uiCulture, static x => x.ChildReasonFormat), TextFormats.Number(snapshot, childId, TaskNumbers), options.ColumnName(reason.End == GanttTaskEnd.Start ? GanttColumnKind.Start : GanttColumnKind.Finish, uiCulture)));
                     break;
                 case { Kind: GanttScheduleReasonKind.Manual }:
                     items.Add(options.ModeName(task.Mode, uiCulture));
@@ -1321,7 +1320,7 @@ public sealed partial class MusselGanttView
 
         if (dependencies.Count > 0)
         {
-            items.Insert(0, TextFormats.Predecessors(snapshot, dependencies, Numbering, language));
+            items.Insert(0, TextFormats.Predecessors(snapshot, dependencies, TaskNumbers, language));
         }
 
         if (reasons.Length > ReasonLimit)

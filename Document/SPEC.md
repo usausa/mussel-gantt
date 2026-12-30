@@ -385,7 +385,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 | Constraint type, constraint date | The name of the type of the constraint, and its date with the day of the week (Constraints in Scheduling). Empty for groups |
 | Task calendar | The name of the calendar of the task (the ID when the name is empty). Empty without one, when the calendar is missing, and for groups |
 | Ignore resource calendars | Yes or No (Languages). Empty for groups |
-| App columns | Drawn by the app with a component (`RenderFragment`). Not edited in the table |
+| App columns | Drawn by the app with a component (`RenderFragment`). Not edited in the table. They can be sorted when `SortValue` gives a value for each task |
 
 - The columns and their order, header texts, widths, whether each is shown, and whether the user can hide it (yes by default) are set by the column list, a parameter of the view. The default list shows number, name, duration, start, finish, predecessors, resources and progress, and hides automatic or manual, notes, slack, the baseline and variance columns, deadline, the constraint columns, task calendar and ignore resource calendars
 - The number column is at the left edge. The user cannot hide it, because it is the key to the numbers in the predecessor column
@@ -395,13 +395,17 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - A number of columns, set by a parameter of the view, is frozen from the start of the column list, and those columns stay when the table scrolls sideways. Hidden columns count too (with number and name frozen and name hidden, only number stays). The default is 1, the number column only (as Lock first column in MS Project). A count above the number of columns freezes all of them, and frozen columns stay frozen even when they are wider than the table (as `FrozenColumns` in MusselSheet)
 - A line is drawn between the frozen columns and the rest, also when the column lines are turned off. The horizontal scroll bar and the sideways shift of the table apply only to the other columns, and moving to a cell hidden under the frozen columns shifts the columns until the cell is visible
 - The user hides columns and shows hidden ones from the context menu (Selection, commands and keys). A column shown again goes back to its place in the column list
+- The user also freezes the columns up to one, and releases them, from the context menu. Releasing leaves the number column when it is first. The new count is reported with `FrozenColumnsChanged`
 - There is no screen to reorder columns and no dialog to choose all the columns. To reorder them, the app changes the column list parameter
 
 ### Numbers
 
 - A parameter of the view sets the numbering (row numbers or WBS numbers), which the number column and the predecessor column use. The default is row numbers
 - Row numbers go from 1 in table order. Expanding and collapsing do not change them, and adding, deleting and moving rows renumber them
-- A WBS number joins the places among siblings at each level with `.` (`1`, `1.2`, `1.2.3`). Custom formats (WBS codes) are added later, when needed
+- A WBS number joins the places among siblings at each level with `.` (`1`, `1.2`, `1.2.3`)
+- The `WbsFormat` parameter writes WBS numbers as WBS codes: a prefix, and for each level numbers, uppercase or lowercase letters, a minimum length and the separator before the next level (`PRJ-A.01`). Levels deeper than the list use its last one, and without levels a code is numbers joined with `.`
+  - Codes come from the places of the tasks, so they are not typed, are not saved and never disagree with the tree. Numbers are filled with zeros to the length (`01`). Letters go A to Z and then AA, and from AA with a length of 2 or more
+  - The predecessor column reads and writes the codes too. Letters are read in either case, and the prefix can be left out. When a separator has a `+` or `-`, it is not taken as the start of a lag
 
 ### Hierarchy and collapsing
 
@@ -428,6 +432,25 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - While the filter hides tasks, indent, outdent, move up and move down are disabled, and rows cannot be dragged. Insert, paste and the empty row work, and the added tasks show. Hidden tasks leave the selection, and select all selects the shown tasks. Delete, cut and copy include the hidden descendants of selected groups, and exports have only the shown rows
 - Fit all, going to the start and the end of the whole schedule, the range of all the tasks in exports and the time range count all the tasks
 
+### Sorting
+
+- `SortBy` (the ID of a column) and `SortMode` (ascending or descending) sort the rows. Only siblings are sorted, so the tree stays. The data, the row numbers, the WBS numbers, JSON and undo do not change, and the total row stays at the top
+- Every built-in column sorts by its value (dates by date, durations by length, predecessors by the first number), and an app column by its `SortValue`. Texts are compared by the culture. Empty values go last in both directions, and equal values keep the order of the rows. A column that cannot be sorted or is not in the list leaves the rows as they are
+- As with the filter, the order is decided only when the column or the direction changes, by the reapply sort command, and when the Gantt loads or another Gantt is passed. A task changed afterwards stays where it is, and an added one goes just before the next sibling of the model, or last
+- The user sorts from the context menu of a column (Selection, commands and keys), and `SortByChanged` and `SortModeChanged` report it. The header shows the direction with a triangle. The active row keeps its height in the view, as with the filter
+- While the rows are sorted, indent, outdent, move up and move down are disabled, and rows cannot be dragged. Insert, paste and drop put the new tasks where the user sees them: before the selected row, or below the row above the line. Range selection, copy and link go by the shown order
+- In the resource view, the tasks under each resource are sorted, and the resources stay
+
+### Grouping
+
+- The `GroupBy` parameter takes a function that gives the heading of a task, such as its state or its person. The tasks without children leave the tree and stand under their headings, one level only. Groups are not shown. Without the function (the default) the tree shows
+- A heading shows its name and the number of its tasks, and on the timeline a thin line from the first start to the last finish of its tasks. It is not a task: it has no number, cannot be selected or edited, and does not count in the schedule. The headings are in the order in which they first appear in the rows, and the tasks without a heading (`null` or empty) come last, under `(None)`
+- A heading opens and closes with its mark. `CollapsedGroups` holds the closed headings and `CollapsedGroupsChanged` reports them. Expand all, collapse all and expand to level (1 closes, 2 or more opens) act on the headings
+- The headings are decided at the same times as the filter: when another function is passed (compared by reference), by the reapply sort command, and on loading. A task changed afterwards stays under its heading, and an added one goes under the heading of its value at once
+- The filter hides the tasks under the headings, and a heading without tasks is not shown. Sorting sorts the tasks under each heading, and the headings keep their order. Row numbers and WBS numbers do not change
+- Indent, outdent, move up and move down are disabled, and rows cannot be dragged, also not to another heading. A task typed in the empty row goes to the end of the top level of the model, and an inserted or dropped one beside the task it is put next to, under the same parent
+- A dependency line to a task under a closed heading ends at the heading. The resource view does not use the grouping
+
 ### Adding and deleting rows
 
 - Insert adds a new task with the same parent before the selected row
@@ -444,7 +467,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - A line between rows shows the drop. The rows go after the row above the line, under the same parent, or become the first children when that row is an expanded group. The left end of the line is at the indentation of the level they go to, and a label shows the count for 2 or more rows. Rows with different parents all become siblings there, in their order. There is no drop onto a row to make children (indent does that)
 - Where the rows cannot go (inside a moved group, where a task linked to a moved task would become its ancestor or a cycle would form, inside a group whose "other fields" are turned off), the reason shows beside the pointer while dragging, and releasing there does nothing. Releasing where nothing changes does nothing either
 - On release, the move goes to C# once, and is written as one change and one undo step, with the `TaskReordering` and `TaskReordered` events (Commit and validation)
-- Rows cannot be dragged in a read-only view, when a moved task or one of its descendants has "other fields" turned off, or while the filter hides tasks
+- Rows cannot be dragged in a read-only view, when a moved task or one of its descendants has "other fields" turned off, or while the filter hides tasks or the rows are sorted or grouped
 
 ### Automatic links
 
@@ -472,12 +495,10 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 
 ### View state
 
-- The view holds the expanded and collapsed groups, the filter, the widths and visibility of the columns, the width of the table, the layout, the view mode and the collapsed resources (the zoom and the scroll position of the timeline are in Timeline)
+- The view holds the expanded and collapsed groups, the filter, the sorting, the closed headings of the grouping, the widths and visibility of the columns, the number of frozen columns, the width of the table, the layout, the view mode and the collapsed resources (the zoom and the scroll position of the timeline are in Timeline)
 - Each can be passed as a parameter, and an event reports when the user changes it. The app can save them per user and restore them
 - When the app passes both the parameter and its event and answers with a value other than the one reported, the view shows the value of the app, even when it equals the parameter before. The zoom, the scroll position, and turning the task path, the critical path, the baseline and the change preview on or off work the same
 - Undo does not record them (Undo)
-
-Sorting and grouping are added later, when needed.
 
 ## ⌨️ Table input
 
@@ -640,7 +661,8 @@ In the hour precision, two more levels come above them
 
 - The widths in the table are for text of 12 pixels. The view measures its text size and scales the widths where the tiers change by the same ratio (26.7 or more for the day tier at 16 pixels). Whether the text of the week tier fits, and the widths of texts in exports, also use the measured size
 - A parameter of the view sets the first day of the week (Monday by default). Week numbers follow ISO 8601 when weeks start on Monday, and otherwise the week that contains January 1 is week 1
-- The formats of the header texts are in Languages. The app can pass a format per unit to change them. Fiscal years are added later, when needed
+- The formats of the header texts are in Languages. The app can pass a format per unit to change them.
+- `FiscalYearStartMonth` (1 by default) sets the month in which years begin in the year and quarter tiers. With another month than January, years are written as fiscal years (`FY2027`), and quarters count from that month. `FiscalYearNaming` names a fiscal year after the year it ends in (`EndYear`, the default, as in MS Project) or the one it starts in (`StartYear`). The tiers of months and days keep the calendar year
 - Both tiers are as high as a row
 - The day tier shows the day of the week in one letter under the date, at 10/12 of the text size. The letter is the first one of the shortest names of the culture after the part that all seven share (such as `周` in Chinese). The week tier shows only the first day of the week when the text does not fit the width of the week
 - A parameter of the view chooses the vertical grid lines: none, at the borders of the lower tier units, at the borders of the upper tier units, or both (the lower tier by default). The lines of the upper tier are drawn with a CSS variable of a darker color. Horizontal lines are drawn at the borders of rows
@@ -684,6 +706,15 @@ In the hour precision, two more levels come above them
 - The shading color is the color of the date entry when it has one, otherwise a CSS variable (Colors)
 - A row whose task calendar (with its resources, Scheduling) has less working time than the project calendar gets the difference shaded inside the row only: the hours too where the hours of the timeline are shaded, otherwise the non-working days only. Where the task works more, the shading of the whole timeline stays. Group rows get none
 - In the day tier of the header, Saturdays, Sundays and non-working days of the project calendar have their own text colors (non-working days the same as Sundays), and the names of dates show as tooltips
+
+### Hiding non-working days
+
+- `HideNonWorkingDays` (off by default) takes the non-working days of the project calendar out of the timeline. The header, the grid lines, the bars, the load cells and exports have only the working days, side by side. Nothing changes in the data, the durations or the table
+- What is on a hidden day stands at the border between the working days around it: a milestone, a date line, a date marker and a deadline on the border, and a bar or a period with nothing but hidden days as a mark 2 pixels wide
+- Only whole days are hidden. In the hour precision, the non-working hours of a working day stay and are shaded. The days are those of the project calendar, so the days off of a task in its own calendar stay and are shaded in its row, and its work on hidden days is not seen
+- Dragging counts the shown days: one day to the right of a Friday is Monday. A bar on a hidden day goes to the next working day with one step to the right, and to the one before with one step to the left
+- A week in the header is as wide as its shown days, so the tiers of weeks and longer change at widths of a day that are wider in the same ratio (7 to 5 with the default calendar)
+- When it is switched or the project calendar changes, the day at the left edge stays
 
 ### Today and the status date
 
@@ -807,7 +838,7 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
   - The start end snaps to the next working day, and the finish end to the previous working day. The start never passes the finish (the duration stays 1 or more)
 - In the hour precision, positions snap to the units of the lower tier (15 minutes or an hour), then to working time: a start in non-working time goes to the next start of working time, and a finish to the previous end, as C# does, so the bar stays still while the pointer is in non-working time. At tiers coarser than days, the move goes by calendar days keeping the times, to the working day in the direction of the move. The ends stay at least one unit apart (one working day at tiers coarser than days)
 - While Alt is held, nothing snaps to working time, and dates fall on calendar days (elapsed time in the hour precision). Moving keeps the number of calendar days (Alt stops snapping, as in MusselDiagram)
-- Below 6 pixels per day (the month and quarter tiers), the amount moved is rounded to steps of 7 days before snapping
+- Below 6 pixels per day (the month and quarter tiers), the amount moved is rounded to steps of 7 days before snapping (of the shown days of a week while non-working days are hidden)
 - The `Snap` parameter of the view replaces these units with one step that is the same at every zoom: a count of minutes, hours, days, weeks or months
   - Minutes and hours count from 0:00 of each day, and the last step of a day ends at 24:00. Days, weeks and months count from January 1 of year 1: weeks start on `FirstDayOfWeek` and months on the 1st, so 3 months are the quarters
   - Moving: the start goes to the nearest boundary, then to the first working day of the step that begins there. A step without a working day is skipped in the direction of the move. With minutes and hours, the start goes to the next working time
@@ -951,7 +982,7 @@ The `ViewMode` parameter of the view switches between the task view (`Tasks`, th
 ### Rows
 
 - The rows are the total row (when shown), the resources without a parent (also those whose parent is missing) in resource order, and the unassigned row last
-- Under a resource come the tasks assigned to it directly, then its child resources in order. Only tasks without children and milestones are listed (no groups), in the order of the task view. So a team has the tasks assigned to the team itself first, then its members
+- Under a resource come the tasks assigned to it directly, then its child resources in order. Only tasks without children and milestones are listed (no groups), in the order of the task view (sorted under each resource with `SortBy`). So a team has the tasks assigned to the team itself first, then its members
 - A task with several resources is listed under each of them. An edit in one of its rows changes all of them
 - The unassigned row (`Unassigned Tasks`, as in MS Project) always shows, also without such tasks, as a place to drop bars. The tasks without resources, and those whose resources are all missing, are listed under it. An app hides tasks with the filter
 - A resource row shows only its name, in bold, and its cells cannot be edited. Its background in the table and its band on the timeline are the color of the resource, as light as group rows (the unassigned row uses the group color). A resource with no tasks and no children has no expand mark and draws nothing on the timeline
@@ -1007,7 +1038,7 @@ Wrapping HTML of the app, such as a row of a list of work not yet planned, in `M
 - A view takes the drag over its timeline, the empty row included. Over its other parts (the table, the time scale and the total row), the not-allowed cursor shows and a release adds nothing. A read-only view, a view with `DropEnabled` off or without the timeline, a view of a Gantt bound to a read-only list of tasks, and a view in another operation, awaiting a commit (`Wait`) or showing the change preview do not take it. A filter does not stop it
 - The task starts at the unit under the pointer: the day in the day precision, and the unit of the lower tier in the hour precision (the day at tiers of days or coarser). In the day precision, a milestone goes to the end of the working time of the day, as a date entered for it. A start in non-working time goes to the next start of working time, and in the hour precision so does a start at the end of working time, except for a milestone. The finish counts the duration in working time by the calendar of the task. While Alt is held, nothing snaps to working time, and the duration counts calendar days (elapsed time in the hour precision), as when dragging bars (Snapping)
 - A duration of 0 makes a milestone. Without a duration, or with a negative one, the task takes one working day, or one working hour in the hour precision. Without a unit, the duration is in the unit of the duration column
-- In the task view, a line between rows shows the place, as when dragging rows: after the row above the line under the same parent, or the first child when that row is an expanded group. Over the empty row, the line is at its top. Under a task whose "other fields" are turned off, the line turns red, the reason shows beside the pointer, and a release adds nothing
+- In the task view, a line between rows shows the place, as when dragging rows: after the row above the line under the same parent, or the first child when that row is an expanded group. Below a heading of the grouping, the task goes before the first task there. Over the empty row, the line is at its top. Under a task whose "other fields" are turned off, the line turns red, the reason shows beside the pointer, and a release adds nothing
 - In the resource view, the task gets the resource of the row under the pointer at 100% (none on the unassigned row) and goes to the end of the top level. Its finish also counts the calendar of that resource
 
 ### Preview and commit
@@ -1118,7 +1149,7 @@ A parameter of the view chooses how colors are decided. The default is Group.
 - It has the same form as in MusselDiagram. A command has a name, a display name, keys, whether it is enabled, a checked state, and what it does, and the app can add its own commands. For built-in commands, keys can be changed and removed, an enabled check can be added, and what they do can be replaced
 - The enabled and checked states are checked again whenever the selection, the Gantt or the state of the view changes, and an event reports it
 - Display names follow the texts of the language (Languages). There are no toolbar or menu components. The app builds them from the registry
-- There are also commands shown only in the context menu: edit dependency (`EditDependency`, which opens the dialog), and hide column and show column (`HideColumn`, `ShowColumn`, which take the column as the argument)
+- There are also commands shown only in the context menu: edit dependency (`EditDependency`, which opens the dialog), and hide column and show column (`HideColumn`, `ShowColumn`, which take the column as the argument). The sort and freeze commands take the column as the argument too, or use the active column without one
 
 | Command | Name | Keys |
 |---|---|---|
@@ -1147,6 +1178,9 @@ A parameter of the view chooses how colors are decided. The default is Group.
 | Baseline, save baseline | `Baseline`, `SaveBaseline` | — |
 | Change preview | `ChangePreview` | — |
 | Reapply filter, clear filter | `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 |
+| Sort ascending, sort descending | `SortAscending`, `SortDescending` | — |
+| Reapply sort, clear sort | `ReapplySort`, `ClearSort` | Ctrl+Shift+F3, Shift+F3 |
+| Freeze up to a column, unfreeze columns | `FreezeColumns`, `UnfreezeColumns` | — |
 | Resource view | `ResourceView` | — |
 
 - Insert, delete, indent, outdent, move up and down, link, unlink, set automatic and manual, and moving earlier and later act on the selected tasks, as one change even for several tasks. Indent, outdent and move up and down move only the tasks whose ancestors are not selected. The tasks that cannot move stay. When moving up or down, so does a selected sibling next to one that stays, so the order of the selected siblings does not change
@@ -1161,6 +1195,8 @@ A parameter of the view chooses how colors are decided. The default is Group.
 - Baseline shows and hides the baseline, is checked while it is shown, and is enabled while a baseline is passed. Save baseline hands the current snapshot to the app (Baseline and deadlines in Drawing bars)
 - Change preview turns the change preview on and off, is checked while it is on, and is disabled in a read-only view (Commit and validation)
 - Reapply filter and clear filter are enabled while a filter is set (Filtering in Table)
+- Sort ascending and sort descending are checked while the rows are sorted by that column in that direction, and are disabled for a column that cannot be sorted. Reapply sort is enabled while the rows are sorted or grouped, and decides both again. Clear sort is enabled while they are sorted (Sorting and Grouping in Table)
+- Freeze up to a column and unfreeze columns are enabled when they change the number of frozen columns (Columns in Table)
 - Resource view switches between the task view and the resource view, is checked in the resource view, and is not in the context menu. Only this command raises `ViewModeChanged`. The commands the resource view disables are in Resource view
 - The keys of cell input in the table (F2, Enter, Tab, arrows, Ctrl+D, Ctrl+Enter, Ctrl+; and so on) are in Table input, and are not commands
 
@@ -1175,7 +1211,7 @@ A parameter of the view chooses how colors are decided. The default is Group.
 
 - It opens by right-click on a cell, a row, a column header, a bar, a line or the background, by Shift+F10, or by the menu key. A right-click outside the selection first selects there. A right-click on a column header does not change the selection. It does not open on touch
 - The task items are cut, copy, paste, insert task, insert successor, insert predecessor, delete, indent, outdent, link, unlink, task path, critical path, baseline and change preview (with a check mark while each is on; the baseline only while one is passed) and task information. The line items are open the dialog and delete
-- The column items are hide this column, and show that column for each hidden column (with its header text). Opened on a column header, the menu has only the column items, and opened on a cell, it has them after the task items (they work from the keyboard too, as the cell menu of MusselSheet has the column commands). For a column that cannot be hidden, the hide item is disabled
+- The column items are sort ascending, sort descending and clear sort, freeze up to this column and unfreeze columns, hide this column, and show that column for each hidden column (with its header text). Opened on a column header, the menu has only the column items, and opened on a cell, it has them after the task items (they work from the keyboard too, as the cell menu of MusselSheet has the column commands). For a column that cannot be hidden, the hide item is disabled
 - The app can hide items and add items at the end (in the same form as `Menu.Hidden` and `Menu.Items` of MusselSheet). Opening, keys and closing are as in MusselSheet
 - C# decides the items and whether each is enabled every time the menu opens, and JS draws them (one round trip per opening)
 
@@ -1193,7 +1229,7 @@ A parameter of the view chooses how colors are decided. The default is Group.
 
 ### Read-only
 
-- A `ReadOnly` view disables the editing commands (undo and redo included). Selection, copy, expanding and collapsing, filtering, hiding and showing columns, zooming, scrolling, task information and the menu (with the editing items disabled) stay
+- A `ReadOnly` view disables the editing commands (undo and redo included). Selection, copy, expanding and collapsing, filtering, sorting, freezing, hiding and showing columns, zooming, scrolling, task information and the menu (with the editing items disabled) stay
 - The per-task permissions (Dragging bars) apply to commands too. A task with "other fields" turned off cannot be deleted, indented, outdented, moved up or down, or dragged as a row either
 
 A delete button on bars, box selection, and moving tasks to and from another Gantt are added later, when needed.
@@ -1467,7 +1503,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 ### SVG export
 
 - `ExportSvgAsync` of the view returns the table and the timeline as one SVG. The table is drawn as SVG text
-- The rows are all the rows shown with the current expanded and collapsed groups and the filter (without the virtualization that draws only what is visible). The empty row is left out, and only when there is one. In the resource view, the resource rows are exported with their heights, names, colors, expand marks, the red names of overallocation (judged over the exported days) and the load cells. The table has only the shown columns. Whether to include the table, and the time range (the range of all the tasks, or the visible range), can be chosen (by default the table is included, with the range of all the tasks)
+- The rows are all the rows shown with the current expanded and collapsed groups and the filter (without the virtualization that draws only what is visible). The empty row is left out, and only when there is one. In the resource view, the resource rows are exported with their heights, names, colors, expand marks, the red names of overallocation (judged over the exported days) and the load cells. With the grouping, a heading is written with its count (`Design (3)`). The table has only the shown columns. Whether to include the table, and the time range (the range of all the tasks, or the visible range), can be chosen (by default the table is included, with the range of all the tasks)
 - The range of all the tasks goes from the day before the first task, baseline or deadline to the day that holds the right end of the bar labels, baselines and deadlines. The visible range is the days visible on the screen. Both are kept inside the time range (Timeline)
 - Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it, and the label of a period starts at that edge
 - Without tasks, nothing is returned (no content and no reason)
@@ -1580,6 +1616,8 @@ The code of the core, the component and JS knows no language. A language is data
 | Date and time format | The start and finish in the hour precision | The date with the day of the week, a space and the time (`2026/11/28(土) 9:00`) |
 | Yes and No | The ignore resource calendars column | `はい` and `いいえ` |
 | The name of the unassigned row | The resource view | `割り当てられていないタスク` |
+| The name of the heading without a value | Grouping | `(なし)` |
+| The fiscal year format | The year tier when `FiscalYearStartMonth` is not 1 | The form `2027年度` |
 | Reading dates | The date cells of the table | The date forms, eras, the text of an era's first year and the character readings (`DateForms`, `Eras`, `EraFirstYear`, `Readings`, `DateReadings`, in the same shape as the language data of MusselSheet). The same as Japanese of MusselSheet (7 forms, Meiji to Reiwa, `元`, `ー` read as `-` and `・` as `/`) |
 
 - In English, a date with the day of the week puts the abbreviated day first (the form `Sat 11/28/2026`, with the short date of the culture)
@@ -1606,7 +1644,7 @@ The keyboard and screen readers work through the table. The timeline shows the s
 | Element | ARIA |
 |---|---|
 | Table | `treegrid`. `aria-rowcount` and `aria-colcount` count the header and the rows that are not drawn, and do not count hidden columns |
-| Row | `row`, with `aria-rowindex` (from 1, counting the header), `aria-level`, `aria-setsize` and `aria-posinset`. Group rows have `aria-expanded`. Resource rows of the resource view have `aria-level`, and `aria-expanded` when they have rows under them |
+| Row | `row`, with `aria-rowindex` (from 1, counting the header), `aria-level`, `aria-setsize` and `aria-posinset`. Group rows have `aria-expanded`. Resource rows of the resource view have `aria-level`, and `aria-expanded` when they have rows under them, and so do the headings of the grouping |
 | Header | `columnheader`, `aria-colindex` |
 | Cell | `gridcell`, `aria-colindex`. `aria-readonly` when input-disabled. `aria-invalid` on a date with a violation and on a missed deadline (the reason is the tooltip `title`, read as the description). The progress cell of a late task has the delay as its `title`, and when the progress column is hidden, the name cell has it as `aria-description`. The automatic or manual cell shows only the manual mark, so its `aria-label` holds the name |
 | Input element, menu, list | As in MusselSheet (the input element is outside the grid, and its name is "Cell input"; `menu`, `menuitem`, `listbox`, `option`) |

@@ -20,6 +20,10 @@ public sealed partial class ContentParityTests : BunitContext
 
     private static readonly CultureInfo[] Cultures = [CultureInfo.GetCultureInfo("en-US"), CultureInfo.GetCultureInfo("ja-JP")];
 
+    private static readonly GanttWbsFormat?[] WbsFormats = [null, new() { Prefix = "P-" }, new() { Levels = [new(GanttWbsCharacters.UppercaseLetters), new() { Length = 2 }] }];
+
+    private static readonly Func<GanttTask, string?>?[] Groupings = [null, null, static x => x.Progress >= 50 ? "done" : x.Progress > 0 ? "started" : null, static x => x.Assignments.Length.ToString(CultureInfo.InvariantCulture)];
+
     private static readonly IReadOnlyList<string>?[] Palettes = [null, ["#111111"], ["#111111", "#222222"]];
 
     private static readonly Func<RandomEdits, Gantt, Action<ViewParameters>>[] Settings =
@@ -53,7 +57,15 @@ public sealed partial class ContentParityTests : BunitContext
         static (random, gantt) => Set(static p => p.TooltipText, random.Next(3) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 3 == 0 ? $"{x.Name} at {gantt.Snapshot.Version}" : null : null),
         static (random, gantt) => Set(static p => p.TaskPermissions, random.Next(3) == 0 ? x => (x.Id.Length + gantt.Snapshot.Version) % 3 == 0 ? GanttTaskPermissions.Progress : GanttTaskPermissions.All : null),
         static (random, _) => Set(static p => p.ShowDependencyLabels, random.Next(2) == 0),
-        static (random, gantt) => Set(static p => p.DependencyClass, random.Next(2) == 0 ? x => ((x.PredecessorId.Length + x.SuccessorId.Length + gantt.Snapshot.Version) % 3) switch { 0 => "marked", 1 => "other marked", _ => null } : null)
+        static (random, gantt) => Set(static p => p.DependencyClass, random.Next(2) == 0 ? x => ((x.PredecessorId.Length + x.SuccessorId.Length + gantt.Snapshot.Version) % 3) switch { 0 => "marked", 1 => "other marked", _ => null } : null),
+        static (random, _) => Set(static p => p.WbsFormat, random.Pick(WbsFormats)),
+        static (random, _) => Set(static p => p.FiscalYearStartMonth, random.Next(2) == 0 ? 4 : 1),
+        static (random, _) => Set(static p => p.FiscalYearNaming, (GanttFiscalYearNaming)random.Next(2)),
+        static (random, _) => Set(static p => p.SortBy, random.Next(2) == 0 ? random.Pick(AllColumns).Id : null),
+        static (random, _) => Set(static p => p.SortMode, (GanttSortMode)random.Next(2)),
+        static (random, _) => Set(static p => p.HideNonWorkingDays, random.Next(3) == 0),
+        static (random, _) => Set(static p => p.GroupBy, random.Pick(Groupings)),
+        static (random, _) => Set(static p => p.CollapsedGroups, random.Next(2) == 0 ? ["done", "0"] : [])
     ];
 
     public ContentParityTests()
@@ -99,7 +111,7 @@ public sealed partial class ContentParityTests : BunitContext
                     gantt.Replace(random.Pick(gantt.Snapshot.Resources) with { Name = $"member {step}" });
                 }
 
-                await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplyFilter, null, null));
+                await ReapplyAsync(view);
                 AssertSame(await NewContentAsync(gantt, CollapsedIn(view), settings), Content(view), context);
             }
 
@@ -149,7 +161,7 @@ public sealed partial class ContentParityTests : BunitContext
                 await view.InvokeAsync(() => view.Instance.OnToggleAsync(id));
             }
 
-            await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplyFilter, null, null));
+            await ReapplyAsync(view);
             await ScrollAsync(view);
             AssertSame(await NewContentAsync(gantt, [.. collapsed], settings, ArrangeAsync), Content(view), context);
         }
@@ -181,7 +193,7 @@ public sealed partial class ContentParityTests : BunitContext
         for (var step = 0; step < 10; step++)
         {
             var name = RowParityTests.Write(random, gantt);
-            await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplyFilter, null, null));
+            await ReapplyAsync(view);
             AssertSame(await NewContentAsync(gantt, [], settings), Content(view), $"seed {seed}, step {step}: {name};");
         }
 
@@ -231,9 +243,10 @@ public sealed partial class ContentParityTests : BunitContext
             for (var count = 0; count < 5; count++)
             {
                 var context = $"setting {index}, change {count}: {RowParityTests.Write(random, gantt)};";
-                await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplyFilter, null, null));
+                await ReapplyAsync(view);
                 settings[index] = Settings[index](random, gantt);
                 view.Render(settings[index]);
+                await ReapplyAsync(view);
                 AssertSame(await NewContentAsync(gantt, CollapsedIn(view), settings), Content(view), context);
             }
         }
@@ -320,6 +333,13 @@ public sealed partial class ContentParityTests : BunitContext
         await CheckWriteAsync(view, gantt, settings, () => gantt.Replace(gantt.Find("z")! with { Finish = F(Nov(20)) }));
         await CheckWriteAsync(view, gantt, settings, gantt.Undo);
     }
+
+    private static Task ReapplyAsync(IRenderedComponent<MusselGanttView> view) =>
+        view.InvokeAsync(async () =>
+        {
+            await view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplyFilter, null, null).ConfigureAwait(true);
+            await view.Instance.ExecuteFromScriptAsync(GanttCommands.ReapplySort, null, null).ConfigureAwait(true);
+        });
 
     private static async Task CheckWriteAsync(IRenderedComponent<MusselGanttView> view, Gantt gantt, IEnumerable<Action<ViewParameters>> settings, Action write, [CallerArgumentExpression(nameof(write))] string name = "")
     {

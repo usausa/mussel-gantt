@@ -72,6 +72,9 @@ internal sealed class GanttBarRow : GanttItems<BarRowItem>
             case BarShape.Dot:
                 AddDot(builder);
                 break;
+            case BarShape.Line:
+                AddLine(builder);
+                break;
             default:
                 AddDiamond(builder);
                 break;
@@ -255,6 +258,15 @@ internal sealed class GanttBarRow : GanttItems<BarRowItem>
         builder.AddAttribute(26, "class", "mussel-gantt-frame");
         builder.AddAttribute(27, "x", x);
         builder.AddAttribute(28, "width", Svg.Number(data.Right - data.Left));
+        builder.CloseElement();
+    }
+
+    private void AddLine(RenderTreeBuilder builder)
+    {
+        builder.OpenElement(155, "rect");
+        builder.AddAttribute(156, "class", "mussel-gantt-span");
+        builder.AddAttribute(157, "x", Svg.Number(Data.Left));
+        builder.AddAttribute(158, "width", Svg.Number(Data.Right - Data.Left));
         builder.CloseElement();
     }
 

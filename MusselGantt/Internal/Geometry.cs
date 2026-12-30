@@ -2,23 +2,43 @@ namespace MusselGantt.Internal;
 
 using System.Globalization;
 
-internal readonly record struct TimeAxis(DateOnly Origin, int DayCount, double DayWidth)
+internal readonly record struct TimeAxis(DateOnly Origin, int DayCount, double DayWidth, WorkCalendar? Shown = null)
 {
-    public double Width => DayCount * DayWidth;
+    private readonly int first = Shown?.DaysBefore(Origin.DayNumber) ?? Origin.DayNumber;
 
-    public int DayOf(DateOnly date) => date.DayNumber - Origin.DayNumber;
+    public int ShownCount => Shown is null ? DayCount : Math.Max(1, IndexOf(Origin.DayNumber + DayCount));
+
+    public int WeekDays => Shown is null ? 7 : Shown.DaysPerWeek;
+
+    public double Width => ShownCount * DayWidth;
+
+    public bool Hides(DateOnly date) => (Shown is not null) && !Shown.IsWorking(date);
+
+    public int DayOf(DateOnly date) => IndexOf(date.DayNumber);
 
     public double X(DateOnly date) => DayOf(date) * DayWidth;
 
-    public double X(DateTime time) => (time.Ticks - (Origin.DayNumber * TimeSpan.TicksPerDay)) / (double)TimeSpan.TicksPerDay * DayWidth;
+    public double X(DateOnly date, double fraction) => X(date) + (Hides(date) ? 0 : fraction * DayWidth);
 
-    public double XEnd(DateOnly date) => (DayOf(date) + 1) * DayWidth;
+    public double X(DateTime time) => Shown is null
+        ? (time.Ticks - (Origin.DayNumber * TimeSpan.TicksPerDay)) / (double)TimeSpan.TicksPerDay * DayWidth
+        : X(Dates.Day(time), time.TimeOfDay.TotalDays);
 
-    public DateOnly DateAt(int day) => DateOnly.FromDayNumber(Math.Clamp(Origin.DayNumber + day, 0, DateOnly.MaxValue.DayNumber));
+    public double XEnd(DateOnly date) => IndexOf(date.DayNumber + 1) * DayWidth;
+
+    public DateOnly DateAt(int day) => Shown?.DayAt(first + day) ?? DateOnly.FromDayNumber(Math.Clamp(first + day, 0, DateOnly.MaxValue.DayNumber));
+
+    public DateOnly FirstDateAt(int day) => Shown is null ? DateAt(day) : day <= 0 ? Origin : DateAt(day - 1).AddDays(1);
+
+    public DateOnly LastDateAt(int day) => Shown is null ? DateAt(day) : day >= ShownCount - 1 ? Origin.AddDays(DayCount - 1) : DateAt(day + 1).AddDays(-1);
+
+    private int IndexOf(int day) => (Shown?.DaysBefore(day) ?? day) - first;
 }
 
 internal readonly record struct TimePlace(TimeAxis Axis, bool Hourly)
 {
+    public const double HiddenHalf = 1;
+
     public static long Minutes(DateTime time) => time.Ticks / TimeSpan.TicksPerMinute;
 
     public double Start(DateTime time, bool end = false) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time, end));
@@ -27,7 +47,16 @@ internal readonly record struct TimePlace(TimeAxis Axis, bool Hourly)
 
     public double End(DateTime time) => Hourly ? Axis.X(time) : Axis.XEnd(Dates.EndDay(time));
 
-    public double Point(DateTime time, bool end = false) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time, end)) + (Axis.DayWidth / 2);
+    public double Point(DateTime time, bool end = false) => Hourly ? Axis.X(time) : Center(Dates.Day(time, end));
+
+    public double Center(DateOnly date) => Axis.X(date, 0.5);
+
+    public (double Left, double Right) Span(DateTime start, DateTime finish)
+    {
+        var left = Start(start);
+        var right = Finish(start, finish);
+        return (Axis.Shown is null) || (right > left) ? (left, right) : (left - HiddenHalf, left + HiddenHalf);
+    }
 
     public double Point(GanttTask task) => Point(task.Start, task.Kind == GanttTaskKind.Milestone);
 
@@ -39,7 +68,7 @@ internal readonly record struct TimePlace(TimeAxis Axis, bool Hourly)
 
     public long FinishValue(GanttTask task) => Hourly ? Minutes(task.Finish) : Dates.FinishDay(task).DayNumber;
 
-    public bool SameSlot(DateTime start, DateTime finish) => Hourly ? start == finish : Dates.Day(start) == Dates.FinishDay(start, finish);
+    public bool SameSlot(DateTime start, DateTime finish) => (Hourly ? start == finish : Dates.Day(start) == Dates.FinishDay(start, finish)) && !Axis.Hides(Dates.Day(start));
 }
 
 internal static class Geometry
@@ -93,7 +122,7 @@ internal static class Geometry
         var fraction = done - Math.Floor(done);
         var time = work.AtDays(done, TimeSide.Finish);
         var axis = place.Axis;
-        var edge = place.Hourly ? axis.X(time) : fraction < 1e-9 ? axis.XEnd(Dates.EndDay(time)) : axis.X(Dates.Day(time)) + (fraction * axis.DayWidth);
+        var edge = place.Hourly ? axis.X(time) : fraction < 1e-9 ? axis.XEnd(Dates.EndDay(time)) : axis.X(Dates.Day(time), fraction);
         return Math.Clamp(edge, left, right);
     }
 

@@ -2,6 +2,8 @@ namespace MusselGantt.Internal;
 
 internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
 {
+    private const int PassLimit = 16;
+
     private static readonly Comparer<Rank> FromLast = Comparer<Rank>.Create(static (x, y) => y.CompareTo(x));
 
     private readonly HashSet<int> edited = [];
@@ -15,6 +17,8 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
     private readonly HashSet<int> held = [];
 
     private readonly bool followed = draft.Tasks[TaskTable.Root].Totals.Late > 0;
+
+    private Dictionary<int, GanttTask>? originals;
 
     private bool all;
 
@@ -65,7 +69,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         }
         else
         {
-            Place(graph, new TaskBounds(Tasks, draft.Calendars, draft.WorkAt, Backward));
+            Place(graph);
         }
 
         edited.Clear();
@@ -75,16 +79,64 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         return true;
     }
 
-    private void Place(TaskGraph graph, TaskBounds bounds)
+    private void Place(TaskGraph graph)
+    {
+        var scaled = GroupLimits.Find(Tasks, Backward);
+        if (scaled.Count == 0)
+        {
+            Place(graph, null);
+            return;
+        }
+
+        originals = [];
+        for (var pass = 0; pass < PassLimit; pass++)
+        {
+            var before = Tasks.Fork();
+            var limits = new GroupLimits(Tasks, draft.Calendars, Backward);
+            Place(graph, limits, scaled);
+            int[] moved = [.. originals.Keys.Where(x => !IsSame(before[x].Task, Tasks[x].Task))];
+            if (moved.Length == 0)
+            {
+                break;
+            }
+
+            edited.UnionWith(moved.Where(x => !Tasks[x].IsGroup));
+        }
+
+        var found = originals;
+        originals = null;
+        foreach (var (slot, original) in found.Where(x => !IsSame(x.Value, Tasks[x.Key].Task)))
+        {
+            Mark(slot, SnapshotContent.PartsOf(original, Tasks[slot].Task));
+        }
+    }
+
+    private void Place(TaskGraph graph, GroupLimits? limits, List<int>? scaled = null)
     {
         var changed = all ? [.. Slots()] : Present(edited).ToList();
         var groups = all ? changed : [.. Present(regrouped)];
-        var ascending = changed.Select(TaskGraph.In).Concat(groups.Select(graph.Out));
+        int[] ascending = [.. changed.Select(TaskGraph.In), .. groups.Select(graph.Out)];
+        var bounds = CreateBounds(limits);
         var following = bounds.HasFollowing(TaskTable.Root);
         if (Backward)
         {
-            var moved = Descend(graph, bounds, Placing.Leading, [.. Descending()]);
-            Ascend(graph, bounds, following ? Placing.Following : Placing.None, [.. ascending, .. moved, .. following ? Heads() : []]);
+            HashSet<int> started = [.. Descending()];
+            if (limits is not null)
+            {
+                Cover(graph, limits, scaled!, started);
+                limits.SettleFinishes(() => draft.Try(() => Placed(limits, x => Descend(new TaskGraph(Tasks), x, Placing.Leading, started))));
+                bounds = CreateBounds(limits);
+            }
+
+            var moved = Descend(graph, bounds, Placing.Leading, started);
+            HashSet<int> followed = [.. ascending, .. moved, .. following ? Heads() : []];
+            if (following && (limits is not null))
+            {
+                followed.UnionWith(limits.Groups.SelectMany(Tasks.Leaves).Where(bounds.IsFollowing).Select(TaskGraph.In));
+                limits.SettleStarts(() => draft.Try(() => Placed(limits, x => Ascend(new TaskGraph(Tasks), x, Placing.Following, followed))));
+            }
+
+            Ascend(graph, bounds, following ? Placing.Following : Placing.None, followed);
             return;
         }
 
@@ -92,7 +144,15 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         if (following)
         {
             var starts = StartingGroups(bounds, changed.Concat(groups).Concat(reached.Select(TaskGraph.SlotOf))).Select(graph.Out);
-            Ascend(graph, bounds, Placing.None, [.. Descend(graph, bounds, Placing.Following, [.. Descending(), .. reached, .. starts])]);
+            HashSet<int> started = [.. Descending(), .. reached, .. starts];
+            if (limits is not null)
+            {
+                Cover(graph, limits, scaled!, started);
+                limits.SettleFinishes(() => draft.Try(() => Placed(limits, x => Descend(new TaskGraph(Tasks), x, Placing.Following, started))));
+                bounds = CreateBounds(limits);
+            }
+
+            Ascend(graph, bounds, Placing.None, [.. Descend(graph, bounds, Placing.Following, started)]);
         }
 
         return;
@@ -101,6 +161,34 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
 
         IEnumerable<int> Descending() =>
             changed.Select(TaskGraph.In).Concat(changed.Select(graph.Out)).Concat(groups.Select(TaskGraph.In)).Concat(Present(relinked.Select(static x => x.From)).Select(graph.Out));
+    }
+
+    private static bool IsSame(GanttTask x, GanttTask y) => (x.Start == y.Start) && (x.Finish == y.Finish) && (x.Progress == y.Progress);
+
+    private TaskBounds CreateBounds(GroupLimits? limits) => new(Tasks, draft.Calendars, draft.WorkAt, Backward, limits);
+
+    private TaskBounds Placed(GroupLimits limits, Action<TaskBounds> place)
+    {
+        var bounds = CreateBounds(limits);
+        place(bounds);
+        return bounds;
+    }
+
+    private void Cover(TaskGraph graph, GroupLimits limits, List<int> scaled, HashSet<int> started)
+    {
+        var open = scaled.ToList();
+        var count = open.Count + 1;
+        while ((open.Count > 0) && (open.Count < count))
+        {
+            count = open.Count;
+            var nodes = graph.Reach(started, false);
+            foreach (var group in open.Where(x => nodes.Contains(TaskGraph.In(x)) || nodes.Contains(graph.Out(x)) || Tasks.Leaves(x).Any(y => nodes.Contains(TaskGraph.In(y)))).ToList())
+            {
+                limits.Add(group);
+                started.Add(graph.Out(group));
+                open.Remove(group);
+            }
+        }
     }
 
     private IEnumerable<int> StartingGroups(TaskBounds bounds, IEnumerable<int> slots)
@@ -235,6 +323,11 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             }
         }
 
+        if (following && (bounds.EarliestStart(slot) is { } first) && (work.Compare(target, first) < 0))
+        {
+            target = work.Snap(first, TimeSide.Start);
+        }
+
         if (following && (bounds.Expected(slot) is var (expected, _)) && (work.Compare(target, expected) > 0))
         {
             return (expected, true);
@@ -267,13 +360,13 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             }
         }
 
-        if (following && (bounds.Expected(slot) is var (expected, _)) && (work.Compare(target, expected) < 0))
+        if (following && (bounds.Expected(slot) is var (expected, _)) && ((work.Compare(target, expected) < 0) || ((target < expected) && bounds.IsLimited(slot))))
         {
             return (expected, true);
         }
 
         var (lowerStart, lowerFinish) = ConstraintRules.Lower(work, task);
-        return ((ScheduleRules.EarliestStart(work, task, lowerStart, lowerFinish) is { } earliest) && (work.Compare(target, earliest) < 0) ? earliest : target, passed);
+        return ((ScheduleRules.EarliestStart(work, task, lowerStart, lowerFinish) is { } earliest) && (work.Compare(target, earliest) < 0) ? earliest : target, passed || (following && bounds.IsLimited(slot)));
     }
 
     private static bool IsShort(WorkCalendar work, GanttTask task, DateTime? finishBound) =>
@@ -293,10 +386,31 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             return false;
         }
 
-        draft.Write(slot, task with { Start = start, Finish = finish }, GanttChangeParts.Dates);
-        changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Dates);
-        pushed.Add(slot);
+        Write(slot, task with { Start = start, Finish = finish }, GanttChangeParts.Dates);
         return true;
+    }
+
+    private void Write(int slot, GanttTask task, GanttChangeParts parts)
+    {
+        if (originals is null)
+        {
+            Mark(slot, parts);
+        }
+        else
+        {
+            originals.TryAdd(slot, Tasks[slot].Task);
+        }
+
+        draft.Write(slot, task, parts);
+    }
+
+    private void Mark(int slot, GanttChangeParts parts)
+    {
+        changes.Tasks.MarkUpdated(Tasks[slot].Task.Id, parts);
+        if (!Tasks[slot].IsGroup)
+        {
+            pushed.Add(slot);
+        }
     }
 
     private bool Aggregate(int slot)
@@ -317,8 +431,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
 
         if (parts != GanttChangeParts.None)
         {
-            draft.Write(slot, group with { Start = span.Start, Finish = span.Finish, Progress = progress }, parts);
-            changes.Tasks.MarkUpdated(group.Id, parts);
+            Write(slot, group with { Start = span.Start, Finish = span.Finish, Progress = progress }, parts);
         }
 
         return parts != GanttChangeParts.None;

@@ -56,6 +56,8 @@ const LineOut = 12;
 const CoarseDayWidth = 6;
 const UnixDay = 719162;
 const DayMilliseconds = 86400000;
+
+const HiddenHalf = 1;
 const SearchLimit = 3660;
 const DayMinutes = 1440;
 const MaxDay = 3652058;
@@ -544,20 +546,24 @@ export function createTimeCalendar(info) {
 
         return (low * DayMinutes) + placeIn(boundsOf(low), target - minutesBefore(low), finish);
     };
-    const atDays = (position, side) => {
-        const whole = Math.max(0, Math.min(daysBefore(MaxDay + 1) - 1, Math.floor(position)));
+    const dayAt = index => {
         let low = 0;
         let high = MaxDay;
         while (low < high) {
             const middle = low + Math.floor((high - low) / 2);
-            if (daysBefore(middle + 1) > whole) {
+            if (daysBefore(middle + 1) > index) {
                 high = middle;
             } else {
                 low = middle + 1;
             }
         }
 
-        return at(minutesBefore(low) + Math.round(Math.max(0, position - whole) * minutesOf(boundsOf(low))), side);
+        return low;
+    };
+    const atDays = (position, side) => {
+        const whole = Math.max(0, Math.min(daysBefore(MaxDay + 1) - 1, Math.floor(position)));
+        const day = dayAt(whole);
+        return at(minutesBefore(day) + Math.round(Math.max(0, position - whole) * minutesOf(boundsOf(day))), side);
     };
     const endsAtMidnight = day => {
         if (day < 0) {
@@ -600,6 +606,9 @@ export function createTimeCalendar(info) {
     return {
         bounds: boundsOf,
         isWorking: day => minutesOf(boundsOf(day)) > 0,
+        weekDays: blockDays[7],
+        daysBefore: day => daysBefore(Math.max(0, Math.min(MaxDay + 1, day))),
+        dayAt,
         work,
         days,
         at,
@@ -610,6 +619,61 @@ export function createTimeCalendar(info) {
         addWork: (minutes, count, side) => at(work(minutes) + count, resolve(minutes, side)),
         nominal: info?.nominal?.length > 0 ? info.nominal : (week.find(x => x.length > 0) ?? FullDayTimes)
     };
+}
+
+export function createAxis(origin, dayWidth, shown) {
+    if (!shown) {
+        const at = x => origin + (x / dayWidth);
+        return {
+            origin,
+            dayWidth,
+            shown: null,
+            weekDays: 7,
+            hides: () => false,
+            x: position => (position - origin) * dayWidth,
+            at,
+            moved: (position, dx) => dx / dayWidth,
+            stepped: (day, count) => count
+        };
+    }
+
+    const first = shown.daysBefore(origin);
+    const hides = day => !shown.isWorking(day);
+    const x = position => {
+        const day = Math.floor(position);
+        return (shown.daysBefore(day) - first + (hides(day) ? 0 : position - day)) * dayWidth;
+    };
+    const at = (x, end) => {
+        const position = first + (x / dayWidth);
+        const whole = end ? Math.ceil(position) - 1 : Math.floor(position);
+        return shown.dayAt(whole) + Math.max(0, position - whole);
+    };
+    return {
+        origin,
+        dayWidth,
+        shown,
+        weekDays: shown.weekDays,
+        hides,
+        x,
+        at,
+        moved: (position, dx, end) => (dx === 0 ? 0 : at(x(position) + dx, end) - position),
+        stepped: (day, count) => {
+            if (count === 0) {
+                return 0;
+            }
+
+            const index = shown.daysBefore(day) + count - (hides(day) && (count > 0) ? 1 : 0);
+            return shown.dayAt(index) - day;
+        }
+    };
+}
+
+export function spanOf(axis, left, right) {
+    return !axis.shown || (right > left) ? [left, right] : [left - HiddenHalf, left + HiddenHalf];
+}
+
+export function axisLimits(limits, axis, fixed) {
+    return limits.map((x, i) => (i > fixed ? x * 7 / axis.weekDays : x));
 }
 
 export function timeStep(dayWidth, textSize, limits) {
@@ -1391,8 +1455,13 @@ export function dragKey(task, start, finish, row, zone, alt) {
 
 function shiftBetween(from, to) {
     const scale = Math.abs(from.dayWidth - to.dayWidth) < 0.01 ? 1 : to.dayWidth / from.dayWidth;
-    const shift = (from.origin - to.origin) * to.dayWidth;
+    const shift = to.x(from.origin);
     return x => (x * scale) + shift;
+}
+
+export function daysMoved(axis, day, dx) {
+    const days = dx / axis.dayWidth;
+    return axis.dayWidth < CoarseDayWidth ? Math.round(days / axis.weekDays) * 7 : axis.stepped(day, Math.round(days));
 }
 
 export function shiftPlace(place, from, to) {
@@ -1400,8 +1469,8 @@ export function shiftPlace(place, from, to) {
     return { ...place, left: at(place.left), right: at(place.right), done: at(place.done) };
 }
 
-export function shapeOf(task, start, finish, singleDayBars) {
-    const dot = !task.group && !singleDayBars && (start === finish);
+export function shapeOf(task, start, finish, singleDayBars, hidden) {
+    const dot = !task.group && !singleDayBars && !hidden && (start === finish);
     return task.milestone ? Shape.diamond : dot ? Shape.dot : Shape.bar;
 }
 
@@ -2246,9 +2315,9 @@ export class GanttView {
         this.live = null;
         this.disposed = false;
         this.listeners = [];
-        this.origin = Number(root.dataset.origin);
         this.calendar = createCalendar(initial.calendar);
         this.timeCalendar = createTimeCalendar(initial.calendar);
+        this.axis = this.axisOf(root.dataset);
         this.setTaskCalendars(initial.taskCalendars);
         this.texts = initial.texts;
         this.state = initial.state;
@@ -2443,10 +2512,12 @@ export class GanttView {
     data() {
         const d = this.root.dataset;
         const rows = Number(d.rows);
+        const axis = this.axisOf(d);
         return {
-            origin: Number(d.origin),
+            axis,
+            origin: axis.origin,
             days: Number(d.days),
-            dayWidth: Number(d.dayWidth),
+            dayWidth: axis.dayWidth,
             rowHeight: Number(d.rowHeight),
             rows,
             tops: this.tallTops(d.tall, rows),
@@ -2454,6 +2525,18 @@ export class GanttView {
             rowStamp: Number(d.rowStamp),
             window: { first: Number(d.first), last: Number(d.last), dayFirst: Number(d.firstDay), dayLast: Number(d.lastDay) }
         };
+    }
+
+    axisOf({ origin, dayWidth, hidesOffDays }) {
+        const shown = hidesOffDays ? this.timeCalendar : null;
+        const kept = this.keptAxis;
+        if (kept && (kept.origin === origin) && (kept.dayWidth === dayWidth) && (kept.axis.shown === shown)) {
+            return kept.axis;
+        }
+
+        const axis = createAxis(Number(origin), Number(dayWidth), shown);
+        this.keptAxis = { origin, dayWidth, axis };
+        return axis;
     }
 
     tallTops(text, rows) {
@@ -2611,15 +2694,16 @@ export class GanttView {
         clearTimeout(this.scrollTimer);
         this.scrollTimer = setTimeout(() => {
             const d = this.data();
-            const left = this.scroller.scrollLeft / d.dayWidth;
+            const left = d.axis.at(this.scroller.scrollLeft);
             this.unsettled = !!(this.drag || this.linking || this.external || this.zoom);
             let shown = 0;
             if (!this.unsettled) {
-                shown = Math.abs(d.origin + left - this.settled) * d.dayWidth < 1 ? 0 : Math.max(0, this.scroller.clientWidth - this.tableWidth()) / d.dayWidth;
-                this.settled = d.origin + left;
+                const width = Math.max(0, this.scroller.clientWidth - this.tableWidth());
+                shown = Math.abs(d.axis.x(left) - d.axis.x(this.settled)) < 1 ? 0 : d.axis.at(this.scroller.scrollLeft + width) - left;
+                this.settled = left;
             }
 
-            this.call('ScrolledAsync', d.origin, left, this.scroller.scrollTop, shown);
+            this.call('ScrolledAsync', d.origin, left - d.origin, this.scroller.scrollTop, shown);
         }, ScrollSettle);
     }
 
@@ -2750,13 +2834,15 @@ export class GanttView {
         const zoom = this.zoom;
         if (zoom?.sent && (Math.abs(d.dayWidth - zoom.width) < 0.01)) {
             this.endZoom();
-            const anchor = zoom.anchor + (zoom.origin - d.origin);
-            this.scroller.scrollLeft = (anchor * d.dayWidth) - zoom.offset;
-        } else if (d.origin !== this.origin) {
-            this.slide((this.origin - d.origin) * d.dayWidth);
+            this.scroller.scrollLeft = (zoom.anchor * d.dayWidth) + d.axis.x(zoom.origin) - zoom.offset;
+        } else if (d.axis.shown !== this.axis.shown) {
+            const left = this.scroller.scrollLeft;
+            this.slide(d.axis.x(this.axis.at(left)) - left);
+        } else if (d.origin !== this.axis.origin) {
+            this.slide(d.axis.x(this.axis.origin));
         }
 
-        this.origin = d.origin;
+        this.axis = d.axis;
         const anchor = this.root.dataset.anchor;
         if (anchor && (anchor !== this.anchor)) {
             this.anchor = anchor;
@@ -2939,11 +3025,12 @@ export class GanttView {
             const hourly = Boolean(this.state.hourly);
             const start = Number(this.root.dataset.projectStart) / (hourly ? DayMinutes : 1);
             const finish = Number(this.root.dataset.projectFinish) / (hourly ? DayMinutes : 1);
-            const pad = hourly ? Math.max(1 / 24, (finish - start) / 20) : 1;
-            const span = hourly ? finish - start + (2 * pad) : finish - start + 3;
-            const target = Math.min(this.maxDayWidth(), Math.max(this.options.minDayWidth, width / span));
+            const from = d.axis.x(start) / d.dayWidth;
+            const days = (d.axis.x(hourly ? finish : finish + 1) / d.dayWidth) - from;
+            const pad = hourly ? Math.max(1 / 24, days / 20) : 1;
+            const target = Math.min(this.maxDayWidth(), Math.max(this.options.minDayWidth, width / (days + (2 * pad))));
             const zoom = this.beginZoom(0);
-            zoom.anchor = start - pad - d.origin;
+            zoom.anchor = from - pad;
             zoom.offset = 0;
             this.scaleZoom(target);
             this.settleZoom(true);
@@ -2967,7 +3054,8 @@ export class GanttView {
         this.scroller.style.setProperty('--mussel-gantt-inverse', String(1 / zoom.scale));
         const scale = this.textSize / BaseTextSize;
         const hourly = Boolean(this.state.hourly);
-        const hidden = hiddenRows(zoom.base / scale, (zoom.base * zoom.scale) / scale, hourly ? this.options.hourBandLimits ?? HourBandLimits : this.options.bandLimits, hourly ? 2 : 0);
+        const limits = hourly ? this.options.hourBandLimits ?? HourBandLimits : this.options.bandLimits;
+        const hidden = hiddenRows(zoom.base / scale, (zoom.base * zoom.scale) / scale, axisLimits(limits, this.axis, hourly ? 2 : 0), hourly ? 2 : 0);
         this.scroller.classList.toggle('mussel-gantt-hide-lower', hidden.lower);
         this.scroller.classList.toggle('mussel-gantt-hide-upper', hidden.upper);
     }
@@ -3102,15 +3190,16 @@ export class GanttView {
         const top = this.topOf(task, d);
         const middle = top + (d.rowHeight / 2);
         if (task.milestone || task.dot) {
-            const center = this.startX(task.start, d) + (this.state.hourly ? 0 : d.dayWidth / 2);
+            const center = this.pointX(task.start, d);
             const half = d.rowHeight * this.barHeight / 2;
             return { left: center - half, right: center + half, top: middle - half, bottom: middle + half, middle, rowTop: top };
         }
 
         const height = d.rowHeight * (task.height ?? this.barHeight);
+        const [left, right] = this.spanX(task.start, task.finish, d);
         return {
-            left: this.startX(task.start, d),
-            right: this.finishX(task.finish, d),
+            left,
+            right,
             top: middle - (height / 2),
             bottom: middle + (height / 2),
             middle,
@@ -3119,15 +3208,27 @@ export class GanttView {
     }
 
     startX(value, d = this.data()) {
-        return ((this.state.hourly ? value / DayMinutes : value) - d.origin) * d.dayWidth;
+        return d.axis.x(this.state.hourly ? value / DayMinutes : value);
     }
 
     finishX(value, d = this.data()) {
-        return ((this.state.hourly ? value / DayMinutes : value + 1) - d.origin) * d.dayWidth;
+        return d.axis.x(this.state.hourly ? value / DayMinutes : value + 1);
+    }
+
+    pointX(value, d = this.data()) {
+        return this.startX(this.state.hourly ? value : value + 0.5, d);
+    }
+
+    spanX(start, finish, d = this.data()) {
+        return spanOf(d.axis, this.startX(start, d), this.finishX(finish, d));
+    }
+
+    dayOf(value) {
+        return Math.floor(this.state.hourly ? value / DayMinutes : value);
     }
 
     valueAt(x, d = this.data()) {
-        const position = d.origin + (x / d.dayWidth);
+        const position = d.axis.at(x);
         return this.state.hourly ? position * DayMinutes : position;
     }
 
@@ -3881,7 +3982,7 @@ export class GanttView {
         }
 
         this.hideReason();
-        if (e.target.closest('[data-toggle], [data-toggle-resource]')) {
+        if (e.target.closest('[data-toggle], [data-toggle-resource], [data-toggle-group]')) {
             return;
         }
 
@@ -4313,22 +4414,21 @@ export class GanttView {
     }
 
     placeOf(task, start, finish, progress, zone, alt, times, d) {
-        const shape = shapeOf(task, start, finish, this.state.singleDayBars);
+        const shape = shapeOf(task, start, finish, this.state.singleDayBars, d.axis.hides(this.dayOf(start)));
         if (shape !== Shape.bar) {
-            const center = this.startX(start, d) + (this.state.hourly ? 0 : d.dayWidth / 2);
+            const center = this.pointX(start, d);
             const half = d.rowHeight * this.barHeight / 2;
             return { shape, left: center - half, right: center + half, done: 0, progress };
         }
 
-        const left = this.startX(start, d);
+        const [left, right] = this.spanX(start, finish, d);
         if (task.group) {
-            const width = this.finishX(task.finish, d) - this.startX(task.start, d);
-            return { shape, left, right: left + width, done: left + (width * task.done), progress };
+            return { shape, left, right, done: left + ((right - left) * task.done), progress };
         }
 
         const moved = (start !== task.start) || (finish !== task.finish);
         const span = times ?? (!this.state.hourly && task.times && moved ? dayRangeTimes(this.timeCalendarOf(task), task, start, finish, zone, alt) : task.times);
-        return { shape, left, right: this.finishX(finish, d), done: this.progressX({ ...task, start, finish }, progress, span), progress };
+        return { shape, left, right, done: this.progressX({ ...task, start, finish }, progress, span), progress };
     }
 
     placeGhost(ghost, place, top, d = this.data()) {
@@ -4688,11 +4788,11 @@ export class GanttView {
 
         const d = this.data();
         const ghosts = new Map(answer.ghosts.map(x => [shadowKey(x), x]));
-        places.set(drag.task, shiftPlace(answer.task, answer, d));
+        places.set(drag.task, shiftPlace(answer.task, answer, d.axis));
         for (const other of drag.others) {
             const ghost = ghosts.get(other.key);
             if (ghost) {
-                places.set(other, shiftPlace(ghost, answer, d));
+                places.set(other, shiftPlace(ghost, answer, d.axis));
             } else if (other.element.isConnected) {
                 places.set(other, this.placeOf(other, other.start, other.finish, other.progress, 'move', false, null, d));
             }
@@ -4808,7 +4908,7 @@ export class GanttView {
         }
 
         drag.ask.shown = answer;
-        const places = new Map(answer.ghosts.map(x => [x.id ? shadowKey(x) : TotalKey, shiftPlace(x, answer, d)]));
+        const places = new Map(answer.ghosts.map(x => [x.id ? shadowKey(x) : TotalKey, shiftPlace(x, answer, d.axis)]));
         for (const own of [drag.task, ...drag.copies, ...drag.others]) {
             places.delete(own.key);
         }
@@ -4833,7 +4933,7 @@ export class GanttView {
             }
         }
 
-        this.showLines(drag, new Map(answer.links.map(x => [linkKey(x.from, x.to), shiftLink(x, answer, d)])));
+        this.showLines(drag, new Map(answer.links.map(x => [linkKey(x.from, x.to), shiftLink(x, answer, d.axis)])));
     }
 
     pushedGhost(place) {
@@ -4996,14 +5096,14 @@ export class GanttView {
         const d = this.data();
         const task = drag.task;
         const dx = p.x - drag.press.start.x;
-        const days = dx / d.dayWidth;
+        const scale = this.state.hourly ? DayMinutes : 1;
         let result;
         if (drag.zone === 'progress') {
             const g = this.geometry(task);
             const progress = task.dot
                 ? Math.max(0, Math.min(100, Math.round((p.x - g.left) * 100 / Math.max(1, g.right - g.left))))
                 : this.state.hourly ? timeProgressAt(this.timeCalendarOf(task), task, this.valueAt(p.x, d))
-                    : task.times ? dayProgressAt(this.timeCalendarOf(task), task, task.times, d.origin + (p.x / d.dayWidth)) : progressAt(this.dayCalendarOf(task), task, d.origin + (p.x / d.dayWidth));
+                    : task.times ? dayProgressAt(this.timeCalendarOf(task), task, task.times, this.valueAt(p.x, d)) : progressAt(this.dayCalendarOf(task), task, this.valueAt(p.x, d));
             drag.progress = progress;
             task.asked = this.placeOf(task, task.start, task.finish, progress, 'move', false, null, d);
             this.followDrag(drag, progress === task.progress ? null : String(progress));
@@ -5013,16 +5113,18 @@ export class GanttView {
         const snap = this.snap();
         if (snap) {
             const calendars = { day: this.dayCalendarOf(task), time: this.timeCalendarOf(task) };
-            result = snapBar(calendars, task, drag.zone, this.state.hourly ? days * DayMinutes : days, snap, this.state.hourly, alt);
+            const end = drag.zone === 'finish';
+            const edge = end ? (this.state.hourly ? task.finish : task.finish + 1) : task.start;
+            result = snapBar(calendars, task, drag.zone, d.axis.moved(edge / scale, dx, end) * scale, snap, this.state.hourly, alt);
         } else if (this.state.hourly) {
             result = this.timeResult(drag, dx, alt, d);
         } else if (drag.zone === 'move') {
-            const delta = d.dayWidth < CoarseDayWidth ? Math.round(days / 7) * 7 : Math.round(days);
-            result = moveDates(this.dayCalendarOf(task), task, delta, alt);
+            result = moveDates(this.dayCalendarOf(task), task, daysMoved(d.axis, task.start, dx), alt);
         } else {
-            const delta = d.dayWidth < CoarseDayWidth ? Math.round(days / 7) * 7 : Math.round(days);
             const calendar = this.dayCalendarOf(task);
-            result = drag.zone === 'start' ? startDates(calendar, task, task.start + delta, alt) : finishDates(calendar, task, task.finish + delta, alt);
+            result = drag.zone === 'start'
+                ? startDates(calendar, task, task.start + daysMoved(d.axis, task.start, dx), alt)
+                : finishDates(calendar, task, task.finish + daysMoved(d.axis, task.finish, dx), alt);
         }
 
         drag.start = result.start;
@@ -5060,14 +5162,9 @@ export class GanttView {
         const unit = this.timeUnit(d);
         const end = drag.zone === 'finish';
         const value = end ? task.finish : task.start;
-        const minutes = dx * DayMinutes / d.dayWidth;
-        let target;
-        if (unit > 0) {
-            target = Math.round((value + minutes) / unit) * unit;
-        } else {
-            const days = minutes / DayMinutes;
-            target = shiftDays(calendar, value, d.dayWidth < CoarseDayWidth ? Math.round(days / 7) * 7 : Math.round(days), end, alt);
-        }
+        const target = unit > 0
+            ? Math.round((value + (d.axis.moved(value / DayMinutes, dx, end) * DayMinutes)) / unit) * unit
+            : shiftDays(calendar, value, daysMoved(d.axis, end ? endDayOf(value) : Math.floor(value / DayMinutes), dx), end, alt);
 
         if (drag.zone === 'move') {
             return moveTimes(calendar, task, target, alt);
@@ -6496,6 +6593,13 @@ export class GanttView {
         if (resource) {
             e.preventDefault();
             this.call('ToggleResourceAsync', resource.dataset.toggleResource);
+            return;
+        }
+
+        const group = e.target.closest('[data-toggle-group]');
+        if (group) {
+            e.preventDefault();
+            this.call('ToggleGroupAsync', group.dataset.toggleGroup);
             return;
         }
 

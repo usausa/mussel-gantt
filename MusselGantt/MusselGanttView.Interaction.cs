@@ -485,16 +485,14 @@ public sealed partial class MusselGanttView
             return (-1, -1);
         }
 
-        var first = layout.IndexOf(ids[0]);
-        for (var i = 1; i < ids.Count; i++)
+        var rows = new int[ids.Count];
+        for (var i = 0; i < rows.Length; i++)
         {
-            if (layout.IndexOf(ids[i]) != first + i)
-            {
-                return (-1, -1);
-            }
+            rows[i] = layout.IndexOf(ids[i]);
         }
 
-        return (first, first + ids.Count - 1);
+        Array.Sort(rows);
+        return (rows[0] >= 0) && (rows[^1] - rows[0] == rows.Length - 1) ? (rows[0], rows[^1]) : (-1, -1);
     }
 
     private async Task RenameAsync(ImmutableArray<GanttIdChange> renamed)
@@ -512,6 +510,9 @@ public sealed partial class MusselGanttView
         {
             filtered = new HashSet<string>(filtered.Select(Map), StringComparer.Ordinal);
         }
+
+        sort = sort?.Rename(Map);
+        groups = groups?.Rename(Map);
 
         if (rowAnchor is not null)
         {

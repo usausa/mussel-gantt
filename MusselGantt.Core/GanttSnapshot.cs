@@ -97,9 +97,13 @@ public sealed class GanttSnapshot : IElementReader
 
     public string? GetWbsNumber(string id) => Index.Tasks.SlotOf(id) is >= 0 and var slot ? Index.WbsOf(slot) : null;
 
+    public string? GetWbsNumber(string id, GanttWbsFormat format) => Index.Tasks.SlotOf(id) is >= 0 and var slot ? WbsCodes.CodeOf(Index, format, slot) : null;
+
     public GanttTask? FindByRowNumber(int number) => (number >= 1) && (number <= Tasks.Length) ? Tasks[number - 1] : null;
 
     public GanttTask? FindByWbsNumber(string number) => Index.FindWbs(number) is >= 0 and var slot ? Index.Tasks[slot].Task : null;
+
+    public GanttTask? FindByWbsNumber(string number, GanttWbsFormat format) => WbsCodes.Find(Index, format, number) is >= 0 and var slot ? Index.Tasks[slot].Task : null;
 
     public double GetDuration(string id) => RowOf(id) is >= 0 and var row ? DurationAt(row) : 0;
 

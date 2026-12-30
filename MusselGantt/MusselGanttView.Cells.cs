@@ -216,7 +216,7 @@ public sealed partial class MusselGanttView
         var task = snapshot.Tasks[target.Row];
         return WritableText(snapshot, task, column.Kind) ?? column.Kind switch
         {
-            GanttColumnKind.Number => TextFormats.Number(snapshot, task.Id, Numbering),
+            GanttColumnKind.Number => TextFormats.Number(snapshot, task.Id, TaskNumbers),
             GanttColumnKind.Slack => Critical.StateOf(snapshot.Index.Rows.SlotAt(target.Row)).Slack is { } days ? DurationText(days) : string.Empty,
             GanttColumnKind.BaselineStart => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDateTime(baseline.Start, baseline.Kind == GanttTaskKind.Milestone) : string.Empty,
             GanttColumnKind.BaselineFinish => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDateTime(baseline.Finish, true) : string.Empty,
@@ -376,7 +376,7 @@ public sealed partial class MusselGanttView
     {
         var above = made.Count > 0 ? editor.Find(made[^1]) : LastShownTask(current);
         var day = current.AddWorkingDays(above is { } shown ? Dates.StartDay(shown) : today, 0);
-        var task = new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = current.Work.DayStart(day), Finish = current.Work.DayEnd(day), ParentId = above?.ParentId };
+        var task = new GanttTask { Id = Gantt.NewTaskId(), Name = string.Empty, Start = current.Work.DayStart(day), Finish = current.Work.DayEnd(day), ParentId = AddedParent(current) };
         editor.AddTask(task, null);
         made.Add(task.Id);
         return task.Id;
@@ -615,7 +615,7 @@ public sealed partial class MusselGanttView
 
             case GanttColumnKind.Predecessors:
             {
-                var (dependencies, reason) = TextFormats.ReadPredecessors(current, task.Id, text, Numbering, language);
+                var (dependencies, reason) = TextFormats.ReadPredecessors(current, task.Id, text, TaskNumbers, language);
                 reason ??= dependencies.Select(CheckType).FirstOrDefault(static x => x is not null);
                 if (reason is null)
                 {

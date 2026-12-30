@@ -43,6 +43,8 @@ public sealed partial class MusselGanttView
         builder.OpenComponent<GanttTableHead>(0);
         builder.AddComponentParameter(1, nameof(GanttTableHead.Columns), viewColumns);
         builder.AddComponentParameter(2, nameof(GanttTableHead.Texts), headerTexts);
+        builder.AddComponentParameter(3, nameof(GanttTableHead.SortBy), sort is null ? null : sortBy);
+        builder.AddComponentParameter(4, nameof(GanttTableHead.SortMode), sortMode);
         builder.CloseComponent();
     };
 
@@ -68,6 +70,7 @@ public sealed partial class MusselGanttView
         RowLayout.EmptyRow => EmptyKey,
         RowLayout.UnassignedRow => UnassignedKey,
         RowLayout.ResourceRow => (ResourceKey, snapshot.Resources[layout.ResourceAt(index)].Id),
+        RowLayout.GroupRow => (HeadingKey, layout.GroupAt(index)!.Name),
         var row when layout.ByResource => (ResourceIdAt(index), snapshot.Tasks[row].Id),
         var row => snapshot.Tasks[row].Id
     };
@@ -82,7 +85,7 @@ public sealed partial class MusselGanttView
         where TKey : notnull
         where TInputs : struct, IEquatable<TInputs>
         where TContent : class =>
-        layout.ByResource ? new object() : everyVersion || ((block.First == 0) && layout.Options.Total) ? contents.Latest : contents.Stamp;
+        layout.ByResource ? new object() : everyVersion || ((block.First == 0) && layout.Options.Total) || layout.HasGroup(block.First, block.Last) ? contents.Latest : contents.Stamp;
 
     private bool AsksEveryVersion => (TaskPermissions is not null) || (TaskClass is not null) || showCriticalPath || viewColumns.HasSlack;
 
@@ -110,17 +113,23 @@ public sealed partial class MusselGanttView
         var height = layout.UnitsAt(index) is > 1 and var units ? units * RowHeight : 0;
         if (data.Task is not { } task)
         {
-            var expanded = (data.Kind != RowKind.Resource) || !collapsedResources.Contains(data.ResourceId!);
+            var expanded = data.Kind switch
+            {
+                RowKind.Resource => !collapsedResources.Contains(data.ResourceId!),
+                RowKind.Heading => !collapsedGroups.Contains(data.Heading!),
+                _ => true
+            };
             return new RowHead(index, height, expanded, data.Kind == RowKind.Total ? "0" : string.Empty, string.Empty, 0, 0);
         }
 
         var row = layout[index];
-        return new RowHead(index, height, !collapsed.Contains(task.Id), NumberText(task), PredecessorsText(task), snapshot.PositionAt(row), snapshot.SiblingCountAt(row));
+        var (position, size) = layout.GroupAt(index) is { } group ? (index - group.Index, group.Rows.Length) : (snapshot.PositionAt(row), snapshot.SiblingCountAt(row));
+        return new RowHead(index, height, !collapsed.Contains(task.Id), NumberText(task), PredecessorsText(task), position, size);
     }
 
-    private string NumberText(GanttTask task) => TextFormats.Number(snapshot, task.Id, Numbering);
+    private string NumberText(GanttTask task) => TextFormats.Number(snapshot, task.Id, TaskNumbers);
 
-    private string PredecessorsText(GanttTask task) => TextFormats.Predecessors(snapshot, task.Id, Numbering, language);
+    private string PredecessorsText(GanttTask task) => TextFormats.Predecessors(snapshot, task.Id, TaskNumbers, language);
 
     internal string HeaderText(GanttColumn column) =>
         column.Header ?? (column.Kind == GanttColumnKind.Custom ? column.Id : Gantt.EffectiveOptions.ColumnName(column.Kind, uiCulture));
@@ -154,6 +163,11 @@ public sealed partial class MusselGanttView
             }
 
             return totalRow;
+        }
+
+        if (row == RowLayout.GroupRow)
+        {
+            return HeadingRow(index);
         }
 
         if (row < 0)
@@ -234,8 +248,8 @@ public sealed partial class MusselGanttView
 
     private bool OverallocatedIn(string resourceId, int firstDay, int lastDay)
     {
-        var start = Axis.DateAt(firstDay).ToDateTime(TimeOnly.MinValue);
-        var end = Dates.DayAfter(Axis.DateAt(lastDay));
+        var start = Axis.FirstDateAt(firstDay).ToDateTime(TimeOnly.MinValue);
+        var end = Dates.DayAfter(Axis.LastDateAt(lastDay));
         return snapshot.GetResourceLoad(resourceId, start, end).Overallocated;
     }
 
@@ -253,7 +267,7 @@ public sealed partial class MusselGanttView
         var deadlineDay = task.Deadline is { } due ? Dates.EndDay(due) : (DateOnly?)null;
         var constraintDay = constraint is { } fixedDate ? Dates.ConstraintDay(fixedDate, milestone) : (DateOnly?)null;
         var constraintEnd = constraint is { } typed ? ConstraintRules.AtFinish(typed.Type, milestone) : milestone;
-        return new TableRowData(RowKind.Task, task, snapshot.LevelAt(row), group, task.Name)
+        return new TableRowData(RowKind.Task, task, Grouped ? 1 : snapshot.LevelAt(row), group, task.Name)
         {
             Toggle = group && layout.CanToggle(row),
             Duration = DurationText(snapshot.DurationAt(row), snapshot.WorkAt(row).WorkingTime(task.Start, task.Finish)),
@@ -343,7 +357,7 @@ public sealed partial class MusselGanttView
         var required = violation.Required == DateTime.MaxValue ? string.Empty : DateTimeText(violation.Required, (violation.End != GanttTaskEnd.Start) || (snapshot.Find(violation.TaskId)?.Kind == GanttTaskKind.Milestone));
         if (violation.Dependency is { } dependency)
         {
-            return TextFormats.Fill(options.ViolationText(violation.End, uiCulture) ?? "{0} {1}", required, TextFormats.Dependency(snapshot, dependency, Numbering, language));
+            return TextFormats.Fill(options.ViolationText(violation.End, uiCulture) ?? "{0} {1}", required, TextFormats.Dependency(snapshot, dependency, TaskNumbers, language));
         }
 
         var type = violation.Constraint!.Value.Type;

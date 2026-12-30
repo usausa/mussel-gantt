@@ -20,6 +20,8 @@ internal sealed record GanttLanguage(string WorkingDayUnit, string CalendarDayUn
 
     public string YearFormat { get; init; } = "{0}";
 
+    public string FiscalYearFormat { get; init; } = "{0}";
+
     public string YearMonthFormat { get; init; } = "{0}";
 
     public string MonthFormat { get; init; } = "{1}";

@@ -9,6 +9,8 @@ internal interface IRowOrder
     int this[int index] { get; }
 
     int AnchorOf(int taskRow);
+
+    bool HasUnfiltered(int first, int end);
 }
 
 internal sealed class TaskRows : IRowOrder

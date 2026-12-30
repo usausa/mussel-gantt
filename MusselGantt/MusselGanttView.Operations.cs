@@ -201,7 +201,7 @@ public sealed partial class MusselGanttView
         foreach (var (id, kind) in DependencyRules.Unconnectable(current, fixedId, fixedIsPredecessor, replacing))
         {
             targets[id] = ScriptCalls.KindName(kind);
-            numbers[id] = TextFormats.Number(current, id, Numbering);
+            numbers[id] = TextFormats.Number(current, id, TaskNumbers);
         }
 
         foreach (var task in current.Tasks)
@@ -238,7 +238,7 @@ public sealed partial class MusselGanttView
         }
 
         var rows = new List<ScriptRange>();
-        foreach (var root in roots)
+        foreach (var root in InView(roots))
         {
             var first = layout.IndexOf(root);
             if (first < 0)
@@ -249,7 +249,7 @@ public sealed partial class MusselGanttView
             var row = current.RowOf(root);
             var end = row + current.SizeAt(row);
             var last = first;
-            while ((last + 1 < layout.Count) && (layout[last + 1] >= 0) && (layout[last + 1] < end))
+            while ((last + 1 < layout.Count) && (layout[last + 1] > row) && (layout[last + 1] < end))
             {
                 last++;
             }
@@ -602,7 +602,7 @@ public sealed partial class MusselGanttView
                 }
             }
 
-            return new GanttTask { Id = newId(), Name = string.Empty, Start = from, Finish = to, ParentId = LastShownTask(current)?.ParentId };
+            return new GanttTask { Id = newId(), Name = string.Empty, Start = from, Finish = to, ParentId = AddedParent(current) };
         }
 
         if ((start < 0) || (finish < start) || (finish > DateOnly.MaxValue.DayNumber))
@@ -622,7 +622,7 @@ public sealed partial class MusselGanttView
             }
         }
 
-        return new GanttTask { Id = newId(), Name = string.Empty, Start = current.Work.DayStart(first), Finish = current.Work.DayEnd(last), ParentId = LastShownTask(current)?.ParentId };
+        return new GanttTask { Id = newId(), Name = string.Empty, Start = current.Work.DayStart(first), Finish = current.Work.DayEnd(last), ParentId = AddedParent(current) };
     }
 
     private GanttReason? CheckConnect(GanttDependency dependency, GanttDependencyKey? replacing, long startVersion)
@@ -644,7 +644,7 @@ public sealed partial class MusselGanttView
             return Reason(GanttReasonKind.NotAllowed);
         }
 
-        return DependencyRules.Check(current, dependency, replacing, id => TextFormats.Number(current, id, Numbering)) ?? CheckType(dependency);
+        return DependencyRules.Check(current, dependency, replacing, id => TextFormats.Number(current, id, TaskNumbers)) ?? CheckType(dependency);
     }
 
     private GanttReason? CheckType(GanttDependency dependency) =>

@@ -18,7 +18,7 @@ internal readonly record struct LinkKey(LineItem[] Lines, double Left, double Ri
 
 internal readonly record struct LabelKey(LinkItem[] Links);
 
-internal readonly record struct BoundaryKey(TimeUnit Unit, DayOfWeek WeekStart, DateOnly First, DateOnly Last, DateOnly Origin, double DayWidth, double Top, double Bottom);
+internal readonly record struct BoundaryKey(TimeUnit Unit, ScaleRules Rules, DateOnly First, DateOnly Last, DateOnly Origin, double DayWidth, WorkCalendar? Shown, double Top, double Bottom);
 
 internal readonly record struct BarArea(double Left, double Right, int RowHeight, string Hatch, TaskPathView? Path);
 
@@ -202,6 +202,11 @@ internal sealed class RowBlocks
         if (row == RowLayout.EmptyRow)
         {
             return (next.Count > 0) && (next[^1] == RowLayout.EmptyRow) ? next.Count - 1 : -1;
+        }
+
+        if (row == RowLayout.GroupRow)
+        {
+            return next.IndexOfGroup(previous.GroupAt(index)!.Name);
         }
 
         var moved = next.Snapshot.RowOf(previous.Snapshot.Index.Rows.SlotAt(row));

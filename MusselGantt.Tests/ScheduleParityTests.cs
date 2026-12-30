@@ -19,6 +19,8 @@ public sealed class ScheduleParityTests
 
     private static readonly int[] HourDays = [0, 1, 4, 5, 8, 10, 11, 12];
 
+    private static readonly int[] AxisOrigins = [0, 5];
+
     private static readonly int[] HourMinutes = [0, 450, 480, 720, 750, 1020, 1320];
 
     private static readonly (double Amount, GanttDurationUnit Unit)[] Durations =
@@ -115,6 +117,28 @@ public sealed class ScheduleParityTests
                 foreach (var time in samples)
                 {
                     WriteRow(writer, Minutes(time), work.Ticks(time) / (double)TimeSpan.TicksPerMinute, Math.Round(work.Days(time), 9), Minutes(work.Snap(time, TimeSide.Start)), Minutes(work.Snap(time, TimeSide.Finish)), Minutes(work.Snap(time, TimeSide.Point)));
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("places");
+                foreach (var origin in AxisOrigins.Select(day => DateOnly.FromDateTime(first).AddDays(day)))
+                {
+                    var axis = new TimeAxis(origin, 60, 40, work);
+                    foreach (var time in samples)
+                    {
+                        var day = Dates.Day(time);
+                        WriteRow(writer, origin.DayNumber, Minutes(time), axis.Hides(day) ? 1 : 0, Math.Round(axis.X(time), 6), axis.X(day), axis.XEnd(day), axis.X(day, 0.5));
+                    }
+                }
+
+                writer.WriteEndArray();
+                writer.WriteStartArray("shownDays");
+                foreach (var origin in AxisOrigins.Select(day => DateOnly.FromDateTime(first).AddDays(day)))
+                {
+                    for (var index = -4; index <= 12; index++)
+                    {
+                        WriteRow(writer, origin.DayNumber, index, new TimeAxis(origin, 60, 40, work).DateAt(index).DayNumber);
+                    }
                 }
 
                 writer.WriteEndArray();

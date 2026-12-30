@@ -88,6 +88,18 @@ public static class GanttCommands
 
     public const string ShowColumn = nameof(ShowColumn);
 
+    public const string SortAscending = nameof(SortAscending);
+
+    public const string SortDescending = nameof(SortDescending);
+
+    public const string ReapplySort = nameof(ReapplySort);
+
+    public const string ClearSort = nameof(ClearSort);
+
+    public const string FreezeColumns = nameof(FreezeColumns);
+
+    public const string UnfreezeColumns = nameof(UnfreezeColumns);
+
     public const string TaskPath = nameof(TaskPath);
 
     public const string CriticalPath = nameof(CriticalPath);

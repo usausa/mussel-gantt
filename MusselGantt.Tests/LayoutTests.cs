@@ -36,20 +36,20 @@ public sealed class LayoutTests
     [Fact]
     public void CellsCoverTheRangeFromTheStartOfTheirUnit()
     {
-        var weeks = TimeScale.Cells(TimeUnit.Week, Nov(4), Nov(18), DayOfWeek.Monday).Select(static x => x.Start);
-        var quarters = TimeScale.Cells(TimeUnit.Quarter, Nov(4), new DateOnly(2027, 2, 1), DayOfWeek.Monday).Select(static x => x.Start);
+        var weeks = TimeScale.Cells(TimeUnit.Week, Nov(4), Nov(18), new(DayOfWeek.Monday)).Select(static x => x.Start);
+        var quarters = TimeScale.Cells(TimeUnit.Quarter, Nov(4), new DateOnly(2027, 2, 1), new(DayOfWeek.Monday)).Select(static x => x.Start);
 
         Assert.Equal([Nov(2), Nov(9), Nov(16)], weeks);
         Assert.Equal([new DateOnly(2026, 10, 1), new DateOnly(2027, 1, 1)], quarters);
-        Assert.Equal([DateOnly.MaxValue], TimeScale.Cells(TimeUnit.Day, DateOnly.MaxValue, DateOnly.MaxValue, DayOfWeek.Monday).Select(static x => x.Start));
+        Assert.Equal([DateOnly.MaxValue], TimeScale.Cells(TimeUnit.Day, DateOnly.MaxValue, DateOnly.MaxValue, new(DayOfWeek.Monday)).Select(static x => x.Start));
     }
 
     [Fact]
     public void LabelsUseTheLanguageFormats()
     {
-        Assert.Equal("W45 11/2", TimeScale.Label(TimeUnit.Week, Nov(2), English, DayOfWeek.Monday));
-        Assert.Equal("11/2", TimeScale.Fit(TimeUnit.Week, Nov(2), 42, 12, English, DayOfWeek.Monday));
-        Assert.Equal("Nov 2026", TimeScale.Label(TimeUnit.YearMonth, Nov(1), English, DayOfWeek.Monday));
+        Assert.Equal("W45 11/2", TimeScale.Label(TimeUnit.Week, Nov(2), English, new(DayOfWeek.Monday)));
+        Assert.Equal("11/2", TimeScale.Fit(TimeUnit.Week, Nov(2), 42, 12, English, new(DayOfWeek.Monday)));
+        Assert.Equal("Nov 2026", TimeScale.Label(TimeUnit.YearMonth, Nov(1), English, new(DayOfWeek.Monday)));
     }
 
     [Theory]

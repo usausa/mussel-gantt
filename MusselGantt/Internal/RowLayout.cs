@@ -11,6 +11,10 @@ internal readonly record struct RowOptions(IReadOnlyCollection<string> Collapsed
     public bool ByResource { get; init; }
 
     public bool Hourly { get; init; }
+
+    public RowSort? Sort { get; init; }
+
+    public RowGroups? Groups { get; init; }
 }
 
 internal sealed class RowLayout
@@ -23,14 +27,18 @@ internal sealed class RowLayout
 
     public const int UnassignedRow = -4;
 
+    public const int GroupRow = -5;
+
     private readonly IRowOrder rows;
 
     private readonly ResourceRows? resources;
 
+    private readonly GroupedRows? groups;
+
     private LinkRows? links;
 
     public RowLayout(GanttSnapshot snapshot, RowOptions options)
-        : this(snapshot, options, options.ByResource ? new ResourceRows(snapshot, options) : new TaskRows(snapshot, options))
+        : this(snapshot, options, RowsOf(snapshot, options))
     {
     }
 
@@ -40,6 +48,7 @@ internal sealed class RowLayout
         Options = options;
         this.rows = rows;
         resources = rows as ResourceRows;
+        groups = rows as GroupedRows;
         links = options.ByResource ? LinkRows.Empty : null;
     }
 
@@ -73,8 +82,8 @@ internal sealed class RowLayout
         }
 
         var sameRows = ReferenceEquals(next.Index.Rows, Snapshot.Index.Rows);
-        var layout = new RowLayout(next, value, sameRows ? rows : new TaskRows(next, value));
-        layout.links ??= sameRows || (value.Filtered is null) ? links?.After(this, layout, differing) : null;
+        var layout = new RowLayout(next, value, sameRows ? rows : RowsOf(next, value));
+        layout.links ??= sameRows || ((value.Filtered is null) && (rows is TaskRows)) ? links?.After(this, layout, differing) : null;
         return layout;
     }
 
@@ -85,7 +94,7 @@ internal sealed class RowLayout
             return true;
         }
 
-        if ((Count != other.Count) || (ByResource != other.ByResource))
+        if ((Count != other.Count) || (ByResource != other.ByResource) || ((groups is null) != (other.groups is null)))
         {
             return false;
         }
@@ -102,6 +111,7 @@ internal sealed class RowLayout
             var resource = ResourceAt(i);
             var otherResource = other.ResourceAt(i);
             if ((row >= 0 ? (otherRow < 0) || !String.Equals(Snapshot.Tasks[row].Id, other.Snapshot.Tasks[otherRow].Id, StringComparison.Ordinal) : row != otherRow) ||
+                ((row == GroupRow) && !String.Equals(GroupAt(i)!.Name, other.GroupAt(i)!.Name, StringComparison.Ordinal)) ||
                 (resource >= 0 ? (otherResource < 0) || !String.Equals(Snapshot.Resources[resource].Id, other.Snapshot.Resources[otherResource].Id, StringComparison.Ordinal) : resource != otherResource))
             {
                 return false;
@@ -112,6 +122,12 @@ internal sealed class RowLayout
     }
 
     public int ResourceAt(int index) => resources?.ResourceAt(index) ?? -1;
+
+    public RowGroup? GroupAt(int index) => groups?.GroupAt(index);
+
+    public int IndexOfGroup(string name) => groups?.Find(name)?.Index ?? -1;
+
+    public bool HasGroup(int first, int last) => (groups?.GroupAt(last) is { } group) && ((group.Index >= first) || (rows[first] == GroupRow));
 
     public int LevelAt(int index) => resources?.LevelAt(index) ?? 0;
 
@@ -146,7 +162,7 @@ internal sealed class RowLayout
 
     public bool IsVisible(string id) => (Snapshot.RowOf(id) is >= 0 and var row) && (IsShown(row) || (resources?.IsStacked(row) ?? false));
 
-    public bool CanToggle(int taskRow) => (rows is TaskRows order) && (Snapshot.SizeAt(taskRow) is > 1 and var size) && order.HasUnfiltered(taskRow + 1, taskRow + size);
+    public bool CanToggle(int taskRow) => (Snapshot.SizeAt(taskRow) is > 1 and var size) && rows.HasUnfiltered(taskRow + 1, taskRow + size);
 
     public int IndexOf(string id) => (Snapshot.RowOf(id) is >= 0 and var row) && IsShown(row) ? rows.AnchorOf(row) : -1;
 
@@ -160,6 +176,14 @@ internal sealed class RowLayout
     public ReadOnlySpan<GanttLink> LinksStartingIn(int first, int last) => Links.StartingIn(this, first, last);
 
     public List<GanttLink> LinksCrossing(int row) => Links.Crossing(this, row);
+
+    private static IRowOrder RowsOf(GanttSnapshot snapshot, RowOptions options) => options switch
+    {
+        { ByResource: true } => new ResourceRows(snapshot, options),
+        { Groups: { } groups } => new GroupedRows(snapshot, options, groups),
+        { Sort: { } sort } => new SortedRows(snapshot, options, sort),
+        _ => new TaskRows(snapshot, options)
+    };
 
     private int AnchorAt(int slot) => Snapshot.RowOf(slot) is >= 0 and var row ? rows.AnchorOf(row) : -1;
 

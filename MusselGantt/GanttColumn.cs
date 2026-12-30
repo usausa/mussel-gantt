@@ -20,6 +20,8 @@ public sealed record GanttColumn
 
     public RenderFragment<GanttTask>? Template { get; init; }
 
+    public Func<GanttTask, IComparable?>? SortValue { get; init; }
+
     public static ImmutableArray<GanttColumn> Defaults { get; } =
     [
         new() { Kind = GanttColumnKind.Number, Width = 48 },
