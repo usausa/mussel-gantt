@@ -43,6 +43,7 @@ public sealed class IndicatorE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         await Expect(Shown(sample, "left")).ToHaveCountAsync(ShownRows);
         await Expect(Shown(sample, "right")).ToHaveCountAsync(0);
+        await sample.Page.WaitForTimeoutAsync(500);
         var render = await sample.DataAsync("render");
         await sample.ScrollToAsync(away - 200, scroll[1]);
         await Expect(sample.Page.Locator("[data-block='0'] > .mussel-gantt-indicator[data-row='0'][data-side]")).ToHaveCountAsync(0);

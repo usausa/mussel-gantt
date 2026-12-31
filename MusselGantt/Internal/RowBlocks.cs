@@ -4,7 +4,7 @@ using System.Globalization;
 
 internal readonly record struct TableKey(object Rows, object Stamp, RowTable Table, RowOptions Options, ViewColumns Columns);
 
-internal readonly record struct BarKey(object Rows, object Stamp, RowTable? Table);
+internal readonly record struct BarKey(object Rows, object Stamp, RowTable? Table, object? Groups);
 
 internal readonly record struct ShapeKey(object Rows, object Stamp, BarRowData?[] Bars, BarArea Area);
 

@@ -546,16 +546,13 @@ internal static class TextFormats
         type = GanttDependencyType.FinishToStart;
         lag = null;
         var index = 0;
-        if (index + 2 <= item.Length)
+        foreach (var (name, value) in TypeNames)
         {
-            foreach (var (name, value) in TypeNames)
+            if (item.StartsWith(name, StringComparison.OrdinalIgnoreCase))
             {
-                if (String.Compare(item, index, name, 0, 2, StringComparison.OrdinalIgnoreCase) == 0)
-                {
-                    type = value;
-                    index += 2;
-                    break;
-                }
+                type = value;
+                index = name.Length;
+                break;
             }
         }
 

@@ -1,7 +1,5 @@
 namespace MusselGantt;
 
-using MusselGantt.Internal;
-
 using static MusselGantt.ViewTestData;
 
 public sealed class WbsFormatViewTests : BunitContext

@@ -43,13 +43,13 @@ public sealed partial class MusselGanttView
         var options = Gantt.EffectiveOptions;
         var hidden = options.Menu.Hidden;
         var entries = new List<ScriptMenuEntry>();
-        var groups = kind switch
+        var builtIn = kind switch
         {
             "dependency" => DependencyItems,
             "column" => [],
             _ => TaskItems
         };
-        foreach (var group in groups)
+        foreach (var group in builtIn)
         {
             AddGroup(entries, group.Where(x => !hidden.Contains(x) && ((Baseline is not null) || !String.Equals(x, GanttCommands.Baseline, StringComparison.Ordinal))).Select(x => Entry(x, null, null)));
         }

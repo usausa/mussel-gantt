@@ -248,7 +248,7 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
 
     private DateTime At(long minutes) => work.At(minutes * TimeSpan.TicksPerMinute, TimeSide.Start);
 
-    private long GapOf(TaskBounds bounds, int group, GanttLink[] links, bool settled = false)
+    private long GapOf(TaskBounds bounds, int group, ReadOnlySpan<GanttLink> links, bool settled = false)
     {
         var span = bounds.SpanOf(group, settled || !backward)!.Value;
         var duration = work.Days(span.Start, span.Finish);

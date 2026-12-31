@@ -129,14 +129,14 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             }
 
             var moved = Descend(graph, bounds, Placing.Leading, started);
-            HashSet<int> followed = [.. ascending, .. moved, .. following ? Heads() : []];
+            HashSet<int> followers = [.. ascending, .. moved, .. following ? Heads() : []];
             if (following && (limits is not null))
             {
-                followed.UnionWith(limits.Groups.SelectMany(Tasks.Leaves).Where(bounds.IsFollowing).Select(TaskGraph.In));
-                limits.SettleStarts(() => draft.Try(() => Placed(limits, x => Ascend(new TaskGraph(Tasks), x, Placing.Following, followed))));
+                followers.UnionWith(limits.Groups.SelectMany(Tasks.Leaves).Where(bounds.IsFollowing).Select(TaskGraph.In));
+                limits.SettleStarts(() => draft.Try(() => Placed(limits, x => Ascend(new TaskGraph(Tasks), x, Placing.Following, followers))));
             }
 
-            Ascend(graph, bounds, following ? Placing.Following : Placing.None, followed);
+            Ascend(graph, bounds, following ? Placing.Following : Placing.None, followers);
             return;
         }
 
@@ -174,7 +174,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         return bounds;
     }
 
-    private void Cover(TaskGraph graph, GroupLimits limits, List<int> scaled, HashSet<int> started)
+    private void Cover(TaskGraph graph, GroupLimits limits, IEnumerable<int> scaled, HashSet<int> started)
     {
         var open = scaled.ToList();
         var count = open.Count + 1;

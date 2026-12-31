@@ -48,6 +48,35 @@ public sealed class GroupTests : BunitContext
         Assert.Equal((axis.X(Nov(10)), axis.XEnd(Nov(18))), Lines(view)[2]);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("blue")]
+    [InlineData("blue,red,")]
+    public async Task ALineFollowsTheTasksThatEnterAndLeaveTheHeading(string collapsed)
+    {
+        var gantt = Mixed();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.CollapsedGroups, collapsed.Length > 0 ? collapsed.Split(',') : []));
+        var axis = view.Instance.Axis;
+        var all = (axis.X(Nov(4)), axis.XEnd(Nov(20)));
+        Assert.Equal(all, Lines(view)[0]);
+
+        view.Render(static parameters => parameters.Add(static p => p.TaskFilter, static x => x.Id != "d"));
+        Assert.Equal((axis.X(Nov(4)), axis.XEnd(Nov(5))), Lines(view)[0]);
+
+        view.Render(static parameters => parameters.Add(static p => p.TaskFilter, null));
+        Assert.Equal(all, Lines(view)[0]);
+
+        view.Render(static parameters => parameters.Add(static p => p.GroupBy, static x => x.Id == "d" ? "red" : x.Notes));
+        Assert.Equal([(axis.X(Nov(4)), axis.XEnd(Nov(5))), (axis.X(Nov(2)), axis.XEnd(Nov(20)))], Lines(view)[..2]);
+
+        view.Render(static parameters => parameters.Add(static p => p.GroupBy, ByNotes));
+        await view.InvokeAsync(() => gantt.Replace(gantt.Find("d")! with { Notes = "red" }));
+        Assert.Equal(all, Lines(view)[0]);
+
+        await Execute(view, GanttCommands.ReapplySort);
+        Assert.Equal([(axis.X(Nov(4)), axis.XEnd(Nov(5))), (axis.X(Nov(2)), axis.XEnd(Nov(20)))], Lines(view)[..2]);
+    }
+
     [Fact]
     public async Task AHeadingClosesAndReportsAndItsTasksLeaveTheSelection()
     {

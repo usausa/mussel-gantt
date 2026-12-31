@@ -62,6 +62,8 @@ internal sealed class RowLayout
 
     public bool ByResource => Options.ByResource;
 
+    public object? Groups => groups;
+
     public int TotalUnits => resources?.TotalUnits ?? rows.Count;
 
     public bool Uniform => resources?.Uniform ?? true;

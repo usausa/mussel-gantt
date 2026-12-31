@@ -8,7 +8,7 @@ internal readonly record struct TimeAxis(DateOnly Origin, int DayCount, double D
 
     public int ShownCount => Shown is null ? DayCount : Math.Max(1, IndexOf(Origin.DayNumber + DayCount));
 
-    public int WeekDays => Shown is null ? 7 : Shown.DaysPerWeek;
+    public int WeekDays => Shown?.DaysPerWeek ?? 7;
 
     public double Width => ShownCount * DayWidth;
 

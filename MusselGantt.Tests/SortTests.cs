@@ -230,16 +230,16 @@ public sealed class SortTests : BunitContext
         var modes = new List<GanttSortMode>();
         var by = "Name";
         var mode = GanttSortMode.Ascending;
-        IRenderedComponent<MusselGanttView>? view = null;
-        void Pass() => view!.Render(parameters => parameters.Add(static p => p.SortBy, by).Add(static p => p.SortMode, mode));
-        view = RenderView(Letters(), parameters => parameters
+        var view = RenderView(Letters());
+        void Pass() => view.Render(parameters => parameters.Add(static p => p.SortBy, by).Add(static p => p.SortMode, mode));
+        view.Render(parameters => parameters
             .Add(static p => p.SortBy, by)
             .Add(static p => p.SortMode, mode)
             .Add(p => p.SortByChanged, x =>
             {
-                by = x!;
+                by = x;
                 Pass();
-                modes.Add(Shown(view!) == "z g c b a" ? GanttSortMode.Descending : GanttSortMode.Ascending);
+                modes.Add(Shown(view) == "z g c b a" ? GanttSortMode.Descending : GanttSortMode.Ascending);
             })
             .Add(p => p.SortModeChanged, x =>
             {

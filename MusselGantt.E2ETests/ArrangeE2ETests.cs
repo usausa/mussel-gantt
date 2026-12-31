@@ -245,6 +245,27 @@ public sealed class ArrangeE2ETests(AppFixture app) : IClassFixture<AppFixture>,
             }
             """);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheConnectorsOfAMilestoneAreAtBothSidesOfIt(bool hides)
+    {
+        var sample = await OpenAsync("server");
+        await AtLeftAsync(sample, "launch");
+        if (hides)
+        {
+            await SwitchAsync(sample, "hide-days-off");
+        }
+
+        await MoveLeftAsync(sample, -200);
+        var shape = await sample.ShapeAsync("launch");
+        await sample.Mouse.ClickAsync((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)));
+
+        await sample.Page.WaitForFunctionAsync(
+            "center => { const [a, b] = [...document.querySelectorAll('.mussel-gantt-connector')].map(x => x.getBoundingClientRect()); return b && (Math.abs(((a.left + b.right) / 2) - center) < 1); }",
+            shape[0] + (shape[2] / 2));
+    }
+
     private static Task<string[]> IdsAsync(SamplePage sample) => sample.Rows.EvaluateAllAsync<string[]>("rows => rows.map(r => r.dataset.id)");
 
     private static async Task AtLeftAsync(SamplePage sample, string id)

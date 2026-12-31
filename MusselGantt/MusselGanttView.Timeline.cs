@@ -860,7 +860,7 @@ public sealed partial class MusselGanttView
     private BarRowData?[] BarsOf(RowBlock block)
     {
         var stamp = StampFor(block, barRows, AsksEveryVersion || (TooltipText is not null) || showTaskPath);
-        var key = new BarKey(block.Rows, stamp, block.ShowsNumbers ? snapshot.Index.Rows : null);
+        var key = new BarKey(block.Rows, stamp, block.ShowsNumbers ? snapshot.Index.Rows : null, layout.Groups);
         if (block.Bars.Has(key))
         {
             return block.Bars.Value!;
