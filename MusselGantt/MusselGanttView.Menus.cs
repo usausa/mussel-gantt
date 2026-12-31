@@ -51,7 +51,7 @@ public sealed partial class MusselGanttView
         };
         foreach (var group in builtIn)
         {
-            AddGroup(entries, group.Where(x => !hidden.Contains(x) && ((Baseline is not null) || !String.Equals(x, GanttCommands.Baseline, StringComparison.Ordinal))).Select(x => Entry(x, null, null)));
+            AddGroup(entries, group.Where(x => !hidden.Contains(x) && ((baselines.Length > 0) || !String.Equals(x, GanttCommands.Baseline, StringComparison.Ordinal))).Select(x => Entry(x, null, null)));
         }
 
         if (ShowsTable && (kind is "column" or "cell"))

@@ -142,7 +142,7 @@ public sealed class BoundParameterTests : BunitContext
     public async Task ASwitchTheAppRefusesLeavesTheCommandAsTheAppHasIt(string name, string command, bool shown)
     {
         var gantt = Sample();
-        var view = Bind<bool>(gantt, name, shown, _ => shown, (nameof(MusselGanttView.Baseline), gantt.Snapshot));
+        var view = Bind<bool>(gantt, name, shown, _ => shown, (nameof(MusselGanttView.Baselines), BaselinesOf(gantt.Snapshot)));
 
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(command, null, null));
 

@@ -107,14 +107,14 @@ public sealed partial class MusselGanttView
                 critical.MoveTo(target);
                 return row => critical.StateOf(target.Index.Rows.SlotAt(row)).Slack;
             case GanttColumnKind.BaselineStart:
-                return row => Baseline?.Find(tasks[row].Id)?.Start;
+                return row => FirstBaseline?.Find(tasks[row].Id)?.Start;
             case GanttColumnKind.BaselineFinish:
-                return row => Baseline?.Find(tasks[row].Id)?.Finish;
+                return row => FirstBaseline?.Find(tasks[row].Id)?.Finish;
             case GanttColumnKind.StartVariance:
-                var starts = Baseline is { } first ? target.CompareWith(first) : null;
+                var starts = FirstBaseline is { } first ? target.CompareWith(first) : null;
                 return row => starts?.GetVariance(tasks[row].Id)?.Start;
             case GanttColumnKind.FinishVariance:
-                var finishes = Baseline is { } last ? target.CompareWith(last) : null;
+                var finishes = FirstBaseline is { } last ? target.CompareWith(last) : null;
                 return row => finishes?.GetVariance(tasks[row].Id)?.Finish;
             case GanttColumnKind.Deadline:
                 return row => tasks[row].Deadline;

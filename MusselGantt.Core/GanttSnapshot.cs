@@ -155,6 +155,8 @@ public sealed class GanttSnapshot : IElementReader
 
     public GanttBaselineComparison CompareWith(GanttSnapshot baseline) => new(this, baseline);
 
+    public GanttSnapshot UpdateBaseline(GanttSnapshot? baseline, IEnumerable<string> taskIds) => BaselineUpdate.Apply(this, baseline, taskIds);
+
     public GanttResource? FindResource(string id) => Index.Resources.Find(id);
 
     public GanttCalendar? FindCalendar(string id) => CalendarIndex.Find(id);

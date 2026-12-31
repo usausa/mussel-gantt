@@ -6,7 +6,7 @@ using System.Text;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
-internal readonly record struct BaselineItem(string Id, double Left, double Right, bool Mark, bool OverMark, bool Dimmed, string Classes, object Key, int Top);
+internal readonly record struct BaselineItem(string Id, BaseShapes Shapes, bool OverMark, bool Dimmed, string Classes, object Key, int Top);
 
 internal readonly record struct IndicatorItem(int Index, double Left, double Right, string Tooltip, object Key, bool Tentative, int Top);
 
@@ -129,24 +129,38 @@ internal sealed class GanttBaselineBlock : GanttItems<BaselineItem[]>
             builder.AddAttribute(1, "class", classes.ToString());
             builder.AddAttribute(2, "data-id", item.Id);
             builder.AddAttribute(3, "transform", $"translate(0,{item.Top.ToString(CultureInfo.InvariantCulture)})");
-            if (item.Mark)
-            {
-                builder.OpenElement(4, "rect");
-                builder.AddAttribute(5, "class", "mussel-gantt-baseline-diamond");
-                builder.AddAttribute(6, "transform", $"translate({Svg.Number((item.Left + item.Right) / 2)},0) rotate(45)");
-                builder.CloseElement();
-            }
-            else
-            {
-                builder.OpenElement(7, "rect");
-                builder.AddAttribute(8, "class", "mussel-gantt-baseline-bar");
-                builder.AddAttribute(9, "x", Svg.Number(item.Left));
-                builder.AddAttribute(10, "width", Svg.Number(item.Right - item.Left));
-                builder.CloseElement();
-            }
-
+            AddShape(builder, 4, item.Shapes.First, string.Empty);
+            AddShape(builder, 20, item.Shapes.Second, " mussel-gantt-baseline-2");
+            AddShape(builder, 40, item.Shapes.Third, " mussel-gantt-baseline-3");
             builder.CloseElement();
         }
+    }
+
+    private static void AddShape(RenderTreeBuilder builder, int sequence, BaseShape? shape, string place)
+    {
+        if (shape is not { } data)
+        {
+            return;
+        }
+
+        builder.OpenRegion(sequence);
+        if (data.Mark)
+        {
+            builder.OpenElement(0, "rect");
+            builder.AddAttribute(1, "class", "mussel-gantt-baseline-diamond" + place);
+            builder.AddAttribute(2, "transform", $"translate({Svg.Number((data.Left + data.Right) / 2)},0) rotate(45)");
+            builder.CloseElement();
+        }
+        else
+        {
+            builder.OpenElement(3, "rect");
+            builder.AddAttribute(4, "class", "mussel-gantt-baseline-bar" + place);
+            builder.AddAttribute(5, "x", Svg.Number(data.Left));
+            builder.AddAttribute(6, "width", Svg.Number(data.Right - data.Left));
+            builder.CloseElement();
+        }
+
+        builder.CloseRegion();
     }
 }
 

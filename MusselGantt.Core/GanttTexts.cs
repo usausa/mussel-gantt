@@ -145,6 +145,7 @@ public sealed record GanttTexts
             ["CriticalPath"] = "Critical Path",
             ["Baseline"] = "Baseline",
             ["SaveBaseline"] = "Set Baseline",
+            ["SaveSelectedBaseline"] = "Set Baseline for Selected Tasks",
             ["ChangePreview"] = "Preview Changes",
             ["ReapplyFilter"] = "Reapply Filter",
             ["ClearFilter"] = "Clear Filter",
@@ -180,6 +181,7 @@ public sealed record GanttTexts
         NewViolationsFormat = "New violations: {0}",
         LateFormat = "{0} ({1})",
         BaselineFormat = "Baseline: {0} – {1} (finish variance {2})",
+        NamedBaselineFormat = "{0}: {1} – {2} (finish variance {3})",
         MissedDeadlineFormat = "{0} (missed by {1})",
         ScheduleReasonsFormat = "Scheduling factors: {0}",
         ChildReasonFormat = "{0} ({1})",
@@ -254,6 +256,8 @@ public sealed record GanttTexts
     public string? LateFormat { get; init; }
 
     public string? BaselineFormat { get; init; }
+
+    public string? NamedBaselineFormat { get; init; }
 
     public string? MissedDeadlineFormat { get; init; }
 

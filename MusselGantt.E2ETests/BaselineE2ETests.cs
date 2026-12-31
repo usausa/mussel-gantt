@@ -67,6 +67,42 @@ public sealed class BaselineE2ETests(AppFixture app) : IClassFixture<AppFixture>
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task AnAddedBaselineIsTheFirstAndTakesTheSelectedTask(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("pages");
+        await ChooseAsync(sample, "baseline", "baseline-add");
+        await Expect(Lines("pages")).ToHaveCountAsync(2);
+        await Expect(sample.Page.Locator(".mussel-gantt-baselines")).ToHaveClassAsync(new Regex("mussel-gantt-several"));
+        var bar = await sample.ShapeAsync("pages");
+        var first = await SamplePage.RectAsync(Lines("pages").First);
+        var second = await SamplePage.RectAsync(Lines("pages").Nth(1));
+        Assert.Equal((bar[0], bar[2]), (first[0], first[2]));
+        Assert.True(second[2] < first[2]);
+        Assert.True(second[1] >= first[1] + first[3]);
+        Assert.True(bar[1] >= second[1] + second[3]);
+
+        await sample.Cell("pages", "Name").ClickAsync();
+        await ChooseAsync(sample, "move", "move-week-later");
+        await Expect(sample.Bar("pages")).Not.ToHaveAttributeAsync("data-start", (await sample.DayAsync("api", "start")).ToString(CultureInfo.InvariantCulture));
+        await sample.RevealAsync("pages");
+        Assert.True((await sample.ShapeAsync("pages"))[0] > (await SamplePage.RectAsync(Lines("pages").First))[0]);
+        var join = await Lines("join").First.GetAttributeAsync("x");
+        var path = await Lines("pages").First.GetAttributeAsync("x");
+
+        await ChooseAsync(sample, "baseline", "baseline-update");
+
+        await Expect(Lines("pages").First).Not.ToHaveAttributeAsync("x", path!);
+        bar = await sample.ShapeAsync("pages");
+        first = await SamplePage.RectAsync(Lines("pages").First);
+        Assert.Equal((bar[0], bar[2]), (first[0], first[2]));
+        Assert.Equal(join, await Lines("join").First.GetAttributeAsync("x"));
+
+        ILocator Lines(string id) => sample.Page.Locator($".mussel-gantt-baselines .mussel-gantt-baseline[data-id='{id}'] rect.mussel-gantt-baseline-bar");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TheDeadlineColumnTakesADayFromTheCalendarAndClearsWithDelete(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);
@@ -95,6 +131,13 @@ public sealed class BaselineE2ETests(AppFixture app) : IClassFixture<AppFixture>
 
         await Expect(sample.Cell("fix", "Deadline")).ToHaveAttributeAsync("data-edit", string.Empty);
         await Expect(sample.Bar("fix").Locator("g.mussel-gantt-deadline")).ToHaveCountAsync(0);
+    }
+
+    private static async Task ChooseAsync(SamplePage sample, string menu, string item)
+    {
+        await sample.Page.Locator($".page-tools [data-action='{menu}'] button").ClickAsync().ConfigureAwait(true);
+        await sample.Page.Locator($"[data-action='{item}']").ClickAsync().ConfigureAwait(true);
+        await Expect(sample.Page.Locator($"[data-action='{item}']")).ToHaveCountAsync(0).ConfigureAwait(true);
     }
 
     private static Task<string> SystemColorAsync(SamplePage sample, string name) =>

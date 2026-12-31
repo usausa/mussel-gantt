@@ -55,6 +55,8 @@ internal static class ViewTestData
         return gantt;
     }
 
+    public static GanttBaseline[] BaselinesOf(params GanttSnapshot[] snapshots) => [.. snapshots.Select(static x => new GanttBaseline { Snapshot = x })];
+
     public static Gantt Sample() => Create(
         [
             Task("g", Nov(2), Nov(2)),

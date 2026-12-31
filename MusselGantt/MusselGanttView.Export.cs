@@ -200,10 +200,11 @@ public sealed partial class MusselGanttView
                 right = Math.Max(right, data.LabelX + TimeScale.TextWidth(data.Label, textSize));
             }
 
-            if (data.BaseLeft is { } baseLeft)
+            if (data.Baselines is { } shapes)
             {
+                var (baseLeft, baseRight) = shapes.Reach;
                 left = Math.Min(left, baseLeft);
-                right = Math.Max(right, data.BaseRight);
+                right = Math.Max(right, baseRight);
             }
 
             var (reachLeft, reachRight) = Reach(data);

@@ -496,7 +496,7 @@ public sealed class ResourceViewTests : BunitContext
     public void StackedBarsKeepTheirBaselines()
     {
         var gantt = Staffed();
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]).Add(static p => p.Baseline, gantt.Snapshot));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]).Add(static p => p.Baselines, BaselinesOf(gantt.Snapshot)));
 
         Assert.Equal(["a", "b", "b", "m", "u"], view.FindAll(".mussel-gantt-baseline").Select(static x => x.GetAttribute("data-id")));
         Assert.Equal("translate(0,56)", view.FindAll(".mussel-gantt-baseline")[1].GetAttribute("transform"));

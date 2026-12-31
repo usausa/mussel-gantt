@@ -6,7 +6,7 @@ internal readonly record struct TableKey(object Rows, object Stamp, RowTable Tab
 
 internal readonly record struct BarKey(object Rows, object Stamp, RowTable? Table, object? Groups);
 
-internal readonly record struct ShapeKey(object Rows, object Stamp, BarRowData?[] Bars, BarArea Area);
+internal readonly record struct ShapeKey(object Rows, object Stamp, BarRowData?[] Bars, BarArea Area, Rollup?[]? Rollups = null);
 
 internal readonly record struct IndicatorKey(object Rows, object Stamp, BarRowData?[] Bars, double Width, int RowHeight);
 
@@ -74,6 +74,8 @@ internal sealed class RowBlock(int key, int first, int count)
     public Kept<TableKey, TableRowItem[]> Table { get; } = new();
 
     public Kept<BarKey, BarRowData?[]> Bars { get; } = new();
+
+    public Kept<RollupKey, Rollup?[]> Rollups => field ??= new();
 
     public Kept<ShapeKey, BarRowItem[]> Shapes { get; } = new();
 

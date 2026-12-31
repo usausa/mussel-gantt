@@ -35,7 +35,7 @@ public sealed class BaselineViewTests : BunitContext
     public void TheBaselineIsDrawnBehindTheLinksAndTheBars()
     {
         var (gantt, baseline) = Slipped();
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baseline, baseline).Add(static p => p.TaskClass, static t => t.Id == "a" ? "outsourced" : null));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, BaselinesOf(baseline)).Add(static p => p.TaskClass, static t => t.Id == "a" ? "outsourced" : null));
         var axis = view.Instance.Axis;
 
         var layers = view.Find(".mussel-gantt-chart").Children.Select(static x => x.GetAttribute("class")).ToList();
@@ -56,10 +56,88 @@ public sealed class BaselineViewTests : BunitContext
     }
 
     [Fact]
+    public void UpToThreeBaselinesAreDrawnInTheirOrder()
+    {
+        var (gantt, first) = Slipped();
+        var second = gantt.Snapshot;
+        gantt.SetFinish("a", F(Nov(10)));
+        GanttBaseline[] baselines = [new() { Snapshot = first, Name = "Contract" }, new() { Snapshot = second, Color = "#123456" }, new() { Snapshot = first, Name = "Third", Color = "red;x:y" }, new() { Snapshot = second, Name = "Fourth" }];
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, baselines).Add(static p => p.Columns, Shown(BaselineKinds)));
+        var axis = view.Instance.Axis;
+
+        var layer = view.Find(".mussel-gantt-baselines");
+        Assert.Equal(("mussel-gantt-baselines mussel-gantt-several", "--mussel-gantt-baseline-count:3;--mussel-gantt-baseline-2:#123456;"), (layer.GetAttribute("class"), layer.GetAttribute("style")));
+        Assert.Equal(["g", "a", "b", "m", "c", "n"], view.FindAll(".mussel-gantt-baseline").Select(static x => x.GetAttribute("data-id")));
+        Assert.Equal(
+            [("mussel-gantt-baseline-bar", axis.X(Nov(2)), axis.XEnd(Nov(4))), ("mussel-gantt-baseline-bar mussel-gantt-baseline-2", axis.X(Nov(2)), axis.XEnd(Nov(6))), ("mussel-gantt-baseline-bar mussel-gantt-baseline-3", axis.X(Nov(2)), axis.XEnd(Nov(4)))],
+            Rects(view, "a"));
+        Assert.Equal(
+            ["mussel-gantt-baseline-diamond", "mussel-gantt-baseline-diamond mussel-gantt-baseline-2", "mussel-gantt-baseline-diamond mussel-gantt-baseline-3"],
+            BaselineOf(view, "m").Children.Select(static x => x.GetAttribute("class")));
+        Assert.Equal([("mussel-gantt-baseline-bar mussel-gantt-baseline-2", axis.X(Nov(10)), axis.XEnd(Nov(11)))], Rects(view, "n"));
+        Assert.EndsWith("\nContract: Mon 11/2/2026 – Wed 11/4/2026 (finish variance +4d)\nBaseline: Mon 11/2/2026 – Fri 11/6/2026 (finish variance +2d)\nThird: Mon 11/2/2026 – Wed 11/4/2026 (finish variance +4d)", Tooltip(view, "a"), StringComparison.Ordinal);
+        Assert.Equal(["Wed 11/4/2026", "+4d"], Texts(view, "a", GanttColumnKind.BaselineFinish, GanttColumnKind.FinishVariance));
+        Assert.Equal([string.Empty, string.Empty], Texts(view, "n", GanttColumnKind.BaselineFinish, GanttColumnKind.FinishVariance));
+
+        view.Render(parameters => parameters.Add(static p => p.Baselines, [baselines[1]]));
+
+        Assert.Equal(("mussel-gantt-baselines", "--mussel-gantt-baseline:#123456;"), (view.Find(".mussel-gantt-baselines").GetAttribute("class"), view.Find(".mussel-gantt-baselines").GetAttribute("style")));
+        Assert.Equal([("mussel-gantt-baseline-bar", axis.X(Nov(2)), axis.XEnd(Nov(6)))], Rects(view, "a"));
+        Assert.Equal("+2d", Cell(view, "a", GanttColumnKind.FinishVariance).TextContent);
+
+        view.Render(static parameters => parameters.Add(static p => p.Baselines, []));
+
+        Assert.Empty(view.FindAll(".mussel-gantt-baselines"));
+        Assert.False(view.Instance.Commands[GanttCommands.Baseline].IsEnabled);
+        Assert.Equal(string.Empty, Cell(view, "a", GanttColumnKind.FinishVariance).TextContent);
+    }
+
+    [Fact]
+    public void TheSameVersionPassedThreeTimesIsDrawnThreeTimes()
+    {
+        var (gantt, _) = Slipped();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, BaselinesOf(gantt.Snapshot, gantt.Snapshot, gantt.Snapshot)));
+
+        Assert.Equal(3, Rects(view, "a").Count());
+    }
+
+    [Fact]
+    public void OnlyTheBaselinesInTheWindowAreDrawn()
+    {
+        var (gantt, near) = Slipped();
+        var later = new Gantt(near);
+        later.Shift("a", 700);
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, BaselinesOf(near, later.Snapshot, near)));
+        var axis = view.Instance.Axis;
+
+        Assert.Equal(
+            [("mussel-gantt-baseline-bar", axis.X(Nov(2)), axis.XEnd(Nov(4))), ("mussel-gantt-baseline-bar mussel-gantt-baseline-3", axis.X(Nov(2)), axis.XEnd(Nov(4)))],
+            Rects(view, "a"));
+    }
+
+    [Fact]
+    public void AListWithTheSameBaselinesDrawsNothingAgain()
+    {
+        var (gantt, baseline) = Slipped();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, [new() { Snapshot = baseline, Name = "Contract" }]));
+        var bar = view.FindComponents<GanttBarRow>()[0];
+        var block = view.FindComponent<GanttBaselineBlock>();
+        var counts = (bar.RenderCount, block.RenderCount);
+
+        view.Render(parameters => parameters.Add(static p => p.Baselines, [new() { Snapshot = baseline, Name = "Contract" }]));
+
+        Assert.Equal(counts, (bar.RenderCount, block.RenderCount));
+
+        view.Render(parameters => parameters.Add(static p => p.Baselines, [new() { Snapshot = baseline, Name = "Order" }]));
+
+        Assert.Contains("\nOrder: ", Tooltip(view, "a"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheColumnsShowTheBaselineAndTheVariance()
     {
         var (gantt, baseline) = Slipped();
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baseline, baseline).Add(static p => p.ShowBaseline, false).Add(static p => p.Columns, Shown(BaselineKinds)));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, BaselinesOf(baseline)).Add(static p => p.ShowBaseline, false).Add(static p => p.Columns, Shown(BaselineKinds)));
 
         Assert.Equal(["Baseline Start", "Baseline Finish", "Start Variance", "Finish Variance", "Deadline"], BaselineKinds.Select(x => view.Find($".mussel-gantt-colhead[data-col='{x}']").TextContent.Trim()));
         Assert.Equal(["Mon 11/2/2026", "Wed 11/4/2026", "0d", "+2d"], Texts(view, "a", GanttColumnKind.BaselineStart, GanttColumnKind.BaselineFinish, GanttColumnKind.StartVariance, GanttColumnKind.FinishVariance));
@@ -79,7 +157,7 @@ public sealed class BaselineViewTests : BunitContext
         var (gantt, baseline) = Slipped();
         var changes = new List<bool>();
         var plain = RenderView(gantt);
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baseline, baseline).Add(static p => p.ShowBaselineChanged, changes.Add));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, BaselinesOf(baseline)).Add(static p => p.ShowBaselineChanged, changes.Add));
 
         var without = await plain.InvokeAsync(() => plain.Instance.MenuAsync("task", null, null));
         var before = await view.InvokeAsync(() => view.Instance.MenuAsync("task", null, null));
@@ -113,6 +191,44 @@ public sealed class BaselineViewTests : BunitContext
         Assert.Same(gantt.Snapshot, Assert.Single(saved));
         Assert.Empty(view.Instance.Commands[GanttCommands.SaveBaseline].Keys);
         Assert.False(readOnly.Instance.Commands[GanttCommands.SaveBaseline].IsEnabled);
+    }
+
+    [Fact]
+    public async Task SavingTheSelectedTasksUpdatesOnlyThemInTheFirstBaseline()
+    {
+        var (gantt, baseline) = Slipped();
+        var saved = new List<GanttSnapshot>();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.BaselineSaved, saved.Add).Add(static p => p.Baselines, BaselinesOf(baseline, gantt.Snapshot)));
+        var command = view.Instance.Commands[GanttCommands.SaveSelectedBaseline];
+        Assert.False(command.IsEnabled);
+
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["n", "a"]));
+        Assert.True(command.IsEnabled);
+        await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.SaveSelectedBaseline, null, null));
+
+        var update = Assert.Single(saved);
+        Assert.Equal(["g", "a", "b", "m", "c", "n"], update.Tasks.Select(static x => x.Id));
+        Assert.Equal((gantt.Find("a")!.Finish, baseline.Find("b")!.Finish, baseline.Find("c")!.Start), (update.Find("a")!.Finish, update.Find("b")!.Finish, update.Find("c")!.Start));
+        Assert.Empty(command.Keys);
+
+        view.Render(static parameters => parameters.Add(static p => p.TaskPermissions, static _ => GanttTaskPermissions.None));
+        Assert.True(command.IsEnabled);
+
+        view.Render(static parameters => parameters.Add(static p => p.ReadOnly, true));
+        Assert.False(command.IsEnabled);
+    }
+
+    [Fact]
+    public async Task WithoutABaselineTheSelectedTasksStartANewOne()
+    {
+        var (gantt, _) = Slipped();
+        var saved = new List<GanttSnapshot>();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.BaselineSaved, saved.Add));
+        await view.InvokeAsync(() => view.Instance.SelectAsync(["b"]));
+
+        await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.SaveSelectedBaseline, null, null));
+
+        Assert.Equal("b", Assert.Single(Assert.Single(saved).Tasks).Id);
     }
 
     [Fact]
@@ -179,7 +295,7 @@ public sealed class BaselineViewTests : BunitContext
         gantt.Replace(gantt.Find("b")! with { Deadline = F(Nov(6)) });
         var controller = module.SetupModule("attach", static _ => true);
         var export = controller.Setup<string>("exportGantt", static _ => true);
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baseline, baseline).Add(static p => p.Columns, Shown(BaselineKinds)));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.Baselines, BaselinesOf(baseline)).Add(static p => p.Columns, Shown(BaselineKinds)));
         Task<GanttExportResult>? pending = null;
 
         await view.InvokeAsync(() =>
@@ -234,6 +350,11 @@ public sealed class BaselineViewTests : BunitContext
 
     private static AngleSharp.Dom.IElement BaselineOf(IRenderedComponent<MusselGanttView> view, string id) =>
         view.Find($".mussel-gantt-baselines .mussel-gantt-baseline[data-id='{id}']");
+
+    private static IEnumerable<(string? Classes, double Left, double Right)> Rects(IRenderedComponent<MusselGanttView> view, string id) =>
+        BaselineOf(view, id).Children.Select(static x => (x.GetAttribute("class"), Number(x, "x"), Number(x, "x") + Number(x, "width")));
+
+    private static double Number(AngleSharp.Dom.IElement element, string name) => Double.Parse(element.GetAttribute(name)!, CultureInfo.InvariantCulture);
 
     private static string Tooltip(IRenderedComponent<MusselGanttView> view, string id) =>
         view.Find($".mussel-gantt-bars .mussel-gantt-task[data-id='{id}'] title").TextContent;

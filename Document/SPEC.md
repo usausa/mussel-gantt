@@ -31,8 +31,8 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Progress | % complete (0 to 100). The state (not started, in progress, complete) comes from the % |
 | Status date | The time at which progress is checked. The timeline draws a line on it (the status date of MS Project) |
 | Progress line | A line from the end of the date of progress through the progress points of late and ahead tasks (the progress line of MS Project) |
-| Baseline | A kept snapshot the app passes to the view to compare the schedule with. The view draws the dates each task had in it as a thin bar over the bar (the baseline of MS Project) |
-| Variance | How far the current dates are from the baseline, in working days by the current calendar. Later is positive (the variance of MS Project) |
+| Baseline | A kept snapshot the app passes to the view to compare the schedule with, up to three at once. The view draws the dates each task had in it as a thin bar over the bar (the baseline of MS Project) |
+| Variance | How far the current dates are from the first baseline, in working days by the current calendar. Later is positive (the variance of MS Project) |
 | Deadline | A date a task should finish by. It moves no task but counts in the slack, and a finish after it misses it (the deadline of MS Project) |
 | Table | The table of tasks on the left. Values are typed into its cells |
 | Timeline | The time axis on the right. It draws the bars, the dependency lines and the shading of non-working days and hours |
@@ -222,7 +222,7 @@ Through the methods of a snapshot.
 | Calendars | The calendars, a calendar by ID, and by the project calendar: whether a date is a working day, the name and color of a date, the previous and next working days, counting working days (the working days between two dates, a date plus working days) |
 | Critical path | The critical tasks and groups, the critical dependencies, and the slack and late finish of each task (Dependency lines) |
 | Deadlines | The tasks whose finish is after their deadline, in table order (Drawing bars) |
-| Baseline | The comparison with a kept snapshot: the task as it was there (a group with the dates from its children there), and the variances of the start and the finish in working days (with fractions) by the calendar of the task now, later being positive, and of the duration (each counted by its own calendar). Empty for a task missing from either. `Gantt.ToJson` also writes a kept snapshot (Drawing bars) |
+| Baseline | The comparison with a kept snapshot: the task as it was there (a group with the dates from its children there), and the variances of the start and the finish in working days (with fractions) by the calendar of the task now, later being positive, and of the duration (each counted by its own calendar). Empty for a task missing from either. `UpdateBaseline` makes a snapshot of a kept one with only the chosen tasks as they are now, and `Gantt.ToJson` also writes a kept snapshot (Drawing bars) |
 
 ### Use without a view
 
@@ -379,8 +379,8 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 | Automatic or manual | A mark on manual tasks, another on tasks that start as soon as possible, and its mirror image on tasks that start as late as possible |
 | Notes | The first line of the notes |
 | Slack | The total slack in working days with the unit text (Critical path and slack in Dependency lines). Empty for completed tasks |
-| Baseline start, baseline finish | The dates of the task in the baseline, with the day of the week (Baseline and deadlines in Drawing bars). Empty without a baseline and for tasks added after it |
-| Start variance, finish variance | The variances from the baseline in working days with the unit text, with `+` before later dates (`+3d`, `-2d`, `0d`) |
+| Baseline start, baseline finish | The dates of the task in the first baseline, with the day of the week (Baselines and deadlines in Drawing bars). Empty without a baseline and for tasks added after it |
+| Start variance, finish variance | The variances from the first baseline in working days with the unit text, with `+` before later dates (`+3d`, `-2d`, `0d`) |
 | Deadline | The deadline with the day of the week. A missed deadline is underlined in red, with the text of the tooltip as its tooltip |
 | Constraint type, constraint date | The name of the type of the constraint, and its date with the day of the week (Constraints in Scheduling). Empty for groups |
 | Task calendar | The name of the calendar of the task (the ID when the name is empty). Empty without one, when the calendar is missing, and for groups |
@@ -774,14 +774,23 @@ Tasks are drawn in the rows of the timeline. In the day precision, every shape l
 - A selected bar gets a frame in the selection color. The handles (ends, progress, dependencies) are in Dragging bars and Dependency lines
 - On hover, the pointer shape follows the grab area under it (Dragging bars)
 
-### Baseline and deadlines
+### Tasks over closed groups
 
-- The `Baseline` parameter of the view takes a kept snapshot (`GanttSnapshot`) to compare with, and the view compares the tasks by ID. Snapshots are immutable, so the app keeps the snapshot of the time, or loads saved JSON and passes its snapshot. How many to keep and which to pass is up to the app, and the data, JSON and undo of the Gantt do not change
-- A task in the baseline gets a thin bar (3 pixels) in the gap above its bar, from the start to the finish it had there. A milestone there gets a small diamond with only its frame on its date, and a group a bar over the dates from its children there. Tasks added after the baseline get nothing. The bars, the ends of dependency lines, the text and the grab areas do not move, and the baseline follows the height of each bar
-- The baseline is drawn behind the dependency lines and the bars, takes no clicks, carries the classes of the task (Styles by condition in Colors), and is in exports. Its color is a CSS variable (gray)
-- The tooltip gets a line with the baseline dates and the finish variance. The baseline and variance columns of the table (hidden by default, read-only) show them even while the baseline is hidden, and are in copies and exports. A variance is the working days from the baseline date to the current date by the current calendar, later being positive
-- The `ShowBaseline` parameter of the view and the `Baseline` command show and hide it (shown by default), and an event reports the change. It is after the critical path in the context menu, with a check mark, only while a baseline is passed
-- The `SaveBaseline` command hands the current snapshot to the app with the `BaselineSaved` event (no default keys, not in the menu), and the app keeps it to pass as the baseline. It is disabled in a read-only view
+- The `ShowRollup` parameter of the view (off by default) draws the tasks of a closed group over the bar of the group: a thin bar for each task from its start to its finish, one-day tasks included, and a small diamond for a milestone. With groups closed inside a closed group, their tasks are drawn over the outermost one. Tasks the filter hides are left out, and an open group gets none
+- The bars are only for looking at. They take no clicks and have no tooltips, and the bar of the group, its text, its grab areas and the ends of dependency lines do not change. Exports draw them
+- The bars have the full colors of their tasks, without the light rest, and carry the state classes and the classes of the task (Styles by condition in Colors). A thin edge in the background color keeps bars that meet apart, and it is the color of the critical path for critical tasks while the critical path is shown. The task path dims them together with the bar of the group
+- Bars that look the same are drawn as one shape: the ones that overlap become one bar, and so do bars narrower than 4 px less than 1 px apart. Of bars that look different, the later ones cover the earlier ones, and diamonds are on top
+- The headings of grouping and the resource view have none
+
+### Baselines and deadlines
+
+- The `Baselines` parameter of the view takes a list of kept snapshots to compare with (`GanttBaseline`: the snapshot, a name and a color), and the view compares the tasks by ID. The first three are drawn. Snapshots are immutable, so the app keeps the snapshot of the time, or loads saved JSON and passes its snapshot. How many to keep and which to pass is up to the app, and the data, JSON and undo of the Gantt do not change
+- A task in the baseline gets a thin bar (3 pixels) in the gap above its bar, from the start to the finish it had there. A milestone there gets a small diamond with only its frame on its date, and a group a bar over the dates from its children there. Tasks added after the baseline get nothing. The bars, the ends of dependency lines, the text and the grab areas do not move, and the baseline follows the height of each bar. Two or three baselines are stacked in the gap in their order from the top, thinner as the row is lower (all three can be told apart from a row height of about 40), and their diamonds are filled
+- Baselines are drawn behind the dependency lines and the bars, take no clicks, carry the classes of the task (Styles by condition in Colors), and are in exports. Their colors are CSS variables (gray, purple and teal), and the color of a `GanttBaseline` replaces one
+- The tooltip gets a line for each baseline with its name, the dates and the finish variance. The baseline and variance columns of the table (hidden by default, read-only) are of the first baseline, also while baselines are hidden, and are in copies and exports. A variance is the working days from the baseline date to the current date by the current calendar, later being positive
+- The `ShowBaseline` parameter of the view and the `Baseline` command show and hide all of them (shown by default), and an event reports the change. It is after the critical path in the context menu, with a check mark, only while a baseline is passed
+- The `SaveBaseline` command hands the current snapshot to the app with the `BaselineSaved` event (no default keys, not in the menu), and the app keeps it to pass as a baseline. It is disabled in a read-only view
+- The `SaveSelectedBaseline` command hands over the first baseline with only the selected tasks as they are now, with the same event (no default keys, not in the menu). A selected group takes its descendants with it. The other tasks stay as they were in the baseline, also those deleted since, except the ones deleted from under a selected group, which leave it. The tasks are in the current order, the dates of groups come from their children, and the dependencies that touch a selected task are the current ones. Without a baseline, the snapshot has only the selected tasks. It is disabled in a read-only view and without a selected task, and the permissions of tasks do not matter. `GanttSnapshot.UpdateBaseline` does the same without a view, for any kept snapshot
 - A deadline is a downward triangle at the top of the row at the end of its date, with a thin dashed line through the row only, over the bar and the baseline. Its color is a CSS variable (green; the status date line is green too and differs in shape). When the finish is after the deadline, the triangle turns red like violations, apart from delays in color and shape. Groups can have one too
 - The tooltip gets a line with the deadline, and when it is missed, how much working time past it the finish is, in the unit of durations (calendar days when only non-working time is past it)
 
@@ -793,11 +802,11 @@ Tasks are drawn in the rows of the timeline. In the day precision, every shape l
 
 ### Tooltips
 
-- The tooltip of a bar is an SVG `<title>` (as in MusselDiagram). It holds the name, the start to the finish, the duration (in the unit of the duration column), the progress, the resources with their units, the task calendar when it is not the project calendar (`Task Calendar: Night shift`, not the calendars of its resources), the reason of a violation when there is one, the delay when the task is late, the slack while the critical path is shown, the baseline while it is shown, the deadline and the constraint
+- The tooltip of a bar is an SVG `<title>` (as in MusselDiagram). It holds the name, the start to the finish, the duration (in the unit of the duration column), the progress, the resources with their units, the task calendar when it is not the project calendar (`Task Calendar: Night shift`, not the calendars of its resources), the reason of a violation when there is one, the delay when the task is late, the slack while the critical path is shown, the baselines while they are shown, the deadline and the constraint
 - The app can replace the content with a function that returns text from a task. The text is never parsed as HTML
 - Tooltips do not show on touch
 
-Bars drawn by components, split tasks, tasks shown over their group bars, fading the non-working parts of bars, hiding non-working time, several baselines at once, and saving the baseline of only some tasks are added later, when needed.
+Bars drawn by components, split tasks, fading the non-working parts of bars, and hiding non-working time are added later, when needed.
 
 ## ↔️ Dragging bars
 
@@ -1098,13 +1107,13 @@ A parameter of the view chooses how colors are decided. The default is Group.
 
 - Light colors are made with CSS `color-mix` (oklch), and the mixing ratios are CSS variables. In browsers without it, `@supports` uses the same ratio as the opacity
 - In dark mode, the background color mixed in is dark too
-- Dependency lines, the task path, the critical path, violations, the selection, the today and status date lines, the progress line, markers and periods, the baseline, deadlines, the delay marks of the table and the shading of non-working days do not use task colors. Each has its own CSS variable
+- Dependency lines, the task path, the critical path, violations, the selection, the today and status date lines, the progress line, markers and periods, baselines, deadlines, the delay marks of the table and the shading of non-working days do not use task colors. Each has its own CSS variable
 - No text is written inside bars, so the text color is always the text CSS variable (the shared `--mussel-primary-text` by default)
 
 ### CSS variables and dark mode
 
 - Colors are CSS variables, which the app changes from any selector. The Gantt variables (`--mussel-gantt-…`) default to the shared `--mussel-primary-text`, `--mussel-muted-text`, `--mussel-grid-line` and `--mussel-font-family`
-- The variables are the default colors of tasks and groups, the 8 colors of the palette, the 2 ratios of the light colors, the frame of bars (width and dashes), the background of rows, non-working days, today, the status date, markers, periods (the fill and the label text), delays, the progress line, dependency lines, the task path (predecessors, successors and the dimming), the critical path (lines and slack), the baseline, deadlines, constraint marks, violations, the selection, the background, the grid lines (lower and upper tiers), the line at the border of the frozen columns, and the Saturday and Sunday text of the header. Their names and defaults are in [API.md](API.md)
+- The variables are the default colors of tasks and groups, the 8 colors of the palette, the 2 ratios of the light colors, the frame of bars (width and dashes), the background of rows, non-working days, today, the status date, markers, periods (the fill and the label text), delays, the progress line, dependency lines, the task path (predecessors, successors and the dimming), the critical path (lines and slack), the three baselines, deadlines, constraint marks, violations, the selection, the background, the grid lines (lower and upper tiers), the line at the border of the frozen columns, and the Saturday and Sunday text of the header. Their names and defaults are in [API.md](API.md)
 - `mussel-dark` on a container or on the view switches to the dark values
 - How the colors of tasks and resources are checked is in Model (only CSS color syntax is accepted)
 
@@ -1116,11 +1125,11 @@ A parameter of the view chooses how colors are decided. The default is Group.
 
 ### Styles by condition
 
-- The `TaskClass` parameter of the view takes a function from a task to CSS class names separated by spaces. The classes go on the bar, the baseline and the table row of the task, and on its rows in exports. Names that are not CSS class names (letters, digits, `-` and `_`, starting with a letter, `_`, or `-` and a letter) and names starting with `mussel-gantt-` are left out. The function is called again when the tasks or the function change
+- The `TaskClass` parameter of the view takes a function from a task to CSS class names separated by spaces. The classes go on the bar, the baselines, the bar over a closed group and the table row of the task, and on its rows in exports. Names that are not CSS class names (letters, digits, `-` and `_`, starting with a letter, `_`, or `-` and a letter) and names starting with `mussel-gantt-` are left out. The function is called again when the tasks or the function change
 - The `DependencyClass` parameter takes a function from a dependency to CSS class names in the same way. The classes go on the line and its arrow, also in exports and on the lines of a drag. Set on such a class, `--mussel-gantt-link` changes the color of the line and its arrow and `--mussel-gantt-link-width` the width, and `stroke-dasharray` the dashes. The colors of violations, the task path and the critical path win over those of the app, in this order. The function is called once for each line drawn, and again when the Gantt or the function changes
 - The view also adds state classes to bars and rows: `mussel-gantt-is-complete`, `mussel-gantt-is-in-progress` and `mussel-gantt-is-not-started` from the progress, `mussel-gantt-is-late` and `mussel-gantt-is-ahead` when there is a date of progress (even with the stripes turned off), and `mussel-gantt-is-critical` while the critical path is shown. Groups and the total row use their rolled-up values, and the total row gets only the state classes
-- The app's CSS changes the look through CSS variables on those classes. For bars: `--mussel-gantt-fill` (the color), `--mussel-gantt-rest-mix` (the lightness of the rest), `--mussel-gantt-frame-width` and `--mussel-gantt-frame-dash` (a frame and its dashes), `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius`, and `--mussel-gantt-baseline` (the color of the baseline). Milestones and one-day circles keep the height of the whole view. For rows: `--mussel-gantt-text` (the text of the row, the bar label and the exported cells) and `--mussel-gantt-row-background` (the background of the row, over the group color, with the selection, the active cell and cell ranges on top). The rows of the timeline are not filled
-- A selector of the class alone (`.late { … }`) reaches the bar, the baseline, the row and the export. The parts inside bars are not part of the contract
+- The app's CSS changes the look through CSS variables on those classes. For bars: `--mussel-gantt-fill` (the color), `--mussel-gantt-rest-mix` (the lightness of the rest), `--mussel-gantt-frame-width` and `--mussel-gantt-frame-dash` (a frame and its dashes), `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius`, and `--mussel-gantt-baseline` with `--mussel-gantt-baseline-2` and `--mussel-gantt-baseline-3` (the colors of the baselines). Of these, only the color works on the bars over closed groups. Milestones and one-day circles keep the height of the whole view. For rows: `--mussel-gantt-text` (the text of the row, the bar label and the exported cells) and `--mussel-gantt-row-background` (the background of the row, over the group color, with the selection, the active cell and cell ranges on top). The rows of the timeline are not filled
+- A selector of the class alone (`.late { … }`) reaches the bar, the baselines, the row and the export. The parts inside bars are not part of the contract
 - The frame of a violation stays red and solid. In forced colors, colors set through classes give way to the system colors, and frames, dashes, heights and radii stay
 - The legend returns only the color sources of the color mode, without the colors of classes
 
@@ -1175,7 +1184,7 @@ A parameter of the view chooses how colors are decided. The default is Group.
 | Reschedule | `Reschedule` | — |
 | Task path | `TaskPath` | — |
 | Critical path | `CriticalPath` | — |
-| Baseline, save baseline | `Baseline`, `SaveBaseline` | — |
+| Baseline, save baseline, save baseline for the selected tasks | `Baseline`, `SaveBaseline`, `SaveSelectedBaseline` | — |
 | Change preview | `ChangePreview` | — |
 | Reapply filter, clear filter | `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 |
 | Sort ascending, sort descending | `SortAscending`, `SortDescending` | — |
@@ -1192,7 +1201,7 @@ A parameter of the view chooses how colors are decided. The default is Group.
 - Reschedule pushes all the moving tasks again (Scheduling)
 - Task path turns the task path on and off, and is checked while it is on (Task path in Dependency lines)
 - Critical path turns the critical path and slack on and off, and is checked while it is on (Critical path and slack in Dependency lines)
-- Baseline shows and hides the baseline, is checked while it is shown, and is enabled while a baseline is passed. Save baseline hands the current snapshot to the app (Baseline and deadlines in Drawing bars)
+- Baseline shows and hides the baselines, is checked while they are shown, and is enabled while one is passed. Save baseline hands the current snapshot to the app, and save baseline for the selected tasks the first baseline with those tasks as they are now (Baselines and deadlines in Drawing bars)
 - Change preview turns the change preview on and off, is checked while it is on, and is disabled in a read-only view (Commit and validation)
 - Reapply filter and clear filter are enabled while a filter is set (Filtering in Table)
 - Sort ascending and sort descending are checked while the rows are sorted by that column in that direction, and are disabled for a column that cannot be sorted. Reapply sort is enabled while the rows are sorted or grouped, and decides both again. Clear sort is enabled while they are sorted (Sorting and Grouping in Table)
@@ -1508,7 +1517,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - Whether the table is included does not depend on the current layout (table only, timeline only). Template columns become empty cells. Header tier text cut off by the left edge of the range moves to that edge when there is room for it, and the label of a period starts at that edge
 - Without tasks, nothing is returned (no content and no reason)
 - When the picture would be wider than 1,000,000 px, or would draw more than 100,000 time cells (header cells, the load cells drawn on each resource row and the days on which the calendar of a row differs from the project calendar), nothing is drawn and the reason (`TooLarge`) is returned. PNG and JPEG export check it too
-- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines with their labels while they are shown, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
+- The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines with their labels while they are shown, the stripes and the delay marks of late tasks, the progress line, the baselines while they are shown, the bars over closed groups, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS and in apps such as Word. Colors are written in hex with their alpha as the opacity, text is placed on the alphabetic baseline, the stripes of late tasks and the dashed slack lines are drawn as lines clipped to their shapes, and circles are split into progress and delay with rectangular clips
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs. The language of the page (the nearest `lang` around the view) is written as `xml:lang` of the root, because the browser picks generic fonts such as `sans-serif` by the language
@@ -1668,7 +1677,7 @@ The keyboard and screen readers work through the table. The timeline shows the s
 ### Forced colors
 
 - In forced colors, such as the high contrast of Windows, the fills, lines and texts of the chart use the four system colors Canvas, CanvasText, GrayText and Highlight. The colors of tasks and resources, and colors set through classes, are not shown, and shapes tell the meanings apart
-- The rest of a bar is a frame and the completed part is filled. Delays are stripes, groups have frames, manual tasks dashed frames, violations thick frames and dotted dependency lines, and critical tasks lines under the bars and thick dependency lines. Date markers are dashed lines, and periods have dashed lines at their start and end instead of a fill, with CanvasText labels in Canvas text like the status date label. The baseline is a GrayText bar, and a deadline a CanvasText dashed line with a framed triangle, filled when missed. Constraint marks are CanvasText, 3 thick when violated, and the frames of the moved tasks in the change preview Highlight. Non-working days and grid lines are GrayText, and selected bars and lines Highlight
+- The rest of a bar is a frame and the completed part is filled. Delays are stripes, groups have frames, manual tasks dashed frames, violations thick frames and dotted dependency lines, and critical tasks lines under the bars and thick dependency lines. Date markers are dashed lines, and periods have dashed lines at their start and end instead of a fill, with CanvasText labels in Canvas text like the status date label. The bars over closed groups are CanvasText with Canvas edges, critical ones too. Baselines are GrayText bars, told apart by their order, and a deadline a CanvasText dashed line with a framed triangle, filled when missed. Constraint marks are CanvasText, 3 thick when violated, and the frames of the moved tasks in the change preview Highlight. Non-working days and grid lines are GrayText, and selected bars and lines Highlight
 - Selected rows and cell ranges of the table, the focus of menus and lists, and the selected day of the date popup have a Highlight background with HighlightText text
 
 Putting the focus on bars and lines, and moving it to and from the table, is added later, when needed.

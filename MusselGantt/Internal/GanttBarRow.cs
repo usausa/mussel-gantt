@@ -80,6 +80,13 @@ internal sealed class GanttBarRow : GanttItems<BarRowItem>
                 break;
         }
 
+        if (data.Rollup is { } rollup)
+        {
+            builder.OpenRegion(59);
+            rollup.Build(builder);
+            builder.CloseRegion();
+        }
+
         if (data.Label.Length > 0)
         {
             builder.OpenElement(60, "text");

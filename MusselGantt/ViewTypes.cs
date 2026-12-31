@@ -161,6 +161,15 @@ public sealed record GanttMarker
     public string? Color { get; init; }
 }
 
+public sealed record GanttBaseline
+{
+    public required GanttSnapshot Snapshot { get; init; }
+
+    public string Name { get; init; } = string.Empty;
+
+    public string? Color { get; init; }
+}
+
 public sealed class GanttTaskCorrectionContext
 {
     internal GanttTaskCorrectionContext(GanttOperation operation, GanttTask? before, GanttTask after, GanttSnapshot snapshot, string? value)

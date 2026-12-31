@@ -111,7 +111,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         }
     }
 
-    private void Place(TaskGraph graph, GroupLimits? limits, List<int>? scaled = null)
+    private void Place(TaskGraph graph, GroupLimits? limits, IEnumerable<int>? scaled = null)
     {
         var changed = all ? [.. Slots()] : Present(edited).ToList();
         var groups = all ? changed : [.. Present(regrouped)];

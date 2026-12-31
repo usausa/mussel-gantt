@@ -40,7 +40,7 @@ public sealed class SortTests : BunitContext
     public void EachColumnSortsTheTasksOfAGroupByItsValueWithTheEmptyOnesLast(string column, string ascending, string descending)
     {
         var gantt = Values(out var baseline);
-        var view = RenderView(gantt, parameters => parameters.Add(static p => p.SortBy, column).Add(p => p.Baseline, baseline));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.SortBy, column).Add(p => p.Baselines, BaselinesOf(baseline)));
 
         Assert.Equal(ascending, Shown(view));
 

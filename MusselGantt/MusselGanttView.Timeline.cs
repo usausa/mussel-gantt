@@ -219,9 +219,9 @@ public sealed partial class MusselGanttView
             builder.OpenRegion(14);
             AddMarkers(builder, first, last, top, bottom);
             builder.CloseRegion();
-            if (ShownBaseline() is not null)
+            if (showBaseline && (baselines.Length > 0))
             {
-                AddLayer<GanttBaselineBlock>(builder, 15, "mussel-gantt-baselines", frame, block => BaselineItems(block, area));
+                AddLayer<GanttBaselineBlock>(builder, 15, baselines.Length > 1 ? "mussel-gantt-baselines mussel-gantt-several" : "mussel-gantt-baselines", frame, block => BaselineItems(block, area), BaselineStyle());
             }
         }
 
@@ -260,12 +260,13 @@ public sealed partial class MusselGanttView
         builder.CloseRegion();
     }
 
-    private void AddLayer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TBlock>(RenderTreeBuilder builder, int sequence, string classes, ChartFrame frame, Func<RowBlock, object> itemsOf)
+    private void AddLayer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TBlock>(RenderTreeBuilder builder, int sequence, string classes, ChartFrame frame, Func<RowBlock, object> itemsOf, string? style = null)
         where TBlock : IComponent
     {
         builder.OpenRegion(sequence);
         builder.OpenElement(0, "g");
         builder.AddAttribute(1, "class", classes);
+        builder.AddAttribute(2, "style", style);
         foreach (var block in frame.Blocks.Items)
         {
             AddBlock<TBlock>(builder, block, itemsOf(block));
@@ -273,6 +274,25 @@ public sealed partial class MusselGanttView
 
         builder.CloseElement();
         builder.CloseRegion();
+    }
+
+    private string? BaselineStyle()
+    {
+        var builder = new StringBuilder();
+        if (baselines.Length > 1)
+        {
+            builder.Append(CultureInfo.InvariantCulture, $"--mussel-gantt-baseline-count:{baselines.Length};");
+        }
+
+        for (var i = 0; i < baselines.Length; i++)
+        {
+            if ((baselines[i].Color is { } color) && ColorValues.IsColor(color))
+            {
+                builder.Append("--mussel-gantt-baseline").Append(i == 0 ? string.Empty : $"-{(i + 1).ToString(CultureInfo.InvariantCulture)}").Append(':').Append(color).Append(';');
+            }
+        }
+
+        return builder.Length > 0 ? builder.ToString() : null;
     }
 
     private void AddBlock<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TBlock>(RenderTreeBuilder builder, RowBlock block, object items)
@@ -881,7 +901,8 @@ public sealed partial class MusselGanttView
     private BarRowItem[] ShapeItems(RowBlock block, BarArea area)
     {
         var bars = BarsOf(block);
-        var key = new ShapeKey(block.Rows, StampFor(block, barRows, false), bars, area);
+        var overlays = RollupsOf(block);
+        var key = new ShapeKey(block.Rows, StampFor(block, barRows, false), bars, area, overlays);
         if (block.Shapes.Has(key))
         {
             return block.Shapes.Value!;
@@ -894,7 +915,7 @@ public sealed partial class MusselGanttView
             var top = TopIn(block, i);
             if (bars[i] is { } bar)
             {
-                AddBar(bar, i, top, 0, layout[index], KeyOf(index));
+                AddBar(overlays?[i] is { } rollup ? bar with { Rollup = rollup.ShapesIn(area.Left, area.Right, RowHeight, barHeight) } : bar, i, top, 0, layout[index], KeyOf(index));
                 continue;
             }
 
@@ -984,13 +1005,13 @@ public sealed partial class MusselGanttView
 
     private static void AddBaseline(List<BaselineItem> items, BarArea area, BarRowData data, object key, int top)
     {
-        if ((data.BaseLeft is not { } left) || (data.BaseRight < area.Left) || (left > area.Right))
+        if (data.Baselines?.In(area.Left, area.Right) is not { } shapes)
         {
             return;
         }
 
         var dimmed = (area.Path is not null) && !area.Path.Keeps(data.Id);
-        items.Add(new BaselineItem(data.Id, left, data.BaseRight, data.BaseMark, data.Shape != BarShape.Bar, dimmed, data.Classes, key, top));
+        items.Add(new BaselineItem(data.Id, shapes, data.Shape != BarShape.Bar, dimmed, data.Classes, key, top));
     }
 
     private BarRowData? RowBar(int index) => layout[index] switch
@@ -1090,19 +1111,9 @@ public sealed partial class MusselGanttView
         }
 
         var slack = showCriticalPath ? inputs.Critical.Slack : null;
-        var compared = ShownBaseline();
-        if (compared?.GetBaseline(task.Id) is { } baseline)
+        if (showBaseline && (baselines.Length > 0))
         {
-            if (baseline.Kind == GanttTaskKind.Milestone)
-            {
-                var center = place.Point(baseline.Start, true);
-                data = data with { BaseLeft = center - BaseMarkHalf, BaseRight = center + BaseMarkHalf, BaseMark = true };
-            }
-            else
-            {
-                var (left, right) = place.Span(baseline.Start, baseline.Finish);
-                data = data with { BaseLeft = left, BaseRight = right };
-            }
+            data = data with { Baselines = BaseShapesOf(task.Id) };
         }
 
         if (task.Deadline is { } deadline)
@@ -1133,7 +1144,7 @@ public sealed partial class MusselGanttView
             Progress = task.Progress,
             Color = ColorValue(inputs.Color),
             Label = label,
-            Tooltip = inputs.Tooltip ?? Tooltip(task, row, duration, resources, violations, status, slack, compared, inputs.Reasons),
+            Tooltip = inputs.Tooltip ?? Tooltip(task, row, duration, resources, violations, status, slack, inputs.Reasons),
             StartDay = place.StartValue(task),
             FinishDay = place.FinishValue(task),
             Calendar = group ? null : CalendarKey(snapshot.WorkAt(row)),
@@ -1143,6 +1154,29 @@ public sealed partial class MusselGanttView
             Classes = ClassesOf(task, row)
         };
         return Tentative(task, Scheduled(data, status));
+    }
+
+    private BaseShapes? BaseShapesOf(string id)
+    {
+        var (first, second, third) = (At(0), At(1), At(2));
+        return (first ?? second ?? third) is null ? null : new BaseShapes(first, second, third);
+
+        BaseShape? At(int index)
+        {
+            if ((index >= baselines.Length) || (baselines[index].Snapshot.Find(id) is not { } baseline))
+            {
+                return null;
+            }
+
+            if (baseline.Kind == GanttTaskKind.Milestone)
+            {
+                var center = Place.Point(baseline.Start, true);
+                return new BaseShape(center - BaseMarkHalf, center + BaseMarkHalf, true);
+            }
+
+            var (left, right) = Place.Span(baseline.Start, baseline.Finish);
+            return new BaseShape(left, right, false);
+        }
     }
 
     private BarRowData ShapeOf(GanttSnapshot source, GanttTask task, int row)
@@ -1231,7 +1265,7 @@ public sealed partial class MusselGanttView
         static StringBuilder Separate(StringBuilder text) => text.Length > 0 ? text.Append(' ') : text;
     }
 
-    private string Tooltip(GanttTask task, int row, double duration, string resources, ImmutableArray<GanttViolation> violations, GanttScheduleStatus? status, double? slack, GanttBaselineComparison? compared, string? reasons)
+    private string Tooltip(GanttTask task, int row, double duration, string resources, ImmutableArray<GanttViolation> violations, GanttScheduleStatus? status, double? slack, string? reasons)
     {
         var builder = new StringBuilder(task.Name);
         builder.Append('\n').Append(DateTimeText(task.Start, task.Kind == GanttTaskKind.Milestone)).Append(" – ").Append(DateTimeText(task.Finish, true));
@@ -1267,9 +1301,15 @@ public sealed partial class MusselGanttView
             builder.Append('\n').Append(slackLabel).Append(": ").Append(DurationText(days));
         }
 
-        if ((compared?.GetBaseline(task.Id) is { } baseline) && (compared.GetVariance(task.Id) is { } variance))
+        foreach (var baseline in showBaseline ? baselines : [])
         {
-            builder.Append('\n').Append(TextFormats.Fill(baselineFormat, DateTimeText(baseline.Start, baseline.Kind == GanttTaskKind.Milestone), DateTimeText(baseline.Finish, true), TextFormats.Variance(variance.Finish, language)));
+            if (baseline.Snapshot.Find(task.Id) is { } planned)
+            {
+                var start = DateTimeText(planned.Start, planned.Kind == GanttTaskKind.Milestone);
+                var finish = DateTimeText(planned.Finish, true);
+                var variance = TextFormats.Variance(snapshot.WorkAt(row).Days(planned.Finish, task.Finish), language);
+                builder.Append('\n').Append(baseline.Name.Length > 0 ? TextFormats.Fill(namedBaselineFormat, baseline.Name, start, finish, variance) : TextFormats.Fill(baselineFormat, start, finish, variance));
+            }
         }
 
         if (task.Deadline is { } deadline)

@@ -94,7 +94,7 @@ public sealed class LanguageTests
             Assert.All(new[] { texts.ShowColumnFormat, texts.DependencyTitle, texts.PredecessorLabel, texts.SuccessorLabel, texts.TypeLabel, texts.LagLabel, texts.DeleteText, texts.OkText, texts.CancelText, texts.ConfirmText }, static x => Assert.False(String.IsNullOrEmpty(x)));
             Assert.All(Enum.GetValues<GanttTaskMode>(), x => Assert.True(texts.Modes.ContainsKey(x), x.ToString()));
             Assert.All(Enum.GetValues<GanttConstraintType>(), x => Assert.True(texts.ConstraintTypes.ContainsKey(x) && texts.ConstraintViolations.ContainsKey(x), x.ToString()));
-            Assert.All(new[] { texts.UnreadCellsFormat, texts.TodayText, texts.PushedTasksFormat, texts.LateFormat, texts.CellInputLabel, texts.BaselineFormat, texts.MissedDeadlineFormat, texts.ScheduleReasonsFormat, texts.ChildReasonFormat, texts.StartedReasonText, texts.ChangePreviewFormat, texts.NewViolationsFormat }, static x => Assert.False(String.IsNullOrEmpty(x)));
+            Assert.All(new[] { texts.UnreadCellsFormat, texts.TodayText, texts.PushedTasksFormat, texts.LateFormat, texts.CellInputLabel, texts.BaselineFormat, texts.NamedBaselineFormat, texts.MissedDeadlineFormat, texts.ScheduleReasonsFormat, texts.ChildReasonFormat, texts.StartedReasonText, texts.ChangePreviewFormat, texts.NewViolationsFormat }, static x => Assert.False(String.IsNullOrEmpty(x)));
         }
     }
 

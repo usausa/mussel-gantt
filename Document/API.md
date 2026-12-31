@@ -65,8 +65,9 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ShowCriticalPath` | `bool` | `false` | The critical path: a line under critical bars, critical dependency lines, slack lines behind bars, and the slack in tooltips |
 | `CriticalSlackLimit` | `int` | `0` | Tasks with a total slack up to this many working days are critical |
 | `MultipleCriticalPaths` | `bool` | `false` | Late dates count from the end of each chain instead of the project finish |
-| `Baseline` | `GanttSnapshot?` | `null` | A kept snapshot to compare with: thin bars of its dates over the bars, a line in tooltips, and the baseline and variance columns |
-| `ShowBaseline` | `bool` | `true` | Shows the baseline that is passed |
+| `Baselines` | `IReadOnlyList<GanttBaseline>?` | `null` | Kept snapshots to compare with: thin bars of their dates over the bars and lines in tooltips for the first three, and the baseline and variance columns for the first. `GanttBaseline` has `Snapshot` (required), `Name` (in tooltips) and `Color` (a CSS color) |
+| `ShowBaseline` | `bool` | `true` | Shows the baselines that are passed |
+| `ShowRollup` | `bool` | `false` | Draws the tasks of closed groups as thin bars over the bars of the groups. They take no clicks |
 | `ShowChangePreview` | `bool` | `false` | The change preview: a commit of the view that changes the dates of other tasks or adds violations is drawn in place, and waits for Confirm (Enter) or Cancel (Esc) before the before event |
 | `AutoLinkEnabled` | `bool` | `false` | Rows inserted, pasted, dragged or moved up or down to between two siblings linked finish-to-start are linked to both, and the siblings around rows moved away, deleted or cut are linked to each other |
 | `TooltipText` | `Func<GanttTask, string?>?` | `null` | Replaces the tooltip of a bar; `null` from the function keeps the built-in text |
@@ -99,9 +100,9 @@ When an app passes a parameter with its `...Changed` event (the `@bind` form) an
 | `ScrollPositionChanged` | `GanttScrollPosition` | The date at the left or the top changed |
 | `ShowTaskPathChanged` | `bool` | The `TaskPath` command turned the task path on or off |
 | `ShowCriticalPathChanged` | `bool` | The `CriticalPath` command turned the critical path on or off |
-| `ShowBaselineChanged` | `bool` | The `Baseline` command showed or hid the baseline |
+| `ShowBaselineChanged` | `bool` | The `Baseline` command showed or hid the baselines |
 | `ShowChangePreviewChanged` | `bool` | The `ChangePreview` command turned the change preview on or off |
-| `BaselineSaved` | `GanttSnapshot` | The `SaveBaseline` command handed over the current snapshot to keep as a baseline |
+| `BaselineSaved` | `GanttSnapshot` | The `SaveBaseline` or `SaveSelectedBaseline` command handed over a snapshot to keep as a baseline |
 | `ElementClicked`, `ElementDoubleClicked` | `GanttElementPointerEventArgs` | `Kind` (`GanttElementKind`: `Bar`, `Dependency`, `Row` or `Background`), `TaskId`, `Dependency`, `Date` (the time under the pointer: 0:00 of the day in the day precision, the minute in the hour precision), `ShiftKey`, `CtrlKey`, `AltKey` and `MetaKey` |
 | `MenuItemClicked` | `GanttMenuItemClickedEventArgs` | `Name` and `Selection`, for the items of `GanttMenuOptions.Items` |
 | `TaskChanging`, `TaskChanged` | `GanttTaskChangingEventArgs`, `GanttTaskChangedEventArgs` | `Operation` and `TaskIds`, for dragging bars, the keys that move them, and dropping a person on a task (`Assign`). A drag between resources and a drop of a person have the change of assignments in `Changes` |
@@ -231,8 +232,9 @@ Keys are written as in MusselDiagram (`Ctrl+Shift+Z`; `Control`, `Meta` and `Cmd
 | `Reschedule` | none | Pushes every task that can move |
 | `TaskPath` | none | Turns the task path on and off. Checked while it is on, and in the task menu |
 | `CriticalPath` | none | Turns the critical path on and off. Checked while it is on, and in the task menu |
-| `Baseline` | none | Shows and hides the baseline. Enabled while a baseline is passed, checked while it is shown, and in the task menu while a baseline is passed |
+| `Baseline` | none | Shows and hides the baselines. Enabled while a baseline is passed, checked while they are shown, and in the task menu while a baseline is passed |
 | `SaveBaseline` | none | Raises `BaselineSaved` with the current snapshot. Disabled in a read-only view |
+| `SaveSelectedBaseline` | none | Raises `BaselineSaved` with the first baseline in which only the selected tasks are as they are now (`UpdateBaseline`). Disabled in a read-only view and without a selected task |
 | `ChangePreview` | none | Turns the change preview on and off. Checked while it is on, in the task menu, and disabled in a read-only view |
 | `ReapplyFilter`, `ClearFilter` | Ctrl+F3, F3 | Applies `TaskFilter` again, and removes it. Enabled while a filter is set, and not in the menu |
 | `SortAscending`, `SortDescending` | none | Sort by the column passed as the argument (its ID), or by the active column. Checked while the rows are sorted so, disabled for a column that cannot be sorted, and in the column menu |
@@ -329,6 +331,7 @@ An immutable state of the gantt, readable from any thread.
 | `GetCriticalPath(slackLimit, multipleCriticalPaths)` | `GanttCriticalPath`: `Tasks`, the critical tasks and groups in table order, `Dependencies`, the critical ones, `GetSlack(taskId)`, the total slack in working days with fractions (`null` for completed tasks and unknown IDs, the smallest slack of the descendants for groups), and `GetLateFinish(taskId)` (`null` for groups). Deadlines and upper and fixed constraints make the late finish earlier |
 | `GetMissedDeadlines()` | The tasks whose finish is after their deadline, in table order |
 | `CompareWith(baseline)` | `GanttBaselineComparison`: `GetBaseline(taskId)`, the task as it is in `baseline` (a group with the dates from its children there), and `GetVariance(taskId)`, a `GanttVariance` (`Start`, `Finish` and `Duration`) in working days with fractions, later being positive. The start and the finish count by the calendar of the task now, and the duration is the difference of the durations in the two snapshots. `null` for a task missing from either |
+| `UpdateBaseline(baseline, taskIds)` | A new snapshot of `baseline` in which only these tasks, with the descendants of groups, are as they are in this snapshot. The other tasks stay as they were, in the current order. `null` for `baseline` gives a snapshot of only these tasks, and unknown IDs are ignored |
 | `FindResource(id)`, `GetAssignedResources(taskId)`, `GetAssignedTasks(resourceId)`, `GetChildResources(id)` | Resources |
 | `GetResourceLoad(resourceId, start, end)` | `GanttResourceLoad` over the range: `Work` (the units times the working time of the tasks), `Capacity` (the maximum units times the working time of the resource; a team adds up its members) and `Overallocated` (a day of the range over its capacity; for a team, also a day a member is). The default for an unknown ID or an empty range |
 | `FindCalendar(id)` | A calendar by ID |
@@ -430,7 +433,7 @@ builder.Services.AddMusselGantt(options => options.Cultures["ja"] = JapaneseText
 | `Reasons` | The text for each `GanttReasonKind`, filled with its arguments |
 | `Issues`, `Violations`, `ConstraintViolations` | Format strings for each `GanttIssueKind`, for each end of a dependency violation, and for each type of a constraint violation (`{0}` the date, `{1}` the name of the type) |
 | `LateReasons`, `LateFormat` | The name of each `GanttLateReason`, and the format that adds the working days late to it (`{0} ({1})`) |
-| `BaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish variance {2})`: the dates and the finish variance), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
+| `BaselineFormat`, `NamedBaselineFormat`, `MissedDeadlineFormat` | The baseline line of tooltips (`Baseline: {0} – {1} (finish variance {2})`: the dates and the finish variance), the line of a baseline with a name (`{0}: {1} – {2} (finish variance {3})`), and a missed deadline (`{0} (missed by {1})`: the deadline and the days past it) |
 | `ScheduleReasonsFormat`, `ChildReasonFormat`, `SuccessorReasonFormat`, `StartedReasonText` | The line of tooltips with what sets the dates (`Scheduling factors: {0}`), a child of a group in it (`{0} ({1})`: the number of the child and the name of the start or finish column), a successor in it (`{0} (successor)`), and a task in progress in it |
 | `Commands`, `Columns`, `DependencyTypes`, `Modes`, `ConstraintTypes` | Display names by command name, by column kind, by dependency type, by mode and by constraint type |
 | `TotalRowName`, `UnassignedRowName`, `UngroupedRowName` | The names of the total row, of the unassigned row of the resource view, and of the heading of the tasks without one in `GroupBy` (`(None)`) |
@@ -480,7 +483,7 @@ These are for the gantt only. Set them on `.mussel-gantt` or on a `class` given 
 | `--mussel-gantt-link`, `--mussel-gantt-link-width`, `--mussel-gantt-violation` | Dependency lines, and violations. Set the first two on a class from `DependencyClass` to change one line and its arrow |
 | `--mussel-gantt-path-predecessor`, `--mussel-gantt-path-successor`, `--mussel-gantt-path-dim` | The lines of the task path toward and away from the task, and the opacity of what is off the path (0.3) |
 | `--mussel-gantt-critical-path` | The line under critical bars and the critical dependency lines. Slack lines mix it with the background |
-| `--mussel-gantt-baseline`, `--mussel-gantt-deadline` | Baseline bars (gray), and deadlines (green; the triangle of a missed one uses `--mussel-gantt-violation`) |
+| `--mussel-gantt-baseline`, `--mussel-gantt-baseline-2`, `--mussel-gantt-baseline-3`, `--mussel-gantt-deadline` | The bars of the first baseline (gray), the second (purple) and the third (teal), replaced by the `Color` of a `GanttBaseline`, and deadlines (green; the triangle of a missed one uses `--mussel-gantt-violation`) |
 | `--mussel-gantt-constraint` | Constraint marks (gray; a violated one uses `--mussel-gantt-violation`) |
 | `--mussel-gantt-selection`, `--mussel-gantt-selection-mix` | The selection, and the moved tasks and cells of the change preview |
 | `--mussel-gantt-indicator`, `--mussel-gantt-indicator-size` | The off-screen indicators: their color (`--mussel-gantt-muted-text`) and size (8px) |
@@ -488,7 +491,7 @@ These are for the gantt only. Set them on `.mussel-gantt` or on a `class` given 
 
 The ghost of a drag source takes `--mussel-gantt-task-color` (when the source has no `Color`), `--mussel-gantt-font` and `--mussel-font-family` from the source, so set them on the source or a container of it, such as one with `mussel-gantt-colors`.  
 
-Classes from `TaskClass` and the state classes are on the bars, their baselines and the table rows. Set on such a class, `--mussel-gantt-baseline` changes the baseline of one task, and `--mussel-gantt-fill`, `--mussel-gantt-rest-mix`, `--mussel-gantt-frame-width`, `--mussel-gantt-frame-dash`, `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius` change one bar (milestones and one-day circles keep the height of the view), and `--mussel-gantt-text` and `--mussel-gantt-row-background` change one row with its bar label and its cells in exports.
+Classes from `TaskClass` and the state classes are on the bars, their baselines, the bars over closed groups and the table rows. Set on such a class, `--mussel-gantt-baseline` changes the first baseline of one task (`-2` and `-3` the others), and `--mussel-gantt-fill`, `--mussel-gantt-rest-mix`, `--mussel-gantt-frame-width`, `--mussel-gantt-frame-dash`, `--mussel-gantt-bar-height` and `--mussel-gantt-bar-radius` change one bar (milestones and one-day circles keep the height of the view), and `--mussel-gantt-text` and `--mussel-gantt-row-background` change one row with its bar label and its cells in exports.
 
 In forced colors (the high contrast of Windows), the view uses the system colors `Canvas`, `CanvasText`, `GrayText`, `Highlight` and `HighlightText` instead of these variables, colors set through classes included.
 
@@ -509,7 +512,8 @@ In forced colors (the high contrast of Windows), the view uses the system colors
 | `mussel-gantt-link`, `mussel-gantt-link-bad`, `mussel-gantt-link-label` | Dependency lines, lines with violations, and the labels of lines |
 | `mussel-gantt-path-predecessor`, `mussel-gantt-path-successor`, `mussel-gantt-path-slack`, `mussel-gantt-off-path` | Lines of the task path, its lines with slack, and the bars and lines off the path |
 | `mussel-gantt-critical-mark`, `mussel-gantt-link-critical`, `mussel-gantt-slack`, `mussel-gantt-slack-end` | The line under critical bars, critical dependency lines, and the slack line and its end |
-| `mussel-gantt-baseline` (with `data-id`), `mussel-gantt-deadline` with `mussel-gantt-missed` | The baseline of a task, and the deadline mark in a bar, missed or not |
+| `mussel-gantt-rollup` | The bars of tasks over closed groups. Of the variables above, only `--mussel-gantt-fill` changes them |
+| `mussel-gantt-baseline` (with `data-id`), `mussel-gantt-deadline` with `mussel-gantt-missed` | The baselines of a task, and the deadline mark in a bar, missed or not |
 | `mussel-gantt-constraint`, with `mussel-gantt-constraint-bad` | The constraint mark in a bar, and a violated one |
 | `mussel-gantt-previewing`, `mussel-gantt-tentative`, `mussel-gantt-origins`, `mussel-gantt-origin`, `mussel-gantt-indicator-tentative` | The change preview: on the root while it shows, on the bars and cells that change, the layer of the old shapes and each old shape, and the off-screen indicators of moved tasks |
 | `mussel-gantt-today`, `mussel-gantt-status` | The lines of today and the status date |

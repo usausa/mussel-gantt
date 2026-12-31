@@ -181,6 +181,23 @@ internal enum BarShape
     Line
 }
 
+internal readonly record struct BaseShape(double Left, double Right, bool Mark);
+
+internal sealed record BaseShapes(BaseShape? First, BaseShape? Second, BaseShape? Third)
+{
+    public (double Left, double Right) Reach =>
+        (Math.Min(First?.Left ?? Double.MaxValue, Math.Min(Second?.Left ?? Double.MaxValue, Third?.Left ?? Double.MaxValue)),
+        Math.Max(First?.Right ?? Double.MinValue, Math.Max(Second?.Right ?? Double.MinValue, Third?.Right ?? Double.MinValue)));
+
+    public BaseShapes? In(double left, double right)
+    {
+        var (first, second, third) = (Shown(First), Shown(Second), Shown(Third));
+        return (first ?? second ?? third) is null ? null : (first == First) && (second == Second) && (third == Third) ? this : new BaseShapes(first, second, third);
+
+        BaseShape? Shown(BaseShape? shape) => (shape is { } value) && (value.Right >= left) && (value.Left <= right) ? shape : null;
+    }
+}
+
 internal sealed record BarRowData(string Id, BarShape Shape, double Left, double Right, double Done)
 {
     public bool Group { get; init; }
@@ -221,11 +238,9 @@ internal sealed record BarRowData(string Id, BarShape Shape, double Left, double
 
     public double? SlackEnd { get; init; }
 
-    public double? BaseLeft { get; init; }
+    public BaseShapes? Baselines { get; init; }
 
-    public double BaseRight { get; init; }
-
-    public bool BaseMark { get; init; }
+    public RollupShapes? Rollup { get; init; }
 
     public double? DeadlineX { get; init; }
 

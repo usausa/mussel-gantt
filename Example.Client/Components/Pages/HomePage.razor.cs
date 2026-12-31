@@ -13,8 +13,6 @@ public sealed partial class HomePage
 
     private static readonly GanttWbsFormat WbsFormat = new() { Prefix = "PRJ-", Levels = [new(GanttWbsCharacters.UppercaseLetters), new() { Length = 2 }] };
 
-    private readonly GanttSnapshot baseline;
-
     private readonly Gantt gantt;
 
     private readonly Func<GanttTask, string?> resourceGroup;
@@ -22,13 +20,18 @@ public sealed partial class HomePage
     public HomePage()
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        baseline = SampleSchedules.PlannedBaseline(today);
+        var baseline = SampleSchedules.PlannedBaseline(today);
+        baselines = [new GanttBaseline { Snapshot = baseline }];
         gantt = SampleSchedules.Planned(today, baseline);
         gantt.Changed += OnChanged;
         resourceGroup = task => task.Assignments.Length > 0 ? gantt.Snapshot.FindResource(task.Assignments[0].ResourceId)?.Name : null;
     }
 
     private MusselGanttView? view;
+
+    private GanttBaseline[] baselines;
+
+    private int baselineCount = 1;
 
     private string? message;
 
@@ -37,6 +40,8 @@ public sealed partial class HomePage
     private bool dependencyLabels;
 
     private bool hideDaysOff;
+
+    private bool rollup;
 
     private bool wbsCodes;
 
@@ -123,6 +128,14 @@ public sealed partial class HomePage
     }
 
     private void OnSelectionChanged(GanttSelection selection) => movable = !ReadOnly && (selection.TaskIds.Count > 0);
+
+    private void AddBaseline() =>
+        baselines = [new GanttBaseline { Snapshot = gantt.Snapshot, Name = $"ベースライン {++baselineCount}" }, .. baselines.Take(2)];
+
+    private Task UpdateBaselineAsync() => view?.Commands.ExecuteAsync(GanttCommands.SaveSelectedBaseline) ?? Task.CompletedTask;
+
+    private void OnBaselineSaved(GanttSnapshot snapshot) =>
+        baselines = [baselines[0] with { Snapshot = snapshot }, .. baselines.Skip(1)];
 
     private Task MoveAsync(GanttLag amount) => view?.Commands.ExecuteAsync(GanttCommands.MoveBy, amount) ?? Task.CompletedTask;
 

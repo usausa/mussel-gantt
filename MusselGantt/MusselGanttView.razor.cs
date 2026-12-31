@@ -37,6 +37,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private const int DefaultPaletteSize = 8;
 
+    private const int BaselineLimit = 3;
+
     private static readonly TimeSpan InitialLead = TimeSpan.FromHours(2);
 
     private readonly string viewId = GanttIds.Create()[..8];
@@ -141,6 +143,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private string baselineFormat = string.Empty;
 
+    private string namedBaselineFormat = string.Empty;
+
     private string missedFormat = string.Empty;
 
     private Dictionary<int, string> dateTexts = [];
@@ -205,7 +209,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private bool showBaseline;
 
-    private GanttSnapshot? baselineParameter;
+    private IReadOnlyList<GanttBaseline>? baselinesParameter;
+
+    private GanttBaseline[] baselines = [];
 
     private bool? changePreviewParameter;
 
@@ -370,7 +376,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
     public bool MultipleCriticalPaths { get; set; }
 
     [Parameter]
-    public GanttSnapshot? Baseline { get; set; }
+    public IReadOnlyList<GanttBaseline>? Baselines { get; set; }
 
     [Parameter]
     public bool ShowBaseline { get; set; } = true;
@@ -778,7 +784,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             }
         }
 
-        if ((ShowBaseline != baselineShownParameter) || !ReferenceEquals(Baseline, baselineParameter))
+        if ((ShowBaseline != baselineShownParameter) || !ReferenceEquals(Baselines, baselinesParameter))
         {
             var refresh = baselineShownParameter is not null;
             if (ShowBaseline != baselineShownParameter)
@@ -787,7 +793,13 @@ public sealed partial class MusselGanttView : IAsyncDisposable
                 showBaseline = ShowBaseline;
             }
 
-            baselineParameter = Baseline;
+            baselinesParameter = Baselines;
+            GanttBaseline[] given = Baselines is null ? [] : [.. Baselines.Take(BaselineLimit)];
+            if (!given.AsSpan().SequenceEqual(baselines))
+            {
+                baselines = given;
+            }
+
             if (refresh)
             {
                 Commands.Refresh();
@@ -847,6 +859,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             yesText = options.Text(uiCulture, static x => x.YesText);
             noText = options.Text(uiCulture, static x => x.NoText);
             baselineFormat = options.Text(uiCulture, static x => x.BaselineFormat);
+            namedBaselineFormat = options.Text(uiCulture, static x => x.NamedBaselineFormat);
             missedFormat = options.Text(uiCulture, static x => x.MissedDeadlineFormat);
         }
 
@@ -914,18 +927,19 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             dependencyClasses.Clear();
         }
 
-        var rowOptions = ((current.Resources, current.CalendarIndex), (TaskNumbers, Hourly, ShownDurationUnit), (options, language, uiCulture.Name), (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, (filtered, Grouped), shownPreview);
+        var rowOptions = ((current.Resources, current.CalendarIndex), (TaskNumbers, Hourly, ShownDurationUnit), (options, language, uiCulture.Name), (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? FirstBaseline : null, (filtered, Grouped), shownPreview);
         if (tableRows.Begin(colors, rowOptions))
         {
             totalRow = null;
         }
 
-        var barOptions = ((current.Resources, current.CalendarIndex), (Axis.Origin, Axis.DayWidth, Axis.Shown, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), TaskNumbers, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, showTaskPath, shownPreview);
+        var barOptions = ((current.Resources, current.CalendarIndex), (Axis.Origin, Axis.DayWidth, Axis.Shown, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), TaskNumbers, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? baselines : null, showTaskPath, shownPreview);
         if (barRows.Begin(colors, barOptions))
         {
             totalBar = null;
         }
 
+        FollowRollups(differing, keepsOthers);
         var lineOptions = ((Axis.Origin, Axis.DayWidth, Axis.Shown, Hourly), RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, DependencyClass, ShowDependencyLabels ? (language, textSize) : ((GanttLanguage, double)?)null);
         if (!Equals(lineOptions, lineOptionsKey))
         {
@@ -997,9 +1011,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         return text;
     }
 
+    private GanttSnapshot? FirstBaseline => baselines is [var first, ..] ? first.Snapshot : null;
+
     private GanttBaselineComparison? ComparisonOf()
     {
-        if (Baseline is not { } baseline)
+        if (FirstBaseline is not { } baseline)
         {
             return null;
         }
@@ -1012,8 +1028,6 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         comparison = snapshot.CompareWith(baseline);
         return comparison;
     }
-
-    private GanttBaselineComparison? ShownBaseline() => showBaseline ? ComparisonOf() : null;
 
     private static string CalendarText(GanttSnapshot current, GanttTask task) =>
         (task.CalendarId is { } id) && !current.HasChildren(task.Id) && (current.FindCalendar(id) is { } calendar) ? CalendarName(calendar) : string.Empty;

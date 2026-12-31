@@ -104,8 +104,9 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.UnfreezeColumns, [], _ => ShowsTable && (frozenColumns > LeastFrozen), _ => FreezeAsync(LeastFrozen));
         Add(registry, GanttCommands.TaskPath, [], _ => ShowsTimeline, _ => ToggleTaskPathAsync(), _ => showTaskPath);
         Add(registry, GanttCommands.CriticalPath, [], _ => ShowsTimeline, _ => ToggleCriticalPathAsync(), _ => showCriticalPath);
-        Add(registry, GanttCommands.Baseline, [], _ => ShowsTimeline && (Baseline is not null), _ => ToggleBaselineAsync(), _ => showBaseline);
+        Add(registry, GanttCommands.Baseline, [], _ => ShowsTimeline && (baselines.Length > 0), _ => ToggleBaselineAsync(), _ => showBaseline);
         Add(registry, GanttCommands.SaveBaseline, [], _ => !ReadOnly, _ => BaselineSaved.InvokeAsync(Gantt.Snapshot));
+        Add(registry, GanttCommands.SaveSelectedBaseline, [], x => !ReadOnly && Any(x), x => BaselineSaved.InvokeAsync(Gantt.Snapshot.UpdateBaseline(FirstBaseline, x.Selection.TaskIds)));
         Add(registry, GanttCommands.ChangePreview, [], _ => !ReadOnly, _ => ToggleChangePreviewAsync(), _ => showChangePreview);
         Add(registry, GanttCommands.ReapplyFilter, ["Ctrl+F3"], _ => taskFilter is not null, _ => ReapplyFilterAsync());
         Add(registry, GanttCommands.ClearFilter, ["F3"], _ => taskFilter is not null, _ => ClearFilterAsync());

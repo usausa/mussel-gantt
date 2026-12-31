@@ -48,7 +48,7 @@ public sealed class PlacementE2ETests(AppFixture app) : IClassFixture<AppFixture
     public async Task TheFloatingPartsStayOnTheirCellInsideATransformedBox(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);
-        await sample.Page.SetViewportSizeAsync(1280, 1400);
+        await sample.Page.SetViewportSizeAsync(1280, 1500);
         await sample.Root.EvaluateAsync(Shift);
         await sample.Cell("api", "Start").ClickAsync();
         var cell = await SamplePage.RectAsync(sample.Cell("api", "Start"));

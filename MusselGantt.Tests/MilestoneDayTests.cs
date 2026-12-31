@@ -171,7 +171,7 @@ public sealed class MilestoneDayTests : BunitContext
             .Add(static p => p.Culture, English)
             .Add(static p => p.Precision, precision)
             .Add(static p => p.DayWidth, dayWidth)
-            .Add(static p => p.Baseline, baseline)
+            .Add(static p => p.Baselines, baseline is null ? null : BaselinesOf(baseline))
             .Add(static p => p.Columns, [.. GanttColumn.Defaults.Select(static x => x with { Visible = true })])
             .Add(static p => p.ScrollPosition, new GanttScrollPosition(At(Nov(2), 0), 0)));
 }
