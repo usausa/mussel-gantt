@@ -36,7 +36,7 @@
         <MudSwitch T="bool" @bind-Value="hideDaysOff" Label="休日を非表示" Color="Color.Primary" Size="Size.Small" data-action="hide-days-off" />
         <MudSwitch T="bool" @bind-Value="rollup" Label="グループに重ねて表示" Color="Color.Primary" Size="Size.Small" data-action="rollup" />
         <MudSwitch T="bool" @bind-Value="wbsCodes" Label="WBS コード" Color="Color.Primary" Size="Size.Small" data-action="wbs-codes" />
-        <MudSwitch T="bool" Value="Backward" ValueChanged="SetBackward" Label="終わりから計画" Color="Color.Primary" Size="Size.Small" data-action="backward" />
+        <MudSwitch T="bool" Value="Backward" ValueChanged="SetBackward" Label="終了日から逆算" Color="Color.Primary" Size="Size.Small" data-action="backward" />
         @if (message is not null)
         {
             <span class="page-message" role="status">@message</span>
