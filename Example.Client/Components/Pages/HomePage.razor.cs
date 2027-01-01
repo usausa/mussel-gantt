@@ -13,7 +13,7 @@ public sealed partial class HomePage
 
     private static readonly GanttWbsFormat WbsFormat = new() { Prefix = "PRJ-", Levels = [new(GanttWbsCharacters.UppercaseLetters), new() { Length = 2 }] };
 
-    private readonly Gantt gantt;
+    private readonly Gantt basic;
 
     private readonly Func<GanttTask, string?> resourceGroup;
 
@@ -22,10 +22,16 @@ public sealed partial class HomePage
         var today = DateOnly.FromDateTime(DateTime.Today);
         var baseline = SampleSchedules.PlannedBaseline(today);
         baselines = [new GanttBaseline { Snapshot = baseline }];
-        gantt = SampleSchedules.Planned(today, baseline);
+        gantt = basic = SampleSchedules.Planned(today, baseline);
         gantt.Changed += OnChanged;
         resourceGroup = task => task.Assignments.Length > 0 ? gantt.Snapshot.FindResource(task.Assignments[0].ResourceId)?.Name : null;
     }
+
+    private Gantt gantt;
+
+    private Gantt? later;
+
+    private GanttScrollPosition? position;
 
     private MusselGanttView? view;
 
@@ -51,6 +57,8 @@ public sealed partial class HomePage
 
     private bool movable;
 
+    private string? week;
+
     private IReadOnlyList<GanttMarker> Markers => field ??= SampleSchedules.BasicMarkers(gantt, DateOnly.FromDateTime(DateTime.Today));
 
     [Inject]
@@ -74,13 +82,69 @@ public sealed partial class HomePage
     [SupplyParameterFromQuery(Name = "links")]
     public string? Links { get; set; }
 
+    [SupplyParameterFromQuery(Name = "week")]
+    public string? Week { get; set; }
+
+    [SupplyParameterFromQuery(Name = "plan")]
+    public string? Plan { get; set; }
+
+    [SupplyParameterFromQuery(Name = "day")]
+    public DateOnly? Day { get; set; }
+
+    [SupplyParameterFromQuery(Name = "layout")]
+    public string? Layout { get; set; }
+
+    [SupplyParameterFromQuery(Name = "width")]
+    public double? Width { get; set; }
+
+    [SupplyParameterFromQuery(Name = "jump")]
+    public string? Jump { get; set; }
+
+    [SupplyParameterFromQuery(Name = "range")]
+    public int? Range { get; set; }
+
     private bool Backward => gantt.Snapshot.SchedulingDirection == GanttSchedulingDirection.Backward;
+
+    private GanttLayout ViewLayout => Layout switch
+    {
+        "table" => GanttLayout.Table,
+        "timeline" => GanttLayout.Timeline,
+        _ => GanttLayout.Both
+    };
+
+    private GanttTimeRange? TimeRange => Range is { } days ? new GanttTimeRange(DateTime.Today.AddDays(-days), DateTime.Today.AddDays(days)) : null;
 
     private GanttDependencyTypes AllowedTypes => Links == "fs" ? GanttDependencyTypes.FinishToStart : GanttDependencyTypes.All;
 
     private GanttCommitMode CommitMode => Commit == "wait" ? GanttCommitMode.Wait : GanttCommitMode.Optimistic;
 
     private GanttValidationMode ValidationMode => Validation == "revert" ? GanttValidationMode.Revert : GanttValidationMode.Stay;
+
+    protected override void OnParametersSet()
+    {
+        gantt = Plan == "later" ? later ??= CreateLater() : basic;
+        position = Day is { } day ? new GanttScrollPosition(day.ToDateTime(TimeOnly.MinValue), 0) : null;
+        if (week == Week)
+        {
+            return;
+        }
+
+        week = Week;
+        gantt.SetCalendar(gantt.Snapshot.Calendar with { WeekDays = week == "six" ? [new() { Day = DayOfWeek.Sunday }] : GanttCalendar.Default.WeekDays });
+    }
+
+    private Gantt CreateLater()
+    {
+        var plan = PlanAfter(300);
+        plan.Changed += OnChanged;
+        return plan;
+    }
+
+    private static Gantt PlanAfter(int days)
+    {
+        var day = DateOnly.FromDateTime(DateTime.Today).AddDays(days);
+        return SampleSchedules.Planned(day, SampleSchedules.PlannedBaseline(day));
+    }
 
     private void OnChanged(object? sender, GanttChangedEventArgs e)
     {
@@ -139,7 +203,25 @@ public sealed partial class HomePage
 
     private Task MoveAsync(GanttLag amount) => view?.Commands.ExecuteAsync(GanttCommands.MoveBy, amount) ?? Task.CompletedTask;
 
-    private Task ScrollToFirstBarAsync() => view?.Commands.ExecuteAsync(GanttCommands.ScrollToFirstBar) ?? Task.CompletedTask;
+    private Task ScrollToFirstBarAsync()
+    {
+        if (Jump == "fit-hidden")
+        {
+            hideDaysOff = !hideDaysOff;
+        }
+        else if (Jump is not null)
+        {
+            gantt.LoadJson(PlanAfter(Jump == "end" ? 0 : 300).ToJson());
+        }
+
+        return view?.Commands.ExecuteAsync(Jump switch
+        {
+            "start" => GanttCommands.ScrollToStart,
+            "end" => GanttCommands.ScrollToEnd,
+            "fit" or "fit-hidden" => GanttCommands.ZoomToFit,
+            _ => GanttCommands.ScrollToFirstBar
+        }) ?? Task.CompletedTask;
+    }
 
     private Task ExportSvgAsync() =>
         ExportAsync(static target => target.ExportSvgAsync(new GanttSvgExportOptions { EmbedFonts = true }), "gantt.svg", "image/svg+xml");

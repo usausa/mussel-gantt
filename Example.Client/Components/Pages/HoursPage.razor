@@ -13,6 +13,6 @@
         </MudToggleGroup>
     </div>
     <div class="gantt-host">
-        <MusselGanttView Gantt="gantt" Precision="Precision" DayWidth="720" DurationUnit="DurationUnit" Snap="snap" />
+        <MusselGanttView @ref="view" Gantt="gantt" Precision="Precision" DayWidth="@(Width ?? 720)" DurationUnit="DurationUnit" Snap="snap" />
     </div>
 </div>

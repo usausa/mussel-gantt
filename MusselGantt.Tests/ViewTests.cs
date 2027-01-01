@@ -281,6 +281,23 @@ public sealed class ViewTests : BunitContext
     }
 
     [Fact]
+    public async Task APlaceReportedBeforeIsShownAgainAfterAnotherWasAsked()
+    {
+        var view = RenderView(Sample());
+        var origin = view.Instance.Axis.Origin;
+        await view.InvokeAsync(() => view.Instance.OnScrolledAsync(origin.DayNumber, 40, 56));
+        var reported = new GanttScrollPosition(origin.AddDays(40).ToDateTime(TimeOnly.MinValue), 56);
+
+        view.Render(parameters => parameters.Add(static p => p.ScrollPosition, reported));
+        var before = view.Find(".mussel-gantt").GetAttribute("data-scroll");
+        view.Render(parameters => parameters.Add(static p => p.ScrollPosition, new GanttScrollPosition(reported.Date.AddDays(60), 0)));
+        view.Render(parameters => parameters.Add(static p => p.ScrollPosition, reported));
+
+        Assert.StartsWith("1 ", before, StringComparison.Ordinal);
+        Assert.Equal($"3 {TimePlace.Days(reported.Date)} 56", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+    }
+
+    [Fact]
     public async Task AddingRemovingAndIndentingARowKeepTheContentsOfTheOthers()
     {
         var gantt = Create(
@@ -337,7 +354,7 @@ public sealed class ViewTests : BunitContext
         var view = RenderView(Sample());
 
         var options = (JsonElement)module.Invocations["attach"][0].Arguments[2]!;
-        Assert.Equal($"1 {view.Instance.Axis.X(Nov(2).AddDays(-2))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+        Assert.Equal($"1 {Nov(2).AddDays(-2).DayNumber} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
         Assert.Equal([20d, 6d, 1.5d], options.GetProperty("bandLimits").EnumerateArray().Select(static x => x.GetDouble()));
     }
 
@@ -365,7 +382,7 @@ public sealed class ViewTests : BunitContext
 
         view.Render(static parameters => parameters.Add(static p => p.Gantt, Sample()));
 
-        Assert.Equal($"2 {view.Instance.Axis.X(Nov(2).AddDays(-2))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+        Assert.Equal($"2 {Nov(2).AddDays(-2).DayNumber} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
     }
 
     [Fact]
@@ -382,6 +399,34 @@ public sealed class ViewTests : BunitContext
         Assert.Equal(JsonValueKind.Array, initial.GetProperty("resources").ValueKind);
         Assert.Equal(JsonValueKind.Array, initial.GetProperty("calendarNames").ValueKind);
         Assert.All(["setState", "setCalendar", "setResources", "setCalendarNames", "setTexts", "setCommands", "changeCommands"], x => Assert.Empty(controller.Invocations[x]));
+    }
+
+    [Fact]
+    public async Task ThePageAndTheScriptAgreeOnTheCalendar()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var gantt = Sample();
+        var view = RenderView(gantt);
+        var start = ((JsonElement)module.Invocations["attach"][0].Arguments[3]!).GetProperty("calendarStamp").GetInt32();
+        Assert.Equal(start, Shown());
+
+        view.Render(static parameters => parameters.Add(static p => p.ShowToday, false));
+        Assert.Equal(start, Shown());
+
+        var other = gantt.Snapshot.Calendar with { WeekDays = [new() { Day = DayOfWeek.Sunday }] };
+        await view.InvokeAsync(() => gantt.SetCalendar(other));
+        Assert.Equal(start + 1, Shown());
+        Assert.Equal([start + 1], Sent());
+
+        controller.SetupVoid("setState", static _ => true);
+        view.Render(parameters => parameters.Add(static p => p.Gantt, Sample()).Add(static p => p.ReadOnly, true));
+        view.Render(parameters => parameters.Add(static p => p.Gantt, gantt));
+        Assert.Equal(start + 3, Shown());
+        Assert.Equal(start + 3, Sent()[^1]);
+
+        int Shown() => Int32.Parse(view.Find(".mussel-gantt").GetAttribute("data-calendar-stamp")!, CultureInfo.InvariantCulture);
+
+        int[] Sent() => [.. controller.Invocations["setCalendar"].Select(static x => (int)x.Arguments[1]!)];
     }
 
     [Theory]

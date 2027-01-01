@@ -68,6 +68,40 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     }
 
     [Theory]
+    [InlineData("server", 0)]
+    [InlineData("server", 60)]
+    [InlineData("wasm", 0)]
+    public async Task ACommandAskedTogetherWithThePrecisionUsesIt(string mode, int delay)
+    {
+        var sample = opened = await app.OpenAsync("hours?precision=day&width=24", ForcedMode ?? mode, delay: delay);
+        await sample.Cell("move", "Number").ClickAsync();
+        await GoAsync("hour&jump=task", 720);
+        var start = Double.Parse((await sample.Bar("move").GetAttributeAsync("data-start"))!, CultureInfo.InvariantCulture) / 1440;
+        Assert.Equal((start - await sample.NumberAsync("origin") - (1 / 12d)) * 720, (await sample.ScrollAsync())[0], 1.0);
+
+        await GoAsync("day&width=24", 24);
+        await GoAsync("hour&jump=in", 900);
+
+        await GoAsync("day&width=24", 24);
+        var view = (await sample.ScrollAsync())[2] - await sample.Table.EvaluateAsync<double>("e => e.offsetWidth");
+        await GoAsync("hour&jump=fit", null);
+        var days = (await sample.NumberAsync("project-finish") - await sample.NumberAsync("project-start")) / 1440 * 1.1;
+        Assert.Equal(view / days, await sample.NumberAsync("day-width"), 0.02);
+
+        async Task GoAsync(string precision, double? width)
+        {
+            await sample.Page.EvaluateAsync("precision => Blazor.navigateTo(`/hours?precision=${precision}`)", precision).ConfigureAwait(true);
+            await sample.Page.WaitForTimeoutAsync(600 + (delay * 10)).ConfigureAwait(true);
+            await sample.Page.WaitForFunctionAsync("() => !document.querySelector('.mussel-gantt-zooming')").ConfigureAwait(true);
+            await sample.WaitForWindowAsync().ConfigureAwait(true);
+            if (width is { } expected)
+            {
+                Assert.Equal(expected, await sample.NumberAsync("day-width").ConfigureAwait(true));
+            }
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(Modes))]
     public async Task DraggingABarSnapsToTheHourOnItsOwnCalendarAndAStartInTheLunchBreakMovesToTheAfternoon(string mode)
     {
@@ -120,6 +154,28 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await TypeAsync(sample, "night", "23:00");
         Assert.Equal(["23:00", "3:00"], await TimesAsync(sample, "night"));
         await Expect(sample.Cell("night", "Duration")).ToHaveTextAsync("4時間");
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheZoomCommandsKeepTheTimeAtTheLeftEdge(string mode)
+    {
+        var sample = await OpenAsync(mode);
+        var scroll = await sample.ScrollAsync();
+        await sample.ScrollToAsync(scroll[0] + 337, scroll[1]);
+        await sample.WaitForWindowAsync();
+        await sample.Page.WaitForTimeoutAsync(600);
+        var left = (await sample.ScrollAsync())[0] / await sample.NumberAsync("day-width");
+        await sample.Table.Locator(".mussel-gantt-row[data-id] .mussel-gantt-cell[data-col='Name']").First.ClickAsync();
+
+        foreach (var key in new[] { "Minus", "Minus", "Minus", "Equal", "Equal", "Digit0", "Equal", "Equal", "Digit0" })
+        {
+            var width = await sample.NumberAsync("day-width");
+            await sample.Keyboard.PressAsync($"Control+{key}");
+            await sample.Page.WaitForFunctionAsync("width => (Number(document.querySelector('.mussel-gantt').dataset.dayWidth) !== width) && !document.querySelector('.mussel-gantt-zooming')", width);
+            await sample.WaitForWindowAsync();
+            Assert.Equal(left * await sample.NumberAsync("day-width"), (await sample.ScrollAsync())[0], 1.0);
+        }
     }
 
     [Theory]

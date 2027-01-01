@@ -20,7 +20,11 @@ public sealed partial class MusselGanttView
 
     private ScriptState? sentState;
 
-    private WorkCalendar? sentCalendar;
+    private WorkCalendar? shownCalendar;
+
+    private int calendarStamp;
+
+    private int sentCalendarStamp;
 
     private object? sentTextsKey;
 
@@ -132,7 +136,7 @@ public sealed partial class MusselGanttView
             StateHasChanged();
         }
 
-        var left = Hourly ? TimeAt((long)Math.Floor((originDay + leftDay) * TimeSpan.MinutesPerDay)) : DayAt(originDay, (int)Math.Floor(leftDay)).ToDateTime(TimeOnly.MinValue);
+        var left = Hourly ? TimeAt((long)Math.Floor(Math.Round((originDay + leftDay) * TimeSpan.MinutesPerDay, 3))) : DayAt(originDay, (int)Math.Floor(Math.Round(leftDay, 6))).ToDateTime(TimeOnly.MinValue);
         var position = new GanttScrollPosition(left, Math.Max(0, top));
         shownPosition = position;
         if (position == reportedPosition)
@@ -187,14 +191,11 @@ public sealed partial class MusselGanttView
                 self ??= DotNetObjectReference.Create(new GanttScriptBridge(this));
                 var options = ScriptJson.ToElement(new ScriptOptions
                 {
-                    MinDayWidth = ClampDayWidth(MinDayWidth),
-                    MaxDayWidth = ClampDayWidth(ShownMaxDayWidth),
                     BandLimits = TimeScale.BandLimits,
                     HourBandLimits = TimeScale.HourBandLimits,
                     MinColumnWidth = MinColumnWidth,
                     MinTableWidth = MinTableWidth,
-                    BarSpace = BarSpace,
-                    DefaultDayWidth = ClampDayWidth(StandardDayWidth)
+                    BarSpace = BarSpace
                 });
                 controller = await module.InvokeAsync<IJSObjectReference>("attach", Root, self, options, ScriptJson.ToElement(InitialScript())).ConfigureAwait(true);
                 await SyncScriptAsync(controller).ConfigureAwait(true);
@@ -323,7 +324,9 @@ public sealed partial class MusselGanttView
         return new(ReadOnly, CommitMode == GanttCommitMode.Wait, ElementClicked.HasDelegate || ElementDoubleClicked.HasDelegate, ShowDependencies && ShowsTimeline && !ByResource, ValidationMode == GanttValidationMode.Revert, (int)FirstDayOfWeek, FillHandleEnabled && !ReadOnly, !ReadOnly && Gantt.CanChangeTasks && !ByResource, ShowTotalRow)
         {
             Hourly = Hourly,
+            MinDayWidth = ClampDayWidth(MinDayWidth),
             MaxDayWidth = ClampDayWidth(ShownMaxDayWidth),
+            DefaultDayWidth = ClampDayWidth(StandardDayWidth),
             DurationUnit = (int)ShownDurationUnit,
             SnapCount = snap.Count,
             SnapUnit = (int)snap.Unit,
@@ -345,30 +348,34 @@ public sealed partial class MusselGanttView
     {
         var options = Gantt.EffectiveOptions;
         sentState = CurrentState();
-        sentCalendar = snapshot.Work;
+        sentCalendarStamp = calendarStamp;
         sentTaskCalendarStamp = taskCalendarStamp;
         sentResources = snapshot.Resources;
         sentCalendars = snapshot.Calendars;
         sentTextsKey = TextsKey(options);
         sentCommands = ScriptCommands();
-        return new ScriptInitial(sentState, CalendarOf(snapshot.Work), TaskCalendars(), ResourceNames(), CalendarNames(), TextsOf(options), sentCommands);
+        return new ScriptInitial(sentState, CalendarOf(snapshot.Work), sentCalendarStamp, TaskCalendars(), ResourceNames(), CalendarNames(), TextsOf(options), sentCommands);
+    }
+
+    private async Task PushStateAsync()
+    {
+        var state = CurrentState();
+        if ((controller is not null) && (state != sentState))
+        {
+            sentState = state;
+            await RunScriptAsync("setState", ScriptJson.ToElement(state)).ConfigureAwait(true);
+        }
     }
 
     private async Task SyncScriptAsync(IJSObjectReference current)
     {
         try
         {
-            var state = CurrentState();
-            if (state != sentState)
+            await PushStateAsync().ConfigureAwait(true);
+            if (!IsDisposed && (calendarStamp != sentCalendarStamp))
             {
-                sentState = state;
-                await current.InvokeVoidAsync("setState", ScriptJson.ToElement(state)).ConfigureAwait(true);
-            }
-
-            if (!IsDisposed && !ReferenceEquals(snapshot.Work, sentCalendar))
-            {
-                sentCalendar = snapshot.Work;
-                await current.InvokeVoidAsync("setCalendar", ScriptJson.ToElement(CalendarOf(snapshot.Work))).ConfigureAwait(true);
+                sentCalendarStamp = calendarStamp;
+                await current.InvokeVoidAsync("setCalendar", ScriptJson.ToElement(CalendarOf(snapshot.Work)), sentCalendarStamp).ConfigureAwait(true);
             }
 
             if (!IsDisposed && (taskCalendarStamp != sentTaskCalendarStamp))

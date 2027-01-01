@@ -230,7 +230,7 @@ public sealed partial class MusselGanttView
 
     private bool OverallocatedInView(string resourceId)
     {
-        var key = (snapshot, FirstDay, LastDay);
+        var key = (snapshot, Axis, FirstDay, LastDay);
         if (!Equals(key, overallocationsKey))
         {
             overallocationsKey = key;

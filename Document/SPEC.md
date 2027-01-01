@@ -273,7 +273,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 - The finish of a task and the next start of working time are the same point, so an FS successor with no lag starts at the next working time after the finish of its predecessor (Friday 17:00 to Monday 8:00), and the days stay as they were with dates (W(A, 1) then)
 - A milestone is a point in time. As a successor, it goes to A + lag, or to the next start of working time when that point is outside the working time
 - When the unit of the lag is calendar days, A + lag is the elapsed time of the lag (24 hours a day) after A, put on the working time on the side of the end (the next start for a start, the previous end for a finish)
-- A lag in weeks counts as the working days of a week of the project calendar for each week (5 with the default), and a lag in months as 4 weeks for each month. A lag in percent counts as that share of the duration of the predecessor in working days. These lags change with the project calendar and with the duration
+- A lag in weeks counts as the working days of a week of the project calendar for each week (5 with the default), and a lag in months as 4 weeks for each month. A lag in percent counts as that share of the duration of the predecessor in working days. When such a lag moves the tasks that decide the length of its own predecessor, the dates are computed until they settle, and a plan whose dates never settle keeps them with violations. These lags change with the project calendar and with the duration
 - A moving task with a lower limit on its finish keeps its duration, and is placed at the earliest start whose finish reaches the limit
 - When a group is the predecessor, its start and finish (computed from its descendants) are used
 - Only FS and SS can have a group as the successor. A dependency to a group works as a dependency to each of its descendant tasks
@@ -311,6 +311,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 - Successors that do not move (manual tasks and tasks with progress) count at their dates. The finish of the project is no bound, so a task without successors and an upper bound stays where it was placed
 - Changing the duration keeps the finish and moves the start
 - When a task that starts as late as possible is in a group whose start holds a successor (SS and SF), it goes no later than the successor allows, unless another task of the group already starts early enough
+- A percentage lag after a group is counted by the dates the group has after this move, so its successors are not pushed further than those dates need
 
 ### Planning from the finish
 
@@ -318,6 +319,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 - A task that starts as late as possible is always at its latest date. A task that starts as soon as possible is placed last, at the earliest date its predecessors allow, and when that is later than its successors allow, the successors win and its predecessors are pulled
 - Changing the duration keeps the finish and moves the start, except for tasks with progress and tasks that start as soon as possible
 - A dependency from the start of a group (SS and SF) does not move the tasks of the group, and stays as a violation when it is not kept
+- With a negative percentage lag after a group, the duration of the group is counted after its tasks that start as soon as possible are placed, so the other tasks of the group are not pulled further than needed
 - A milestone pulled by a successor goes to the end of the working time before it (Friday 17:00 for a successor on Monday)
 - `SetSchedulingDirection` of the Gantt changes the direction and reschedules all the moving tasks in the same change and the same undo step. The direction is saved in the JSON, and undo, redo and loading do not reschedule
 
@@ -405,7 +407,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - A WBS number joins the places among siblings at each level with `.` (`1`, `1.2`, `1.2.3`)
 - The `WbsFormat` parameter writes WBS numbers as WBS codes: a prefix, and for each level numbers, uppercase or lowercase letters, a minimum length and the separator before the next level (`PRJ-A.01`). Levels deeper than the list use its last one, and without levels a code is numbers joined with `.`
   - Codes come from the places of the tasks, so they are not typed, are not saved and never disagree with the tree. Numbers are filled with zeros to the length (`01`). Letters go A to Z and then AA, and from AA with a length of 2 or more
-  - The predecessor column reads and writes the codes too. Letters are read in either case, and the prefix can be left out. When a separator has a `+` or `-`, it is not taken as the start of a lag
+  - The predecessor column reads and writes the codes too. Letters are read in either case, and the prefix can be left out. When a separator has a `+` or `-`, it is not taken as the start of a lag. Spaces at the end of the prefix and in the separators are part of the code
 
 ### Hierarchy and collapsing
 
@@ -580,7 +582,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 
 ### Paste and fill
 
-- Paste puts text split by tabs and line breaks from the top left of the selection, as in MusselSheet. Input-disabled cells are skipped
+- Paste puts text split by tabs and line breaks from the top left of the selection, as in MusselSheet. Input-disabled cells are skipped, and so are the values that fall on the total row, a heading or the row of a resource
 - Rows beyond the last row go into new tasks, added under the parent of the last row. Columns beyond the right edge are dropped
 - In one row, the start, finish and duration are applied in that order (the duration wins last), and then the constraint type and its date
 - Cells that cannot be read are skipped, and a message gives the count
@@ -642,7 +644,7 @@ The time axis on the right. It is one SVG, and only the visible time range and t
 
 ### Zoom and header tiers
 
-- The zoom is the width of one day in pixels. The default is 24, and parameters of the view change the limits (0.5 to 64 by default, and 0.5 to 3,456 in the hour precision, where 15 minutes are 36 pixels). The zoom is brought within the limits, and whenever the width used differs from the width given, the width used is reported. When a change of the precision or the limits changes the width, the date at the left edge stays
+- The zoom is the width of one day in pixels. The default is 24, and parameters of the view change the limits (0.5 to 64 by default, and 0.5 to 3,456 in the hour precision, where 15 minutes are 36 pixels). The zoom is brought within the limits, and whenever the width used differs from the width given, the width used is reported. When the app gives another width, or a change of the precision or the limits changes the width, the date at the left edge stays
 - The header has two tiers, whose units depend on the width of a day
 
 | Width of a day | Upper tier | Lower tier |
@@ -670,8 +672,9 @@ In the hour precision, two more levels come above them
 ### Zooming
 
 - Ctrl+wheel, Alt+wheel and pinch zoom, keeping the time under the pointer still. Meanwhile, what is drawn stretches and shrinks sideways, and only the text is scaled by the inverse ratio to keep its shape. A header tier whose current unit drops below its minimum width while zooming out is hidden. The timeline is drawn again when zooming stops
-- The commands are zoom in, zoom out, the default zoom, and fit all (the zoom at which all the tasks fit in the visible width; in the hour precision with a twentieth of their length, at least an hour, on each side, and today without tasks). Zooming in and out keeps the time at the left edge of the timeline (the keys are in Selection, commands and keys)
+- The commands are zoom in, zoom out, the default zoom, and fit all (the zoom at which all the tasks fit in the visible width; in the hour precision with a twentieth of their length, at least an hour, on each side, and today without tasks). Zooming in and out and the default zoom keep the time at the left edge of the timeline, so the scroll position stays (the keys are in Selection, commands and keys)
 - The width of a day is a state of the view. It can be passed as a parameter, and an event reports when it changes (View state in Table)
+- When the time asked for at the left edge cannot be reached (the range is narrower than the timeline, for example), the next zoom starts from what is shown
 
 ### Scrolling
 
@@ -680,6 +683,8 @@ In the hour precision, two more levels come above them
 - On touch, one finger scrolls (operations on bars are in Dragging bars). A sideways swipe over the table moves the table columns, without inertia
 - Commands go to today, to the selected task (the collapsed row it is inside when its row is not shown), and to the start and the end of the whole schedule, leaving 2 days (2 hours in the hour precision) before them. Another goes sideways to the start of the bar of the top task among the rows in view (those shown by half or more), and in the resource view to the first task of the top lane in view
 - The time at the left edge and the vertical position are states of the view. They can be passed as parameters, and an event reports when they change. By default the view starts 2 days before the start of all the tasks (2 days before today without tasks), at the top. A view drawn while it is hidden, such as in a closed dialog or another tab, goes there when it is shown. In the hour precision, it starts 2 hours before the start of all the tasks
+- When the layout goes to the table only and back, the timeline comes back at the time it showed, or at the one asked for in the meantime
+- A zoom or scroll command that the app calls together with another change (loading a plan, or changing a parameter of the view) works on what is drawn after the change. In a handler that has already awaited something, call `StateHasChanged` after changing a parameter and before the command, as Blazor draws by itself only at the first await and at the end. While fit all waits for that, a later move or `ScrollPosition` keeps the zoom of fit all and goes to its own place, and another zoom replaces it
 
 ### Off-screen indicators
 
@@ -687,7 +692,7 @@ In the hour precision, two more levels come above them
 - A click or a tap scrolls to the bar as going to the selected task does (its start 2 days, or 2 hours in the hour precision, from the left edge), without changing the selection and without a click event. A long press on touch does the same, and dragging from it pans. It takes no focus; from the keyboard, going to the selected task does the same
 - It hides while a bar is dragged, a task is drawn on the empty row, a dependency is created or reconnected, and while zooming, and it is not exported. It shows in a read-only view
 - The `ShowOffscreenIndicators` parameter turns it off (on by default). Its color and size are CSS variables (Colors), and its hit area is wider on touch
-- When rows linked to the active task by a dependency are wholly above or below the visible rows, a ▲ shows at the top edge or a ▼ at the bottom edge of the timeline, one at each edge, with the number of the rows when there are two or more. The active task counts too when its own row is out of view. A row inside a collapsed group counts as the row of the group, a collapsed active group counts the dependencies of the tasks inside, and rows hidden by the filter do not count
+- When rows linked to the active task by a dependency are wholly above or below the visible rows, a ▲ shows at the top edge or a ▼ at the bottom edge of the timeline, one at each edge, with the number of the rows when there are two or more. The active task counts too when its own row is out of view. A row inside a collapsed group counts as the row of the group and a row under a closed heading as the heading, a collapsed active group counts the dependencies of the tasks inside, and rows hidden by the filter do not count
 - The ▲ or ▼ is where the line of the nearest row crosses the edge, and keeps to the corner when that place is out of view to the side. Hovering shows the names of the tasks from the nearest, up to 10. A click, a tap or a long press goes to the nearest row and its bar, placed as for ◀ and ▶, without changing the selection
 - ▲ and ▼ follow `ShowOffscreenIndicators` too, hide at the same times as ◀ and ▶, and do not show with the dependency lines off, in the resource view or in the export
 
@@ -714,7 +719,7 @@ In the hour precision, two more levels come above them
 - Only whole days are hidden. In the hour precision, the non-working hours of a working day stay and are shaded. The days are those of the project calendar, so the days off of a task in its own calendar stay and are shaded in its row, and its work on hidden days is not seen
 - Dragging counts the shown days: one day to the right of a Friday is Monday. A bar on a hidden day goes to the next working day with one step to the right, and to the one before with one step to the left
 - A week in the header is as wide as its shown days, so the tiers of weeks and longer change at widths of a day that are wider in the same ratio (7 to 5 with the default calendar)
-- When it is switched or the project calendar changes, the day at the left edge stays
+- When it is switched or the project calendar changes, the day at the left edge stays, wherever the view is. Another plan and a scroll position given together with a calendar are shown at their own place
 
 ### Today and the status date
 

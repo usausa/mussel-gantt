@@ -73,7 +73,7 @@ public sealed partial class MusselGanttView
             builder.CloseElement();
         }
 
-        if (ShowDependencies && !ByResource)
+        if (LinkIndicatorsShown)
         {
             builder.OpenComponent<GanttLinkIndicators>(6);
             builder.AddComponentParameter(7, nameof(GanttLinkIndicators.Ends), linkEndsText ??= LinkEnds);
@@ -109,7 +109,9 @@ public sealed partial class MusselGanttView
 
     private GanttLinkIndicators? linkIndicators;
 
-    private ((RowLayout Layout, TimeAxis Axis, bool Hourly, int RowHeight, bool SingleDayBars, double BarHeight, string Id) Key, string? Text)? linkEnds;
+    private bool LinkIndicatorsShown => ShowDependencies && ShowOffscreenIndicators && ShowsTimeline && !ByResource;
+
+    private ((RowLayout Layout, TimeAxis Axis, bool Hourly, int RowHeight, bool SingleDayBars, double BarHeight, CultureInfo UICulture, string Id) Key, string? Text)? linkEnds;
 
     private readonly Kept<(object Rows, int First, int Last, double Left, double Right, int RowHeight), string> rowLines = new();
 
@@ -586,7 +588,7 @@ public sealed partial class MusselGanttView
         if (ShowDependencies && (frame.Blocks.Items.Count > 0))
         {
             var above = frame.Blocks.Above;
-            var crossing = above.Routes.Set(new LineKey(above.Lines, lineStamp, null), LinesOf(above, [.. layout.LinksCrossing(frame.FirstRow)]));
+            var crossing = above.Routes.Set(new LineKey(above.Lines, lineStamp, layout.Options, null), LinesOf(above, [.. layout.LinksCrossing(frame.FirstRow)]));
             builder.OpenComponent<GanttLinkBlock>(7);
             builder.AddComponentParameter(8, nameof(GanttLinkBlock.Items), LinkItems(above, crossing, frame, left, right));
             builder.CloseComponent();
@@ -667,7 +669,7 @@ public sealed partial class MusselGanttView
 
     private LineItem[] LinesOf(RowBlock block)
     {
-        var key = new LineKey(block.Lines, lineStamp, showCriticalPath || (DependencyClass is not null) ? colors : null);
+        var key = new LineKey(block.Lines, lineStamp, layout.Options, showCriticalPath || (DependencyClass is not null) ? colors : null);
         return block.Routes.Has(key)
             ? block.Routes.Value!
             : block.Routes.Set(key, LinesOf(block, layout.LinksStartingIn(block.First, block.Last)));
@@ -755,7 +757,7 @@ public sealed partial class MusselGanttView
             return null;
         }
 
-        var key = (layout, Axis, Hourly, RowHeight, SingleDayBars, barHeight, id);
+        var key = (layout, Axis, Hourly, RowHeight, SingleDayBars, barHeight, uiCulture, id);
         if ((linkEnds is not { } kept) || (kept.Key != key))
         {
             kept = (key, CreateLinkEnds(id));
@@ -812,8 +814,14 @@ public sealed partial class MusselGanttView
         return RouteOf(link, from, to, RowTop(layout.AnchorOf(from)), RowTop(layout.AnchorOf(to)));
     }
 
-    private ScriptLinkEnd EndAt(int index, string? path) =>
-        new(index, Math.Round(EndX(snapshot, layout[index], false), 2), snapshot.Tasks[layout[index]].Name, path);
+    private ScriptLinkEnd EndAt(int index, string? path)
+    {
+        var row = layout[index];
+        var (left, name) = row == RowLayout.GroupRow
+            ? (HeadingBar(index).Left, HeadingText(layout.GroupAt(index)!))
+            : (EndX(snapshot, row, false), snapshot.Tasks[row].Name);
+        return new ScriptLinkEnd(index, Math.Round(left, 2), name, path);
+    }
 
     private LinkData CreateLink(GanttLink link, int from, int to, LineInputs inputs, string? names)
     {

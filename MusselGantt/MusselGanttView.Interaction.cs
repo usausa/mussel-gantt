@@ -424,7 +424,7 @@ public sealed partial class MusselGanttView
         {
             StateHasChanged();
         }
-        else
+        else if (LinkIndicatorsShown)
         {
             linkIndicators?.Refresh();
         }

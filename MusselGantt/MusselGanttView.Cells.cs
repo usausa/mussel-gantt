@@ -50,7 +50,7 @@ public sealed partial class MusselGanttView
         {
             var target = row + i;
             var taskId = (target < layout.Count) && (layout[target] >= 0) ? snapshot.Tasks[layout[target]].Id : null;
-            if ((taskId is null) && (ByResource || ((target < layout.Count) && (layout[target] == RowLayout.TotalRow))))
+            if ((taskId is null) && (ByResource || ((target < layout.Count) && (layout[target] != RowLayout.EmptyRow))))
             {
                 continue;
             }

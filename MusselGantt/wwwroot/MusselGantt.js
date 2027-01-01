@@ -2192,7 +2192,7 @@ export function attach(root, dotnet, options, initial) {
     return {
         dispose: () => view.dispose(),
         setState: state => view.setState(state),
-        setCalendar: calendar => view.setCalendar(calendar),
+        setCalendar: (calendar, stamp) => view.setCalendar(calendar, stamp),
         setTaskCalendars: calendars => view.setTaskCalendars(calendars),
         setTexts: texts => view.setTexts(texts),
         setCommands: commands => view.setCommands(commands),
@@ -2207,7 +2207,8 @@ export function attach(root, dotnet, options, initial) {
         writeClipboard: text => view.writeClipboard(text),
         openDependency: info => view.openDependency(info),
         zoomCommand: name => view.zoomCommand(name),
-        reveal: (day, row, end) => view.reveal(day, row, end),
+        zoomToFit: (start, finish, stamp) => view.zoomToFit({ start, finish, stamp }),
+        reveal: (day, row, end, stamp) => view.reveal({ x: axis => axis.x(day), row, end, stamp }),
         visibleUnits: () => view.visibleUnits(),
         visibleDays: () => view.visibleDays(),
         exportGantt: exportOptions => view.exportGantt(exportOptions),
@@ -2317,6 +2318,7 @@ export class GanttView {
         this.listeners = [];
         this.calendar = createCalendar(initial.calendar);
         this.timeCalendar = createTimeCalendar(initial.calendar);
+        this.calendarStamp = String(initial.calendarStamp);
         this.axis = this.axisOf(root.dataset);
         this.setTaskCalendars(initial.taskCalendars);
         this.texts = initial.texts;
@@ -2364,7 +2366,14 @@ export class GanttView {
         this.textSize = BaseTextSize;
         this.barHeight = BarRatio;
         this.top = 0;
+        this.left = 0;
+        this.early = null;
+        this.asked = [];
+        this.parked = null;
+        this.placed = root.dataset.place;
+        this.timeline = this.hasTimeline();
         this.settled = null;
+        this.settledWidth = 0;
         this.unsettled = false;
         this.linkEnds = null;
         this.anchor = root.dataset.anchor;
@@ -2378,13 +2387,7 @@ export class GanttView {
             }
         });
         this.observer.observe(root, { attributes: true, attributeFilter: ['data-render', 'data-links'], subtree: true });
-        this.resizer = new ResizeObserver(() => {
-            this.measureText();
-            this.layout();
-            this.followTarget();
-            this.request();
-            this.placeIndicators();
-        });
+        this.resizer = new ResizeObserver(() => this.resized());
         this.resizer.observe(this.scroller);
         this.listen(this.scroller, 'scroll', () => this.scrolled(), { passive: true });
         this.listen(this.scroller, 'wheel', e => this.wheel(e), { passive: false });
@@ -2567,10 +2570,29 @@ export class GanttView {
         this.refreshExternal();
     }
 
-    setCalendar(info) {
+    setCalendar(info, stamp) {
         this.calendar = createCalendar(info);
         this.timeCalendar = createTimeCalendar(info);
         this.calendarInfo = info;
+        this.calendarStamp = String(stamp);
+        if (this.root.dataset.hidesOffDays) {
+            this.place();
+            this.scrolled();
+        }
+    }
+
+    awaitsCalendar() {
+        const { hidesOffDays, calendarStamp } = this.root.dataset;
+        return Boolean(hidesOffDays) && (calendarStamp !== this.calendarStamp);
+    }
+
+    isPlaced(stamp) {
+        const { place, scroll } = this.root.dataset;
+        return (place === this.placed) && (scroll === this.target) && (stamp <= Number(place)) && !this.awaitsCalendar();
+    }
+
+    hasTimeline() {
+        return (this.scroller.clientWidth > 0) && Boolean(this.part('body'));
     }
 
     setTaskCalendars(calendars) {
@@ -2645,7 +2667,7 @@ export class GanttView {
         return visibleRange({
             top: this.scroller.scrollTop,
             height: Math.max(0, this.scroller.clientHeight - (d.rowHeight * 2)),
-            left: this.scroller.scrollLeft,
+            left: this.timeline ? this.scroller.scrollLeft : this.left,
             width: Math.max(0, this.scroller.clientWidth - this.tableWidth()),
             rowHeight: d.rowHeight,
             dayWidth: d.dayWidth,
@@ -2673,6 +2695,10 @@ export class GanttView {
 
     scrolled() {
         this.top = this.scroller.scrollTop;
+        if (this.timeline) {
+            this.left = this.scrolledLeft();
+        }
+
         if (!this.frame) {
             this.frame = requestAnimationFrame(() => {
                 this.frame = 0;
@@ -2690,17 +2716,33 @@ export class GanttView {
         this.settleScroll();
     }
 
+    scrolledLeft() {
+        const { scrollLeft } = this.scroller;
+        return Math.abs(scrollLeft - this.left) * (globalThis.devicePixelRatio || 1) < 1 ? Math.max(0, this.left) : scrollLeft;
+    }
+
     settleScroll() {
         clearTimeout(this.scrollTimer);
         this.scrollTimer = setTimeout(() => {
+            if (this.awaitsCalendar()) {
+                return;
+            }
+
+            if (this.scroller.clientWidth === 0) {
+                this.unsettled = true;
+                return;
+            }
+
             const d = this.data();
-            const left = d.axis.at(this.scroller.scrollLeft);
+            const left = d.axis.at(this.timeline ? this.scrolledLeft() : this.left);
             this.unsettled = !!(this.drag || this.linking || this.external || this.zoom);
             let shown = 0;
-            if (!this.unsettled) {
+            if (this.timeline && !this.unsettled) {
                 const width = Math.max(0, this.scroller.clientWidth - this.tableWidth());
-                shown = Math.abs(d.axis.x(left) - d.axis.x(this.settled)) < 1 ? 0 : d.axis.at(this.scroller.scrollLeft + width) - left;
+                const kept = (d.axis.dayWidth === this.settledWidth) && (Math.abs(d.axis.x(left) - d.axis.x(this.settled)) < 1);
+                shown = kept ? 0 : d.axis.at(this.scroller.scrollLeft + width) - left;
                 this.settled = left;
+                this.settledWidth = d.axis.dayWidth;
             }
 
             this.call('ScrolledAsync', d.origin, left - d.origin, this.scroller.scrollTop, shown);
@@ -2715,21 +2757,63 @@ export class GanttView {
 
     followTarget() {
         const target = this.root.dataset.scroll;
-        if ((target === this.target) || (this.scroller.clientWidth === 0)) {
+        if ((target === this.target) || (this.scroller.clientWidth === 0) || this.awaitsCalendar()) {
             return;
         }
 
         this.target = target;
-        const [, x, top] = target.split(' ').map(Number);
-        this.scroller.scrollLeft = x;
+        this.parked = null;
+        const [, day, top] = target.split(' ').map(Number);
+        this.goLeft(this.data().axis.x(day));
         this.scroller.scrollTop = top;
     }
 
-    reveal(x, row, end) {
+    reveal(target) {
+        this.parked = null;
+        this.ask({ ...target, run: x => this.show(x) });
+    }
+
+    ask(target) {
+        const { fits } = target;
+        this.asked = [...this.asked.filter(x => x.fits !== fits), target];
+        this.runAsked();
+    }
+
+    runAsked() {
+        this.checkAsked();
+        while (this.asked.length > 0) {
+            const [target] = this.asked;
+            if ((this.scroller.clientWidth === 0) || !this.isPlaced(target.stamp) || (target.fits && this.zoom)) {
+                return;
+            }
+
+            this.asked.shift();
+            target.run(target);
+        }
+    }
+
+    checkAsked() {
+        const { place, scroll } = this.root.dataset;
+        this.asked = this.asked.filter(x => {
+            if (x.stamp > Number(place)) {
+                return true;
+            }
+
+            x.scroll ??= scroll;
+            x.passed ||= x.scroll !== scroll;
+            return x.fits || !x.passed;
+        });
+    }
+
+    show(target) {
         const d = this.data();
-        const width = Math.max(0, this.scroller.clientWidth - this.tableWidth());
-        const margin = this.state.hourly ? d.dayWidth / 12 : 2 * d.dayWidth;
-        this.scroller.scrollLeft = end ? x - width + margin : x - margin;
+        if (this.timeline) {
+            this.revealLeft(target, d);
+        } else {
+            this.parked = target;
+        }
+
+        const { row } = target;
         if (row >= 0) {
             const height = Math.max(0, this.scroller.clientHeight - (d.rowHeight * 2));
             const top = this.rowTop(row, d);
@@ -2742,6 +2826,12 @@ export class GanttView {
         }
 
         this.request();
+    }
+
+    revealLeft({ x, end }, d) {
+        const width = end ? Math.max(0, this.scroller.clientWidth - this.tableWidth()) : 0;
+        const margin = this.state.hourly ? d.dayWidth / 12 : 2 * d.dayWidth;
+        this.goLeft(end ? x(d.axis) - width + margin : x(d.axis) - margin, width);
     }
 
     placeIndicators() {
@@ -2829,20 +2919,48 @@ export class GanttView {
         }
 
         this.measureText();
-        const d = this.data();
         this.requested = null;
+        this.place();
+    }
+
+    resized() {
+        this.measureText();
+        this.layout();
+        if ((this.asked.length > 0) || (this.hasTimeline() !== this.timeline)) {
+            this.place();
+        } else {
+            this.followTarget();
+        }
+
+        this.settleAgain();
+        this.request();
+        this.placeIndicators();
+    }
+
+    place() {
+        const d = this.data();
         const zoom = this.zoom;
         if (zoom?.sent && (Math.abs(d.dayWidth - zoom.width) < 0.01)) {
             this.endZoom();
-            this.scroller.scrollLeft = (zoom.anchor * d.dayWidth) + d.axis.x(zoom.origin) - zoom.offset;
-        } else if (d.axis.shown !== this.axis.shown) {
-            const left = this.scroller.scrollLeft;
-            this.slide(d.axis.x(this.axis.at(left)) - left);
-        } else if (d.origin !== this.axis.origin) {
-            this.slide(d.axis.x(this.axis.origin));
+            this.landZoom(zoom, d.axis);
+            this.settleScroll();
         }
 
-        this.axis = d.axis;
+        const left = this.lastLeft();
+        const returned = !this.timeline && this.hasTimeline();
+        this.timeline = this.hasTimeline();
+        this.placed = this.root.dataset.place;
+        if (this.awaitsCalendar()) {
+            if (returned) {
+                this.moveLeft(left);
+            }
+
+            this.left = this.timeline ? this.scroller.scrollLeft : this.left;
+            this.early = { left, at: this.left };
+        } else {
+            this.keepPlace(d.axis, left, returned);
+        }
+
         const anchor = this.root.dataset.anchor;
         if (anchor && (anchor !== this.anchor)) {
             this.anchor = anchor;
@@ -2851,6 +2969,12 @@ export class GanttView {
         }
 
         this.followTarget();
+        this.runAsked();
+        if (this.parked && this.timeline && !this.awaitsCalendar()) {
+            this.revealLeft(this.parked, d);
+            this.parked = null;
+        }
+
         this.settleLive();
         if (this.root.dataset.layout !== this.layoutStamp) {
             this.layout();
@@ -2879,8 +3003,42 @@ export class GanttView {
         }
     }
 
-    slide(dx) {
-        this.scroller.scrollLeft += dx;
+    keepPlace(axis, left, returned) {
+        if (returned || this.early || (axis.shown !== this.axis.shown) || (axis.origin !== this.axis.origin) || (axis.dayWidth !== this.axis.dayWidth)) {
+            this.slide(left, axis.x(this.axis.at(left)) - left);
+            this.settleScroll();
+        }
+
+        this.axis = axis;
+        this.early = null;
+    }
+
+    lastLeft() {
+        const { scrollLeft, scrollWidth, clientWidth } = this.scroller;
+        const cut = !this.timeline || ((scrollLeft < this.left) && (scrollLeft >= scrollWidth - clientWidth - 1));
+        const left = cut ? this.left : this.scrolledLeft();
+        return this.early ? this.early.left + left - this.early.at : left;
+    }
+
+    moveLeft(x) {
+        this.left = x;
+        this.scroller.scrollLeft = x;
+        if (this.timeline) {
+            this.left = this.scrolledLeft();
+        }
+    }
+
+    goLeft(x, offset = 0) {
+        this.moveLeft(x);
+        if (this.zoom) {
+            this.zoom.axis = this.axis;
+            this.zoom.anchor = (x + offset) / this.axis.dayWidth;
+            this.zoom.offset = offset;
+        }
+    }
+
+    slide(left, dx) {
+        this.moveLeft(left + dx);
         if (this.press) {
             this.press.start.x += dx;
             this.press.scroll.left += dx;
@@ -2979,9 +3137,9 @@ export class GanttView {
         this.zoom = {
             base: d.dayWidth,
             scale: 1,
-            anchor: (this.scroller.scrollLeft + offset) / d.dayWidth,
+            axis: this.axis,
+            anchor: (this.lastLeft() + offset) / this.axis.dayWidth,
             offset,
-            origin: d.origin,
             timer: 0,
             sent: false,
             width: d.dayWidth
@@ -3009,37 +3167,56 @@ export class GanttView {
 
     scaleZoom(width) {
         const zoom = this.zoom;
-        const limited = Math.min(this.maxDayWidth(), Math.max(this.options.minDayWidth, width));
+        const limited = Math.min(this.state.maxDayWidth, Math.max(this.state.minDayWidth, width));
         zoom.scale = limited / zoom.base;
+        this.asked = this.asked.filter(x => !x.fits);
         this.applyZoom();
     }
 
     zoomCommand(name) {
+        if (name === 'ZoomToFit') {
+            this.zoomToFit(this.plan());
+            return;
+        }
+
         if (this.zoom || !this.part('body')) {
             return;
         }
 
         const d = this.data();
-        const width = Math.max(1, this.scroller.clientWidth - this.tableWidth());
-        if (name === 'ZoomToFit') {
-            const hourly = Boolean(this.state.hourly);
-            const start = Number(this.root.dataset.projectStart) / (hourly ? DayMinutes : 1);
-            const finish = Number(this.root.dataset.projectFinish) / (hourly ? DayMinutes : 1);
-            const from = d.axis.x(start) / d.dayWidth;
-            const days = (d.axis.x(hourly ? finish : finish + 1) / d.dayWidth) - from;
-            const pad = hourly ? Math.max(1 / 24, days / 20) : 1;
-            const target = Math.min(this.maxDayWidth(), Math.max(this.options.minDayWidth, width / (days + (2 * pad))));
-            const zoom = this.beginZoom(0);
-            zoom.anchor = from - pad;
-            zoom.offset = 0;
-            this.scaleZoom(target);
-            this.settleZoom(true);
+        const target = name === 'ZoomIn' ? d.dayWidth * KeyZoomStep : name === 'ZoomOut' ? d.dayWidth / KeyZoomStep : this.state.defaultDayWidth;
+        this.beginZoom(0);
+        this.scaleZoom(target);
+        this.settleZoom(true);
+    }
+
+    zoomToFit(plan) {
+        this.ask({ ...plan, fits: true, run: x => this.fit(x) });
+    }
+
+    plan() {
+        const { projectStart, projectFinish, place } = this.root.dataset;
+        const [start, finish] = this.state.hourly ? [projectStart / DayMinutes, projectFinish / DayMinutes] : [Number(projectStart), Number(projectFinish) + 1];
+        return { start, finish, stamp: Number(place) };
+    }
+
+    fit({ start, finish, passed }) {
+        if (!this.part('body')) {
             return;
         }
 
-        const target = name === 'ZoomIn' ? d.dayWidth * KeyZoomStep : name === 'ZoomOut' ? d.dayWidth / KeyZoomStep : this.options.defaultDayWidth;
-        this.beginZoom(width / 2);
-        this.scaleZoom(target);
+        const d = this.data();
+        const width = Math.max(1, this.scroller.clientWidth - this.tableWidth());
+        const from = d.axis.x(start) / d.dayWidth;
+        const days = (d.axis.x(finish) / d.dayWidth) - from;
+        const pad = this.state.hourly ? Math.max(1 / 24, days / 20) : 1;
+        const zoom = this.beginZoom(0);
+        if (!passed) {
+            zoom.axis = d.axis;
+            zoom.anchor = from - pad;
+        }
+
+        this.scaleZoom(width / (days + (2 * pad)));
         this.settleZoom(true);
     }
 
@@ -3060,10 +3237,6 @@ export class GanttView {
         this.scroller.classList.toggle('mussel-gantt-hide-upper', hidden.upper);
     }
 
-    maxDayWidth() {
-        return this.state.maxDayWidth || this.options.maxDayWidth;
-    }
-
     settleZoom(force) {
         const zoom = this.zoom;
         if (!zoom) {
@@ -3073,12 +3246,14 @@ export class GanttView {
         const width = zoom.base * zoom.scale;
         if ((Math.abs(zoom.scale - 1) < 1e-6) && !force) {
             this.endZoom();
+            this.runAsked();
             return;
         }
 
         if (Math.abs(zoom.scale - 1) < 1e-6) {
             this.endZoom();
-            this.scroller.scrollLeft = (zoom.anchor * zoom.base) - zoom.offset;
+            this.landZoom(zoom, this.data().axis);
+            this.early = this.awaitsCalendar() ? this.early : null;
             return;
         }
 
@@ -3089,7 +3264,7 @@ export class GanttView {
         const days = last - first + 1;
         zoom.sent = true;
         zoom.width = Math.round(width * 100) / 100;
-        this.call('ZoomAsync', zoom.origin, width, Math.max(0, first - days), last + days).then(applied => {
+        this.call('ZoomAsync', zoom.axis.origin, width, Math.max(0, first - days), last + days).then(applied => {
             if ((this.zoom !== zoom) || (typeof applied !== 'number')) {
                 return;
             }
@@ -3099,6 +3274,14 @@ export class GanttView {
                 this.rendered();
             }
         });
+    }
+
+    landZoom({ axis, anchor, offset }, next) {
+        const same = (axis.origin === next.origin) && (axis.shown === next.shown);
+        this.axis = same ? next : createAxis(axis.origin, next.dayWidth, axis.shown);
+        const left = (anchor * next.dayWidth) - offset;
+        this.moveLeft(left);
+        this.early = { left, at: this.left };
     }
 
     endZoom() {
@@ -4245,7 +4428,7 @@ export class GanttView {
                 this.runCommand(this.command('Delete'));
                 return;
             case 'indicator':
-                this.reveal(hit.left, hit.row, false);
+                this.reveal({ x: () => hit.left, row: hit.row, end: false, stamp: 0 });
                 return;
             default:
                 this.clearLinks();

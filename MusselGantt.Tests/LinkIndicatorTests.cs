@@ -2,6 +2,8 @@ namespace MusselGantt;
 
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Components;
+
 using MusselGantt.Internal;
 
 using static MusselGantt.ViewTestData;
@@ -91,12 +93,112 @@ public sealed class LinkIndicatorTests : BunitContext
     }
 
     [Fact]
+    public async Task ATaskUnderAClosedHeadingIsShownAtTheHeading()
+    {
+        var gantt = Create(
+            [
+                Task("a", Nov(4), Nov(5)) with { Notes = "blue" },
+                Task("b", Nov(2), Nov(3)) with { Notes = "blue" },
+                Task("c", Nov(9), Nov(10)) with { Notes = "red" },
+                Task("d", Nov(11), Nov(12))
+            ],
+            [Link("a", "c"), Link("c", "d")]);
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.GroupBy, static x => x.Notes));
+        var axis = view.Instance.Axis;
+        await Select(view, "c");
+        Assert.Equal([(1, Left(axis, 4), "a"), (6, Left(axis, 11), "d")], Links(view)!.Value.GetProperty("others").EnumerateArray().Select(Read));
+
+        await view.InvokeAsync(() => view.Instance.OnToggleGroupAsync("blue"));
+
+        Assert.Equal((2, Left(axis, 9), "c"), Read(Links(view)!.Value.GetProperty("active")));
+        Assert.Equal([(0, Left(axis, 2), "blue"), (4, Left(axis, 11), "d")], Links(view)!.Value.GetProperty("others").EnumerateArray().Select(Read));
+
+        await view.InvokeAsync(() => view.Instance.OnToggleGroupAsync(string.Empty));
+
+        Assert.Equal([(0, Left(axis, 2), "blue"), (3, Left(axis, 11), "(None)")], Links(view)!.Value.GetProperty("others").EnumerateArray().Select(Read));
+
+        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ja-JP");
+        try
+        {
+            view.Render();
+
+            Assert.Equal(["blue", "(なし)"], Names(view));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+
+        view.Render();
+        await view.InvokeAsync(() => view.Instance.OnToggleGroupAsync("red"));
+
+        Assert.True((Links(view) is not { } ends) || (Read(ends.GetProperty("active")) == (1, Left(axis, 9), "red")));
+    }
+
+    [Fact]
     public async Task TheSettingsThatHideTheLinksOrTheIndicatorsHideTheseToo()
     {
         Assert.Empty((await SelectedAsync(static parameters => parameters.Add(static p => p.ShowDependencies, false))).FindAll(".mussel-gantt-link-indicators"));
         Assert.Empty((await SelectedAsync(static parameters => parameters.Add(static p => p.ShowOffscreenIndicators, false))).FindAll(".mussel-gantt-link-indicators"));
         Assert.Empty((await SelectedAsync(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources))).FindAll(".mussel-gantt-link-indicators"));
         Assert.NotNull(Links(await SelectedAsync(static parameters => parameters.Add(static p => p.ReadOnly, true))));
+    }
+
+    [Fact]
+    public async Task ATaskIsSelectedWhileItsResourceIsClosedAfterTheTasksWereShown()
+    {
+        var gantt = Many();
+        gantt.Add(new GanttResource { Id = "p1", Name = "Aoki" });
+        gantt.Replace(gantt.Find("t20")! with { Assignments = [new GanttAssignment("p1")] });
+        gantt.Replace(gantt.Find("t45")! with { Assignments = [new GanttAssignment("p1")] });
+        var view = RenderView(gantt);
+        await Select(view, "t2");
+        view.Render(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources).Add(static p => p.CollapsedResourceIds, ["p1"]));
+
+        await Select(view, "t20");
+
+        Assert.Equal("t20", view.Instance.Selection.ActiveTaskId);
+        Assert.Empty(view.FindAll(".mussel-gantt-link-indicators"));
+
+        view.Render(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Tasks));
+        Assert.Equal(["t2", "t45"], Names(view));
+
+        await Select(view, "t2");
+        Assert.Equal(["t20"], Names(view));
+    }
+
+    [Fact]
+    public async Task TheLinkedRowsAreNotReadWhileTheyAreHidden()
+    {
+        await AssertNotRead(static parameters => parameters.Add(static p => p.ShowDependencies, false));
+        await AssertNotRead(static parameters => parameters.Add(static p => p.ShowOffscreenIndicators, false));
+        await AssertNotRead(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Resources));
+        await AssertNotRead(static parameters => parameters.Add(static p => p.Layout, GanttLayout.Table));
+    }
+
+    private async Task AssertNotRead(Action<ComponentParameterCollectionBuilder<MusselGanttView>> hide)
+    {
+        var view = RenderView(Many());
+        var reads = 0;
+        var indicators = view.FindComponent<GanttLinkIndicators>().Instance;
+        await view.InvokeAsync(() => indicators.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(GanttLinkIndicators.Ends)] = new Func<string?>(() =>
+            {
+                reads++;
+                return null;
+            })
+        }))).ConfigureAwait(true);
+        reads = 0;
+        await Select(view, "t2").ConfigureAwait(true);
+        Assert.Equal(1, reads);
+
+        view.Render(hide);
+        reads = 0;
+        await Select(view, "t20").ConfigureAwait(true);
+
+        Assert.Equal(0, reads);
     }
 
     private static string Left(TimeAxis axis, int day) => Svg.Number(axis.X(Nov(day)));

@@ -12,7 +12,7 @@ internal readonly record struct IndicatorKey(object Rows, object Stamp, BarRowDa
 
 internal readonly record struct BandKey(object Rows, object Stamp, double Left, double Right, int RowHeight);
 
-internal readonly record struct LineKey(object Lines, object Stamp, object? Colors);
+internal readonly record struct LineKey(object Lines, object Stamp, RowOptions Options, object? Colors);
 
 internal readonly record struct LinkKey(LineItem[] Lines, double Left, double Right, LinkMarkers Markers, TaskPathView? Path);
 

@@ -97,6 +97,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private string? scrollTarget;
 
+    private (TimeAxis Axis, int Rows, string? Tall) placeKey;
+
+    private int placeStamp;
+
     private GanttSnapshot snapshot = GanttSnapshot.Empty;
 
     private RowLayout layout = new(GanttSnapshot.Empty, new RowOptions([]));
@@ -737,6 +741,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             if ((ScrollPosition is { } requested) && (requested != reportedPosition))
             {
                 startPosition = requested;
+                reportedPosition = null;
                 firstDate = null;
                 lastDate = null;
             }
@@ -880,6 +885,12 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
         PlaceAnchor();
         snapshot = current;
+        if (!ReferenceEquals(current.Work, shownCalendar))
+        {
+            shownCalendar = current.Work;
+            calendarStamp++;
+        }
+
         progressAsOf = ProgressDate == GanttProgressDate.Today ? current.Work.DayEnd(PreviousDay(today)) : current.StatusDate;
         if ((columnsKey is not { } shown) || !ReferenceEquals(shown.Columns, columns) || (shown.Frozen != frozenColumns))
         {
@@ -896,6 +907,12 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         }
 
         Axis = CreateAxis(current);
+        if (placeKey != (Axis, rowStamp, TallRows))
+        {
+            placeKey = (Axis, rowStamp, TallRows);
+            placeStamp++;
+        }
+
         band = TimeScale.Band(Axis.DayWidth, textSize, Hourly, Axis.WeekDays);
         if ((firstDate is null) || (lastDate is null))
         {
@@ -909,7 +926,7 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             LastRow = top + AssumedRows;
             shownPosition = position;
             scrollCount++;
-            scrollTarget = String.Create(CultureInfo.InvariantCulture, $"{scrollCount} {Axis.X(position.Date)} {position.Top}");
+            scrollTarget = String.Create(CultureInfo.InvariantCulture, $"{scrollCount} {TimePlace.Days(position.Date)} {position.Top}");
         }
 
         blocks.MoveTo(layout, RenderFirst, layout.Count == 0 ? -1 : RenderLast, sameRows, differing, keepsOthers);

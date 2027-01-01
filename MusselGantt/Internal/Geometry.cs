@@ -41,11 +41,17 @@ internal readonly record struct TimePlace(TimeAxis Axis, bool Hourly)
 
     public static long Minutes(DateTime time) => time.Ticks / TimeSpan.TicksPerMinute;
 
+    public static double Days(DateTime time) => time.Ticks / (double)TimeSpan.TicksPerDay;
+
     public double Start(DateTime time, bool end = false) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time, end));
 
     public double Finish(DateTime start, DateTime finish) => Hourly ? Axis.X(finish) : Axis.XEnd(Dates.FinishDay(start, finish));
 
     public double End(DateTime time) => Hourly ? Axis.X(time) : Axis.XEnd(Dates.EndDay(time));
+
+    public double StartDay(DateTime time) => Hourly ? Days(time) : Dates.Day(time).DayNumber;
+
+    public double EndDay(DateTime time) => Hourly ? Days(time) : Dates.EndDay(time).DayNumber + 1;
 
     public double Point(DateTime time, bool end = false) => Hourly ? Axis.X(time) : Center(Dates.Day(time, end));
 

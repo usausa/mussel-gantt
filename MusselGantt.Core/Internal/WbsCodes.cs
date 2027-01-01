@@ -26,9 +26,6 @@ internal static class WbsCodes
     public static int Find(SnapshotIndex index, GanttWbsFormat format, string code) =>
         code.StartsWith(format.Prefix, StringComparison.OrdinalIgnoreCase) ? FindUnder(index, format, TaskTable.Root, 0, code.AsSpan(format.Prefix.Length)) : -1;
 
-    public static GanttWbsFormat Convert(GanttWbsFormat format, Func<string, string> convert) =>
-        new() { Prefix = convert(format.Prefix), Levels = [.. format.Levels.Select(x => x with { Separator = convert(x.Separator) })] };
-
     private static GanttWbsLevel LevelOf(GanttWbsFormat format, int level) => format.Levels.Count == 0 ? Plain : format.Levels[Math.Min(level, format.Levels.Count - 1)];
 
     private static int FindUnder(SnapshotIndex index, GanttWbsFormat format, int parent, int depth, ReadOnlySpan<char> code)

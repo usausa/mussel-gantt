@@ -161,6 +161,8 @@ public sealed class GanttCommand
 
     internal bool Local { get; init; }
 
+    internal bool Places { get; init; }
+
     internal Func<string, string>? DefaultName { get; init; }
 
     internal Func<GanttCommandContext, Task>? Replacement { get; set; }
@@ -260,7 +262,15 @@ public sealed class GanttCommandRegistry
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public Task ExecuteAsync(string name, object? argument = null) => ExecuteCoreAsync(name, null, argument);
+    public async Task ExecuteAsync(string name, object? argument = null)
+    {
+        if (TryGet(name, out var command) && command.Places)
+        {
+            await Task.Yield();
+        }
+
+        await ExecuteCoreAsync(name, null, argument).ConfigureAwait(true);
+    }
 
     internal Task ExecuteForSelectionAsync(string name, GanttSelection selection, object? argument) => ExecuteCoreAsync(name, selection, argument);
 

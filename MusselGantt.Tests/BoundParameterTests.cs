@@ -126,7 +126,7 @@ public sealed class BoundParameterTests : BunitContext
         var position = new GanttScrollPosition(At(Nov(2), 0), 0);
         var view = Bind<GanttScrollPosition>(Sample(), nameof(MusselGanttView.ScrollPosition), position, _ => position);
         var origin = view.Instance.Axis.Origin.DayNumber;
-        var place = $"{view.Instance.Axis.X(position.Date)} 0";
+        var place = $"{Nov(2).DayNumber} 0";
         Assert.Equal("1 " + place, view.Find(".mussel-gantt").GetAttribute("data-scroll"));
 
         await view.InvokeAsync(() => view.Instance.OnScrolledAsync(origin, 5.5, 56));

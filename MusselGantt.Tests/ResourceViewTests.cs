@@ -135,6 +135,22 @@ public sealed class ResourceViewTests : BunitContext
     }
 
     [Fact]
+    public void ThePlaceStampChangesWithTheHeightOfAStackedRow()
+    {
+        var gantt = Staffed();
+        var view = RenderView(gantt, static parameters => parameters.Add(static p => p.CollapsedResourceIds, ["p1"]));
+        var root = view.Find(".mussel-gantt");
+        var (rows, place) = (root.GetAttribute("data-row-stamp"), root.GetAttribute("data-place"));
+
+        view.InvokeAsync(() => gantt.Replace(gantt.Find("a")! with { Finish = F(Nov(3)) }));
+
+        root = view.Find(".mussel-gantt");
+        Assert.Null(root.GetAttribute("data-tall"));
+        Assert.Equal(rows, root.GetAttribute("data-row-stamp"));
+        Assert.NotEqual(place, root.GetAttribute("data-place"));
+    }
+
+    [Fact]
     public async Task CopyingWritesTheTasksInLanesToo()
     {
         var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
@@ -421,6 +437,24 @@ public sealed class ResourceViewTests : BunitContext
     }
 
     [Fact]
+    public void TheOverallocatedNamesFollowTheTimeRange()
+    {
+        var gantt = new Gantt();
+        gantt.Add(new GanttResource { Id = "r", Name = "Ray" });
+        gantt.Add(Task("a", Nov(2), Nov(3)) with { Assignments = [new GanttAssignment("r")] });
+        gantt.Add(Task("b", Nov(2), Nov(3)) with { Assignments = [new GanttAssignment("r")] });
+        var november = new GanttTimeRange(S(Nov(1)), S(Nov(30)));
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.TimeRange, november));
+        Assert.Single(view.FindAll(".mussel-gantt-table .mussel-gantt-overallocated"));
+
+        view.Render(static parameters => parameters.Add(static p => p.TimeRange, new GanttTimeRange(S(new DateOnly(2026, 12, 1)), S(new DateOnly(2026, 12, 30)))));
+        Assert.Empty(view.FindAll(".mussel-gantt-table .mussel-gantt-overallocated"));
+
+        view.Render(parameters => parameters.Add(static p => p.TimeRange, november));
+        Assert.Single(view.FindAll(".mussel-gantt-table .mussel-gantt-overallocated"));
+    }
+
+    [Fact]
     public async Task TheExportJudgesTheOverallocationOverTheExportedDays()
     {
         var controller = JSInterop.SetupModule(MusselGanttView.ModulePath).SetupModule("attach", static _ => true);
@@ -549,7 +583,7 @@ public sealed class ResourceViewTests : BunitContext
 
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ScrollToFirstBar, null, null));
 
-        Assert.Equal(id is null ? [] : [[view.Instance.Axis.X(Dates.StartDay(gantt.Find(id)!)), -1, false]], controller.Invocations["reveal"].Select(static x => x.Arguments));
+        Assert.Equal(id is null ? [] : [[(double)Dates.StartDay(gantt.Find(id)!).DayNumber, -1, false, Int32.Parse(view.Find(".mussel-gantt").GetAttribute("data-place")!, CultureInfo.InvariantCulture)]], controller.Invocations["reveal"].Select(static x => x.Arguments));
     }
 
     private static Gantt Staffed()

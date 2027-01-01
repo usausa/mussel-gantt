@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using MusselGantt.Internal;
+
 using static MusselGantt.ViewTestData;
 
 using ViewParameters = Bunit.ComponentParameterCollectionBuilder<MusselGantt.MusselGanttView>;
@@ -456,6 +458,39 @@ public sealed partial class ContentParityTests : BunitContext
             await ReapplyAsync(view).ConfigureAwait(true);
             AssertSame(await NewContentAsync(gantt, collapsed, settings).ConfigureAwait(true), Content(view), $"{String.Join(' ', ids)} {settings.Count}");
         }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(200)]
+    public async Task TheLinesFollowTheFilterOfTheTasksInsideAClosedGroup(int between)
+    {
+        var gantt = Create([Task("p", Nov(2), Nov(2)), Task("a", Nov(2), Nov(3), "p"), Task("b", Nov(4), Nov(5), "p"), .. Enumerable.Range(0, between).Select(static x => Task($"t{x}", Nov(2), Nov(3))), Task("c", Nov(9), Nov(10))], [Link("a", "c")]);
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, ["p"], []));
+        await ShowEndAsync(view);
+        foreach (var setting in new[] { Set(static p => p.TaskFilter, static x => x.Id != "a"), Set(static p => p.TaskFilter, null) })
+        {
+            view.Render(setting);
+            await ShowEndAsync(view);
+
+            AssertSame(await NewContentAsync(gantt, ["p"], [setting], ShowEndAsync), Content(view), "filter");
+        }
+
+        Task ShowEndAsync(IRenderedComponent<MusselGanttView> target) =>
+            target.InvokeAsync(() => new GanttScriptBridge(target.Instance).SetWindow(target.Instance.Axis.Origin.DayNumber, between, between + 2, target.Instance.FirstDay, target.Instance.LastDay));
+    }
+
+    [Fact]
+    public async Task TheLinesFollowTheHeadingsOfTheTasksInsideClosedHeadings()
+    {
+        var gantt = Create([Task("a", Nov(2), Nov(3)), .. Enumerable.Range(0, 4).Select(static i => Task($"t{i}", Nov(4), Nov(5)) with { Notes = i < 2 ? "y" : "z" })], [Link("a", "t1")]);
+        Action<ViewParameters>[] settings = [Set(static p => p.GroupBy, static x => x.Notes), Set(static p => p.CollapsedGroups, [string.Empty, "y", "z"])];
+        var view = Render<MusselGanttView>(parameters => Apply(parameters, gantt, [], settings));
+
+        await view.InvokeAsync(() => gantt.Replace(gantt.Find("t1")! with { Notes = "z" }));
+        await ReapplyAsync(view);
+
+        AssertSame(await NewContentAsync(gantt, [], settings), Content(view), "headings");
     }
 
     private static GanttBaseline[] CreateBaselines(RandomEdits random, Gantt gantt) =>

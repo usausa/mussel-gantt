@@ -374,9 +374,8 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         var width = await sample.NumberAsync("day-width");
         var version = await sample.VersionAsync();
 
-        await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + (7 * width), shape[1] + (shape[3] / 2));
+        await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + (7 * width), shape[1] + (shape[3] / 2), "() => document.querySelectorAll(\".mussel-gantt-ghost[data-pending][data-id='data']\").length === 1");
 
-        await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending][data-id='data']")).ToHaveCountAsync(1);
         await sample.WaitForSettledAsync(version);
         Assert.Equal(NextWorkingDay(start + 7), await sample.DayAsync("data", "start"));
     }

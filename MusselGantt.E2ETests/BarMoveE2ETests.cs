@@ -96,14 +96,46 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync(X(shape) + (float)(5 * width), Y(shape), new() { Steps = 10 });
         await Expect(Shadow(sample, "prepare")).ToHaveCountAsync(1);
-        await sample.Mouse.UpAsync();
-
-        await sample.Page.WaitForFunctionAsync("() => ['fix', 'prepare'].every(id => document.querySelectorAll(`.mussel-gantt-ghost[data-pending][data-id='${id}']`).length === 1)");
+        await sample.ReleaseAsync("() => ['fix', 'prepare'].every(id => document.querySelectorAll(`.mussel-gantt-ghost[data-pending][data-id='${id}']`).length === 1)");
         await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
         await Expect(sample.Page.Locator(".mussel-gantt-dragging")).ToHaveCountAsync(0);
         Assert.Equal(fix, await sample.DayAsync("fix", "start"));
         Assert.Equal(prepare, await sample.DayAsync("prepare", "start"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task WaitModeLeavesTheConnectorsAndTheSelectedLineOnTheBarAfterTheMoveIsTaken(string mode)
+    {
+        var sample = await OpenAsync("?commit=wait", mode);
+        await sample.RevealAsync("fix");
+        var width = await sample.NumberAsync("day-width");
+        var line = await sample.LinkPointAsync("accept", "fix");
+        await sample.Mouse.ClickAsync((float)line[0], (float)line[1]);
+        var copy = sample.Page.Locator(".mussel-gantt-link-selected");
+        await Expect(copy).ToHaveCountAsync(1);
+        var before = await copy.GetAttributeAsync("d");
+
+        await DragToRightAsync(sample, await sample.ShapeAsync("fix"), 3 * width);
+
+        await Expect(copy).ToHaveCountAsync(1);
+        var path = await sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='accept'][data-to='fix']").GetAttributeAsync("d");
+        Assert.NotEqual(before, path);
+        Assert.Equal(path, await copy.GetAttributeAsync("d"));
+
+        var shape = await sample.ShapeAsync("fix");
+        await sample.Mouse.ClickAsync(X(shape), Y(shape));
+        var connectors = sample.Page.Locator(".mussel-gantt-connector");
+        await Expect(connectors).ToHaveCountAsync(2);
+
+        await DragToRightAsync(sample, shape, 3 * width);
+
+        await Expect(connectors).ToHaveCountAsync(2);
+        var moved = await sample.ShapeAsync("fix");
+        Assert.True(moved[0] > shape[0] + width);
+        var centers = await connectors.EvaluateAllAsync<double[]>("items => items.map(x => { const b = x.getBoundingClientRect(); return b.x + (b.width / 2); }).sort((a, b) => a - b)");
+        Assert.Equal([moved[0] - 10, moved[0] + moved[2] + 10], centers, Near);
     }
 
     [Theory]
@@ -255,6 +287,15 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Keyboard.UpAsync("Control").ConfigureAwait(true);
         await Expect(sample.Page.Locator(".mussel-gantt-bars .mussel-gantt-task.mussel-gantt-selected")).ToHaveCountAsync(2).ConfigureAwait(true);
         return await sample.VersionAsync().ConfigureAwait(true);
+    }
+
+    private static async Task DragToRightAsync(SamplePage sample, double[] shape, double dx)
+    {
+        var version = await sample.VersionAsync().ConfigureAwait(true);
+        await sample.DragAsync(X(shape), Y(shape), X(shape) + dx, Y(shape), "() => document.querySelector('.mussel-gantt-ghost[data-pending]')").ConfigureAwait(true);
+        await sample.WaitForSettledAsync(version).ConfigureAwait(true);
+        await sample.Page.WaitForTimeoutAsync(200).ConfigureAwait(true);
+        await sample.Mouse.MoveAsync(5, 5).ConfigureAwait(true);
     }
 
     private static ILocator Shadow(SamplePage sample, string id) =>

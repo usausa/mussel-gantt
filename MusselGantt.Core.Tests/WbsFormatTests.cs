@@ -23,7 +23,12 @@ public sealed class WbsFormatTests
         new() { Levels = [Two with { Separator = "-" }] },
         new() { Levels = [Upper with { Length = 2, Separator = "/" }, Lower with { Length = 3, Separator = "+" }, Two with { Separator = "::" }] },
         new() { Prefix = "FS", Levels = [Upper, Lower] },
-        new() { Prefix = "1.", Levels = [new() { Length = 99 }] }
+        new() { Prefix = "1.", Levels = [new() { Length = 99 }] },
+        new() { Prefix = "PRJ ", Levels = [Upper, Two] },
+        new() { Prefix = "工程\u3000", Levels = [Two with { Separator = "\u3000" }] },
+        new() { Levels = [new() { Separator = " " }] },
+        new() { Prefix = " \u3000P\u00A0", Levels = [Upper with { Separator = " - " }, Two with { Separator = " " }] },
+        new() { Prefix = " " }
     ];
 
     public static TheoryData<int> FormatIndexes => [.. Enumerable.Range(0, Formats.Length)];
@@ -93,7 +98,7 @@ public sealed class WbsFormatTests
     [Theory]
     [InlineData("9", GanttReasonKind.MissingTask, "9")]
     [InlineData("P-9.1FS+2d", GanttReasonKind.MissingTask, "P-9.1")]
-    [InlineData("1", GanttReasonKind.MissingTask, "1")]
+    [InlineData("P1", GanttReasonKind.MissingTask, "P1")]
     [InlineData("P-1XX+3y", GanttReasonKind.MissingTask, "P-1XX+3y")]
     [InlineData("P-01", GanttReasonKind.MissingTask, "P-01")]
     [InlineData("X-1", GanttReasonKind.MissingTask, "X")]
@@ -105,6 +110,43 @@ public sealed class WbsFormatTests
 
         Assert.Empty(dependencies);
         Assert.Equal((kind, argument), (reason!.Kind, Assert.Single(reason.Arguments)));
+    }
+
+    [Theory]
+    [MemberData(nameof(FormatIndexes))]
+    public void ThePrefixCanBeLeftOutOfThePredecessors(int index)
+    {
+        var format = Formats[index] with { Prefix = "P-" };
+        var snapshot = Tree().Snapshot;
+        var numbering = new TaskNumbering(GanttNumbering.Wbs, format);
+        foreach (var task in snapshot.Tasks.SkipLast(1))
+        {
+            var code = snapshot.GetWbsNumber(task.Id, format)![2..];
+            foreach (var (relation, type, lag) in new[] { (string.Empty, GanttDependencyType.FinishToStart, default(GanttLag)), ("SS+2d", GanttDependencyType.StartToStart, new(2)), ("FF-50%", GanttDependencyType.FinishToFinish, new(-50, GanttLagUnit.Percent)) })
+            {
+                var (read, reason) = TextFormats.ReadPredecessors(snapshot, "s", code.ToUpperInvariant() + relation, numbering, English);
+
+                Assert.True(reason is null, $"{code}{relation}: {reason}");
+                Assert.Equal((task.Id, type, lag), (Assert.Single(read).PredecessorId, read[0].Type, read[0].Lag));
+            }
+
+            Assert.Null(snapshot.FindByWbsNumber(code, format));
+        }
+    }
+
+    [Theory]
+    [InlineData("P", "t16")]
+    [InlineData("PA", "t1")]
+    [InlineData("PP", "t16")]
+    [InlineData("B", "t2")]
+    public void TheWholeCodeIsReadBeforeTheCodeWithoutThePrefix(string text, string expected)
+    {
+        var format = new GanttWbsFormat { Prefix = "P", Levels = [Upper] };
+        var snapshot = Create([.. Enumerable.Range(1, 20).Select(static x => Task($"t{x}", Nov(2), Nov(2)))]).Snapshot;
+
+        var (read, _) = TextFormats.ReadPredecessors(snapshot, "t20", text, new(GanttNumbering.Wbs, format), English);
+
+        Assert.Equal(expected, Assert.Single(read).PredecessorId);
     }
 
     [Theory]

@@ -1,5 +1,7 @@
 namespace MusselGantt;
 
+using MusselGantt.Internal;
+
 using static MusselGantt.TestData;
 
 public sealed class BackwardScheduleTests
@@ -196,6 +198,87 @@ public sealed class BackwardScheduleTests
         Assert.Equal((Nov(6), Nov(6)), DatesOf(gantt, "p"));
         Assert.Equal("s", Assert.Single(gantt.Snapshot.Violations).TaskId);
     }
+
+    [Theory]
+    [InlineData(11, 12, 6, 9)]
+    [InlineData(10, 11, 9, 10)]
+    [InlineData(9, 10, 9, 10)]
+    public void TasksMovedEarlierByAPredecessorPullTheirOtherPredecessorsAfterLoading(int start, int finish, int pulledStart, int pulledFinish)
+    {
+        var gantt = Loaded(Task("c", Nov(9), Nov(10)), Early("b", Nov(start), Nov(finish)), GanttDependencyType.FinishToStart);
+
+        gantt.Shift("x", -1);
+
+        Assert.Equal((Nov(3), Nov(4)), DatesOf(gantt, "x"));
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(pulledStart), Nov(pulledFinish)), DatesOf(gantt, "c"));
+        Assert.Equal((Nov(12), Nov(13)), DatesOf(gantt, "a"));
+    }
+
+    [Fact]
+    public void DisconnectedTasksPullTheirOtherPredecessorsAfterLoading()
+    {
+        var gantt = Loaded(Task("c", Nov(9), Nov(10)), Early("b", Nov(11), Nov(12)), GanttDependencyType.FinishToStart);
+
+        gantt.Disconnect("x", "b");
+
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(6), Nov(9)), DatesOf(gantt, "c"));
+        Assert.Empty(gantt.Snapshot.Violations);
+    }
+
+    [Fact]
+    public void PredecessorsPulledByATaskMovedAfterLoadingMatchTheWholeCalculation()
+    {
+        var gantt = Loaded(Task("c", Nov(11), Nov(12)), Early("b", Nov(11), Nov(12)), GanttDependencyType.FinishToFinish);
+        Assert.Equal(["a"], gantt.Snapshot.Violations.Select(static x => x.TaskId));
+
+        gantt.Shift("x", -1);
+
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "c"));
+        Assert.Empty(gantt.Snapshot.Violations);
+        var tasks = gantt.Snapshot.Tasks;
+        gantt.Reschedule();
+        Assert.Equal(tasks, gantt.Snapshot.Tasks);
+    }
+
+    [Fact]
+    public void TasksThatMoveWithinTheirPredecessorsLeaveOtherViolationsAfterLoading()
+    {
+        var plan = Unscheduled(
+            [Task("x", Nov(4), Nov(5)), Task("d", Nov(9), Nov(10)), Early("c", Nov(9), Nov(10)), Early("b", Nov(12), Nov(12))],
+            [Link("d", "c"), Link("c", "b"), Link("x", "b")]);
+        var gantt = new Gantt();
+        gantt.LoadJson(WithDirection(plan.Snapshot, GanttSchedulingDirection.Backward).ToJson());
+
+        gantt.Shift("x", -1);
+
+        Assert.Equal((Nov(11), Nov(11)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(9), Nov(10)), DatesOf(gantt, "c"));
+        Assert.Equal(["c"], gantt.Snapshot.Violations.Select(static x => x.TaskId));
+    }
+
+    private static Gantt Loaded(GanttTask predecessor, GanttTask early, GanttDependencyType type)
+    {
+        var plan = Unscheduled(
+            [Task("x", Nov(4), Nov(5)), predecessor, early, Task("a", Nov(12), Nov(13))],
+            [Link("x", "b"), Link("c", "b", type), Link("b", "a")]);
+        var gantt = new Gantt();
+        gantt.LoadJson(WithDirection(plan.Snapshot, GanttSchedulingDirection.Backward).ToJson());
+        return gantt;
+    }
+
+    private static Gantt WithDirection(GanttSnapshot snapshot, GanttSchedulingDirection direction)
+    {
+        var editor = new SnapshotEditor(snapshot, null) { Patching = true };
+        editor.SetSchedulingDirection(direction);
+        editor.Complete();
+        return new Gantt(editor.Build(1));
+    }
+
+    private static GanttTask Early(string id, DateOnly start, DateOnly finish) =>
+        Task(id, start, finish) with { Mode = GanttTaskMode.AsSoonAsPossible };
 
     private static GanttTask Late(string id, DateOnly start, DateOnly finish) =>
         Task(id, start, finish) with { Mode = GanttTaskMode.AsLateAsPossible };

@@ -7,6 +7,8 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 {
     private readonly ConcurrentQueue<string> events = new();
 
+    private readonly ConcurrentQueue<string> errors = new();
+
     private ICDPSession? touchSession;
 
     public IPage Page => page;
@@ -136,10 +138,28 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
 
     public async Task DragAsync(double fromX, double fromY, double toX, double toY, int steps = 10)
     {
+        await PressAndMoveAsync(fromX, fromY, toX, toY, steps).ConfigureAwait(false);
+        await Mouse.UpAsync().ConfigureAwait(false);
+    }
+
+    public async Task DragAsync(double fromX, double fromY, double toX, double toY, string pending)
+    {
+        await PressAndMoveAsync(fromX, fromY, toX, toY, 10).ConfigureAwait(false);
+        await ReleaseAsync(pending).ConfigureAwait(false);
+    }
+
+    private async Task PressAndMoveAsync(double fromX, double fromY, double toX, double toY, int steps)
+    {
         await Mouse.MoveAsync((float)fromX, (float)fromY).ConfigureAwait(false);
         await Mouse.DownAsync().ConfigureAwait(false);
         await Mouse.MoveAsync((float)toX, (float)toY, new() { Steps = steps }).ConfigureAwait(false);
+    }
+
+    public async Task ReleaseAsync(string pending)
+    {
+        var seen = page.WaitForFunctionAsync(pending);
         await Mouse.UpAsync().ConfigureAwait(false);
+        await seen.ConfigureAwait(false);
     }
 
     public Task<double[]> LinkPointAsync(string from, string to) =>
@@ -245,7 +265,11 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
     public void Watch()
     {
         page.Console += (_, m) => events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} console {m.Type}: {m.Text}");
-        page.PageError += (_, e) => events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} pageerror: {e}");
+        page.PageError += (_, e) =>
+        {
+            errors.Enqueue(e);
+            events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} pageerror: {e}");
+        };
         page.RequestFailed += (_, r) => events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} requestfailed: {r.Url} {r.Failure}");
         page.FrameNavigated += (_, f) => events.Enqueue($"{DateTime.Now:HH:mm:ss.fff} navigated: {f.Url}");
     }
@@ -283,7 +307,8 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
                 const last = Math.min(Number(d.rows) - 1, Math.ceil((s.scrollTop + s.clientHeight - (rowHeight * 2)) / rowHeight) - 1);
                 const dayFirst = Math.floor(s.scrollLeft / dayWidth);
                 const dayLast = Math.min(Number(d.days) - 1, Math.ceil((s.scrollLeft + s.clientWidth - table) / dayWidth) - 1);
-                return (Number(d.first) <= first) && (Number(d.last) >= last) && (Number(d.firstDay) <= dayFirst) && (Number(d.lastDay) >= dayLast);
+                const days = !root.querySelector('.mussel-gantt-body') || ((Number(d.firstDay) <= dayFirst) && (Number(d.lastDay) >= dayLast));
+                return (Number(d.first) <= first) && (Number(d.last) >= last) && days;
             }
             """,
             null,
@@ -303,6 +328,11 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
         finally
         {
             await context.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (!failed)
+        {
+            Assert.Empty(errors);
         }
     }
 

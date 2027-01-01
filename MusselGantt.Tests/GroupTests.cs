@@ -235,6 +235,23 @@ public sealed class GroupTests : BunitContext
         Assert.Equal("a + b c", Marked(gantt.Snapshot.GetChildren("g")));
     }
 
+    [Fact]
+    public async Task APasteAcrossAHeadingLeavesOutTheValuesOnTheHeading()
+    {
+        var gantt = Mixed();
+        var view = RenderView(gantt);
+        Assert.Equal("d\r\n\r\nb\r\n", view.Instance.CopyCells(2, 4, "Name", "Name"));
+
+        var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(2, "Name", [["D"], ["heading"], ["B"]], Stamp(view), 0, null));
+
+        Assert.True(result.Accepted);
+        Assert.Equal(["g", "a", "B", "c", "x", "D"], gantt.Snapshot.Tasks.Select(static x => x.Name));
+
+        await view.InvokeAsync(() => view.Instance.PasteCellsAsync(6, "Name", [["heading"], ["C"], ["new"], ["last"]], Stamp(view), 0, null));
+
+        Assert.Equal(["g", "a", "B", "C", "x", "D", "new", "last"], gantt.Snapshot.Tasks.Select(static x => x.Name));
+    }
+
     [Theory]
     [InlineData(-1, "+ g x d", "a b c")]
     [InlineData(1, "g x d", "a + b c")]

@@ -2,6 +2,11 @@ namespace MusselGantt;
 
 using System.Text.Json;
 
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+
 using MusselGantt.Internal;
 
 using static MusselGantt.ViewTestData;
@@ -616,11 +621,245 @@ public sealed class CommandTests : BunitContext
 
         await Execute(view, GanttCommands.ScrollToFirstBar);
 
-        Assert.Equal(id is null ? [] : [[view.Instance.Axis.X(DatesOf(gantt, id).Start), -1, false]], controller.Invocations["reveal"].Select(static x => x.Arguments));
+        Assert.Equal(id is null ? [] : [[(double)DatesOf(gantt, id).Start.DayNumber, -1, false, PlaceStamp(view)]], controller.Invocations["reveal"].Select(static x => x.Arguments));
         Assert.Empty(view.Instance.Commands[GanttCommands.ScrollToFirstBar].Keys);
         Assert.False(RenderView(new Gantt()).Instance.Commands[GanttCommands.ScrollToFirstBar].IsEnabled);
         Assert.False(RenderView(gantt, static parameters => parameters.Add(static p => p.Layout, GanttLayout.Table)).Instance.Commands[GanttCommands.ScrollToFirstBar].IsEnabled);
     }
+
+    [Theory]
+    [InlineData(GanttPrecision.Day)]
+    [InlineData(GanttPrecision.Hour)]
+    public async Task AJumpAskedTogetherWithAnotherPlanCarriesTheDayAndTheRowOfThePlanToBeDrawn(GanttPrecision precision)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var gantt = Sample();
+        var view = RenderView(gantt, parameters => parameters.Add(p => p.Precision, precision));
+        var other = Sample();
+        other.Add(new GanttTask { Id = "late", Name = "late", Start = At(Nov(2).AddDays(700), 10), Finish = At(Nov(3).AddDays(700), 15) });
+        other.Add(new GanttTask { Id = "early", Name = "early", Start = At(Nov(2).AddDays(-900), 10), Finish = At(Nov(3).AddDays(-900), 15) });
+        var before = PlaceStamp(view);
+
+        async Task Load()
+        {
+            gantt.LoadJson(other.ToJson());
+            await view.Instance.Commands.ExecuteAsync(GanttCommands.ScrollToStart).ConfigureAwait(true);
+            await view.Instance.Commands.ExecuteAsync(GanttCommands.ScrollToEnd).ConfigureAwait(true);
+            await view.Instance.SelectAsync(["early"]).ConfigureAwait(true);
+            await view.Instance.Commands.ExecuteAsync(GanttCommands.ScrollToTask).ConfigureAwait(true);
+        }
+
+        var button = Render(builder =>
+        {
+            builder.OpenElement(0, "button");
+            builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, Load));
+            builder.CloseElement();
+        });
+        await button.Find("button").ClickAsync();
+
+        var calls = controller.Invocations["reveal"].Select(static x => x.Arguments).ToList();
+        var hourly = precision == GanttPrecision.Hour;
+        var start = Nov(2).AddDays(-900).DayNumber + (hourly ? 10 / 24d : 0);
+        var finish = Nov(3).AddDays(700).DayNumber + (hourly ? 15 / 24d : 1);
+        var row = view.FindAll(".mussel-gantt-table .mussel-gantt-row[data-id]").Select(static x => x.GetAttribute("data-id")).ToList().IndexOf("early");
+        Assert.Equal([start, finish, start], calls.Select(static x => (double)x[0]!));
+        Assert.Equal([-1, -1, row], calls.Select(static x => (int)x[1]!));
+        Assert.Equal([false, true, false], calls.Select(static x => (bool)x[2]!));
+        Assert.Equal([before + 1, before + 1, before + 1], calls.Select(static x => (int)x[3]!));
+        Assert.Equal(before + 1, PlaceStamp(view));
+    }
+
+    [Fact]
+    public async Task AJumpWhileTheAppStillTakesTheCollapsedGroupsCarriesTheRowToBeDrawn()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var taken = new TaskCompletionSource();
+        var view = RenderView(Sample(), parameters => parameters.Add(static p => p.CollapsedIdsChanged, _ => taken.Task));
+        await Select(view, "c");
+        var collapsing = System.Threading.Tasks.Task.CompletedTask;
+
+        async Task Collapse()
+        {
+            collapsing = view.Instance.Commands.ExecuteAsync(GanttCommands.CollapseAll);
+            await view.Instance.Commands.ExecuteAsync(GanttCommands.ScrollToTask).ConfigureAwait(true);
+        }
+
+        var button = Render(builder =>
+        {
+            builder.OpenElement(0, "button");
+            builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, Collapse));
+            builder.CloseElement();
+        });
+        await button.Find("button").ClickAsync();
+
+        var call = controller.Invocations["reveal"].Single().Arguments;
+        Assert.Equal([1, PlaceStamp(view)], [(int)call[1]!, (int)call[3]!]);
+        taken.SetResult();
+        await collapsing.ConfigureAwait(true);
+    }
+
+    [Theory]
+    [InlineData(GanttPrecision.Day, false)]
+    [InlineData(GanttPrecision.Day, true)]
+    [InlineData(GanttPrecision.Hour, false)]
+    public async Task FittingAskedTogetherWithAChangeCarriesTheDaysOfWhatIsToBeDrawn(GanttPrecision precision, bool hides)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var gantt = Sample();
+        var other = Create([Task("x", Nov(20), Nov(25)) with { Start = At(Nov(20), 10), Finish = At(Nov(25), 15) }]);
+        var host = Render<ChangingHost>(parameters => parameters.Add(static p => p.Gantt, gantt).Add(p => p.Act, async x =>
+        {
+            (x.Precision, x.Hides) = (precision, hides);
+            gantt.LoadJson(other.ToJson());
+            await x.View.Commands.ExecuteAsync(GanttCommands.ZoomToFit).ConfigureAwait(true);
+        }));
+        var view = host.FindComponent<MusselGanttView>();
+
+        await host.Find("button").ClickAsync();
+
+        var call = Assert.Single(controller.Invocations["zoomToFit"]).Arguments;
+        var hourly = precision == GanttPrecision.Hour;
+        Assert.Equal([Nov(20).DayNumber + (hourly ? 10 / 24d : 0), Nov(25).DayNumber + (hourly ? 15 / 24d : 1)], call.Take(2).Select(static x => (double)x!));
+        Assert.Equal(PlaceStamp(view), (int)call[2]!);
+        Assert.Equal(hides ? "true" : null, view.Find(".mussel-gantt").GetAttribute("data-hides-off-days"));
+    }
+
+    [Theory]
+    [InlineData(GanttCommands.ZoomIn, "zoomCommand")]
+    [InlineData(GanttCommands.ZoomOut, "zoomCommand")]
+    [InlineData(GanttCommands.ResetZoom, "zoomCommand")]
+    [InlineData(GanttCommands.ZoomToFit, "zoomToFit")]
+    [InlineData(GanttCommands.ScrollToTask, "reveal")]
+    [InlineData(GanttCommands.ScrollToToday, "reveal")]
+    [InlineData(GanttCommands.ScrollToStart, "reveal")]
+    [InlineData(GanttCommands.ScrollToEnd, "reveal")]
+    [InlineData(GanttCommands.ScrollToFirstBar, "reveal")]
+    public async Task ACommandOnThePlaceIsSentAfterThePrecisionAskedTogether(string name, string method)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.Setup<int[]>("visibleUnits").SetResult([0, 9]);
+        var host = Render<ChangingHost>(parameters => parameters.Add(static p => p.Gantt, Sample()).Add(p => p.Act, async x =>
+        {
+            (x.Precision, x.DayWidth) = (GanttPrecision.Hour, 720);
+            await x.View.Commands.ExecuteAsync(name).ConfigureAwait(true);
+        }));
+        await Select(host.FindComponent<MusselGanttView>(), "c");
+        var before = controller.Invocations.Count;
+
+        await host.Find("button").ClickAsync();
+
+        string[] shown = ["setState", method];
+        Assert.Equal(shown, controller.Invocations.Skip(before).Select(static x => x.Identifier).Where(shown.Contains));
+        Assert.True(((JsonElement)controller.Invocations["setState"][^1].Arguments[0]!).GetProperty("hourly").GetBoolean());
+    }
+
+    [Fact]
+    public async Task CommandsOnThePlaceCalledWithoutWaitingAreSentInTheirOrder()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        controller.SetupVoid("setState", static _ => true);
+        var told = new TaskCompletionSource();
+        var view = Render<MusselGanttView>(parameters => parameters.Add(static p => p.Gantt, Sample()).Add(static p => p.DayWidthChanged, _ => told.Task));
+        view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Hour).Add(static p => p.DayWidth, 5000));
+        Assert.Empty(controller.Invocations["setState"]);
+
+        await view.InvokeAsync(() =>
+        {
+            _ = view.Instance.Commands.ExecuteAsync(GanttCommands.ZoomToFit);
+            _ = view.Instance.Commands.ExecuteAsync(GanttCommands.ScrollToStart);
+        });
+        await view.InvokeAsync(static () => { });
+
+        Assert.Equal(["setState", "zoomToFit", "reveal"], controller.Invocations.Select(static x => x.Identifier).Where(static x => x is "setState" or "zoomToFit" or "reveal"));
+    }
+
+    [Fact]
+    public async Task ACommandOnThePlaceBeforeTheScriptIsAttachedLosesNoChange()
+    {
+        var instance = new LateModule();
+        var runtime = new LateRuntime { Module = { Returned = instance, Hold = "attach" } };
+        Services.AddSingleton<IJSRuntime>(runtime);
+        var view = RenderView(Sample());
+        await view.InvokeAsync(() => runtime.Import.SetResult(runtime.Module));
+        await view.WaitForAssertionAsync(() => Assert.Contains("attach", runtime.Module.Calls));
+
+        view.Render(static parameters => parameters.Add(static p => p.ReadOnly, true));
+        await view.InvokeAsync(() => view.Instance.Commands.ExecuteAsync(GanttCommands.ZoomIn));
+        Assert.Empty(instance.Calls);
+        await view.InvokeAsync(runtime.Module.Resume.SetResult);
+
+        await view.WaitForAssertionAsync(() => Assert.Contains("setState", instance.Calls));
+    }
+
+    [Fact]
+    public async Task ACommandOnThePlaceLooksAtTheLayoutAskedTogether()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var host = Render<ChangingHost>(static parameters => parameters.Add(static p => p.Gantt, Sample()).Add(static p => p.Act, static async x =>
+        {
+            x.Layout = x.Layout == GanttLayout.Table ? GanttLayout.Both : GanttLayout.Table;
+            await x.View.Commands.ExecuteAsync(GanttCommands.ZoomIn).ConfigureAwait(true);
+            await x.View.Commands.ExecuteAsync(GanttCommands.ZoomToFit).ConfigureAwait(true);
+        }));
+
+        await host.Find("button").ClickAsync();
+        Assert.Empty(controller.Invocations["zoomCommand"]);
+        Assert.Empty(controller.Invocations["zoomToFit"]);
+
+        await host.Find("button").ClickAsync();
+        Assert.Single(controller.Invocations["zoomCommand"]);
+        Assert.Single(controller.Invocations["zoomToFit"]);
+    }
+
+    [Fact]
+    public async Task OnlyACommandOnThePlaceCalledByTheAppWaitsForTheRendering()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var view = RenderView(Sample());
+
+        await view.InvokeAsync(() =>
+        {
+            var commands = view.Instance.Commands;
+            Assert.True(view.Instance.ExecuteFromScriptAsync(GanttCommands.ZoomIn, null, null).IsCompleted);
+            Assert.Single(controller.Invocations["zoomCommand"]);
+            Assert.True(view.Instance.ExecuteFromScriptAsync(GanttCommands.ZoomToFit, null, null).IsCompleted);
+            Assert.Single(controller.Invocations["zoomToFit"]);
+            Assert.True(commands.ExecuteAsync(GanttCommands.SelectAll).IsCompleted);
+            Assert.NotEmpty(view.Instance.Selection.TaskIds);
+            Assert.False(commands.ExecuteAsync(GanttCommands.ZoomIn).IsCompleted);
+            Assert.Single(controller.Invocations["zoomCommand"]);
+        });
+        await view.InvokeAsync(static () => { });
+
+        Assert.Equal(2, controller.Invocations["zoomCommand"].Count);
+        Assert.Empty(controller.Invocations["setState"]);
+    }
+
+    [Fact]
+    public void ThePlaceStampChangesOnlyWithTheAxisAndTheRows()
+    {
+        var gantt = Sample();
+        var view = RenderView(gantt);
+        var stamp = PlaceStamp(view);
+
+        view.InvokeAsync(() => gantt.Replace(gantt.Find("c")! with { Name = "renamed" }));
+        Assert.Equal(stamp, PlaceStamp(view));
+
+        view.Render(static parameters => parameters.Add(static p => p.DayWidth, 30));
+        Assert.Equal(stamp + 1, PlaceStamp(view));
+
+        view.Render(static parameters => parameters.Add(static p => p.HideNonWorkingDays, true));
+        Assert.Equal(stamp + 2, PlaceStamp(view));
+
+        view.Render(static parameters => parameters.Add(static p => p.CollapsedIds, ["g"]));
+        Assert.Equal(stamp + 3, PlaceStamp(view));
+
+        view.InvokeAsync(() => gantt.SetCalendar(gantt.Snapshot.Calendar with { WeekDays = [new() { Day = DayOfWeek.Sunday }] }));
+        Assert.Equal(stamp + 4, PlaceStamp(view));
+    }
+
+    private static int PlaceStamp(IRenderedComponent<MusselGanttView> view) =>
+        Int32.Parse(view.Find(".mussel-gantt").GetAttribute("data-place")!, CultureInfo.InvariantCulture);
 
     private IEnumerable<string> Reasons() =>
         module.Invocations["showReason"].Select(static x => (string)x.Arguments[0]!);
@@ -640,4 +879,39 @@ public sealed class CommandTests : BunitContext
             parameters.Add(static p => p.Gantt, gantt).Add(static p => p.Culture, English);
             configure?.Invoke(parameters);
         });
+
+    public sealed class ChangingHost : ComponentBase
+    {
+        [Parameter]
+        public Gantt Gantt { get; set; } = default!;
+
+        [Parameter]
+        public Func<ChangingHost, Task> Act { get; set; } = default!;
+
+        public MusselGanttView View { get; private set; } = default!;
+
+        public GanttPrecision Precision { get; set; }
+
+        public GanttLayout Layout { get; set; }
+
+        public double DayWidth { get; set; } = 24;
+
+        public bool Hides { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "button");
+            builder.AddAttribute(1, "onclick", EventCallback.Factory.Create(this, () => Act(this)));
+            builder.CloseElement();
+            builder.OpenComponent<MusselGanttView>(2);
+            builder.AddComponentParameter(3, nameof(MusselGanttView.Gantt), Gantt);
+            builder.AddComponentParameter(4, nameof(MusselGanttView.Culture), English);
+            builder.AddComponentParameter(5, nameof(MusselGanttView.Precision), Precision);
+            builder.AddComponentParameter(6, nameof(MusselGanttView.Layout), Layout);
+            builder.AddComponentParameter(7, nameof(MusselGanttView.DayWidth), DayWidth);
+            builder.AddComponentParameter(8, nameof(MusselGanttView.HideNonWorkingDays), Hides);
+            builder.AddComponentReferenceCapture(9, x => View = (MusselGanttView)x);
+            builder.CloseComponent();
+        }
+    }
 }

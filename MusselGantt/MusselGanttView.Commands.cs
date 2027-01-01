@@ -82,15 +82,15 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.MoveBy, [], x => CanNudge(x, false), x => x.Argument is GanttLag { Unit: not GanttLagUnit.Percent } amount ? NudgeAsync(x, GanttOperation.Move, amount) : Task.CompletedTask);
         Add(registry, GanttCommands.EndEarlier, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, Step(-1)));
         Add(registry, GanttCommands.EndLater, [], x => CanNudge(x, true), x => NudgeAsync(x, GanttOperation.Finish, Step(1)));
-        Add(registry, GanttCommands.ZoomIn, ["Ctrl+Plus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomIn), local: true);
-        Add(registry, GanttCommands.ZoomOut, ["Ctrl+Minus"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomOut), local: true);
-        Add(registry, GanttCommands.ResetZoom, ["Ctrl+0"], _ => ShowsTimeline, _ => RunScriptAsync("zoomCommand", GanttCommands.ResetZoom), local: true);
-        Add(registry, GanttCommands.ZoomToFit, ["Ctrl+Shift+H"], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => RunScriptAsync("zoomCommand", GanttCommands.ZoomToFit), local: true);
-        Add(registry, GanttCommands.ScrollToToday, [], _ => ShowsTimeline, _ => RevealAsync(Hourly ? now : today.ToDateTime(TimeOnly.MinValue), null));
-        Add(registry, GanttCommands.ScrollToTask, [], x => FirstTask(x) is not null, x => FirstTask(x) is { } task ? RevealAsync(task.Start, task.Id) : Task.CompletedTask);
-        Add(registry, GanttCommands.ScrollToFirstBar, [], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => RevealFirstBarAsync());
-        Add(registry, GanttCommands.ScrollToStart, [], _ => Gantt.Snapshot.Start is not null, _ => Gantt.Snapshot.Start is { } start ? RevealAsync(start, null) : Task.CompletedTask);
-        Add(registry, GanttCommands.ScrollToEnd, [], _ => Gantt.Snapshot.Finish is not null, _ => Gantt.Snapshot.Finish is { } finish ? RevealAsync(finish, null, true) : Task.CompletedTask);
+        Add(registry, GanttCommands.ZoomIn, ["Ctrl+Plus"], _ => ShowsTimeline, _ => PlaceScriptAsync("zoomCommand", GanttCommands.ZoomIn), local: true, places: true);
+        Add(registry, GanttCommands.ZoomOut, ["Ctrl+Minus"], _ => ShowsTimeline, _ => PlaceScriptAsync("zoomCommand", GanttCommands.ZoomOut), local: true, places: true);
+        Add(registry, GanttCommands.ResetZoom, ["Ctrl+0"], _ => ShowsTimeline, _ => PlaceScriptAsync("zoomCommand", GanttCommands.ResetZoom), local: true, places: true);
+        Add(registry, GanttCommands.ZoomToFit, ["Ctrl+Shift+H"], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => ZoomToFitAsync(), local: true, places: true);
+        Add(registry, GanttCommands.ScrollToToday, [], _ => ShowsTimeline, _ => RevealAsync(Hourly ? now : today.ToDateTime(TimeOnly.MinValue), null), places: true);
+        Add(registry, GanttCommands.ScrollToTask, [], x => FirstTask(x) is not null, x => FirstTask(x) is { } task ? RevealAsync(task.Start, task.Id) : Task.CompletedTask, places: true);
+        Add(registry, GanttCommands.ScrollToFirstBar, [], _ => ShowsTimeline && (Gantt.Snapshot.Start is not null), _ => RevealFirstBarAsync(), places: true);
+        Add(registry, GanttCommands.ScrollToStart, [], _ => Gantt.Snapshot.Start is not null, _ => Gantt.Snapshot.Start is { } start ? RevealAsync(start, null) : Task.CompletedTask, places: true);
+        Add(registry, GanttCommands.ScrollToEnd, [], _ => Gantt.Snapshot.Finish is not null, _ => Gantt.Snapshot.Finish is { } finish ? RevealAsync(finish, null, true) : Task.CompletedTask, places: true);
         Add(registry, GanttCommands.SelectAll, ["Ctrl+A"], _ => layout.Count > 0, _ => SelectAsync(VisibleTasks()));
         Add(registry, GanttCommands.Reschedule, [], _ => !ReadOnly, _ => WriteAsync(static e => e.Reschedule(), preview: false));
         Add(registry, GanttCommands.EditDependency, [], x => !ByResource && (x.Selection.Dependencies.Count == 1), OpenDependencyAsync);
@@ -124,6 +124,7 @@ public sealed partial class MusselGanttView
         Func<GanttCommandContext, Task> execute,
         Func<GanttCommandContext, bool>? isChecked = null,
         bool local = false,
+        bool places = false,
         bool requiresReplacement = false)
     {
         registry.Register(new GanttCommand
@@ -134,6 +135,7 @@ public sealed partial class MusselGanttView
             GetIsChecked = isChecked,
             Execute = execute,
             Local = local,
+            Places = places,
             DefaultName = CommandName
         });
     }
@@ -551,8 +553,26 @@ public sealed partial class MusselGanttView
     private GanttTask? FirstTask(GanttCommandContext context) =>
         Ordered(context.Selection.TaskIds).Select(Gantt.Snapshot.Find).FirstOrDefault(static x => x is not null);
 
-    private Task RevealAsync(DateTime time, string? taskId, bool end = false) =>
-        RunScriptAsync("reveal", end ? Place.End(time) : Place.Start(time), taskId is null ? -1 : layout.AnchorOf(taskId), end);
+    private Task RevealAsync(DateTime time, string? taskId, bool end = false)
+    {
+        Prepare();
+        return PlaceScriptAsync("reveal", end ? Place.EndDay(time) : Place.StartDay(time), taskId is null ? -1 : layout.AnchorOf(taskId), end, placeStamp);
+    }
+
+    private Task ZoomToFitAsync()
+    {
+        var (start, finish) = (ProjectValue(false), ProjectValue(true));
+        return Hourly
+            ? PlaceScriptAsync("zoomToFit", (double)start / TimeSpan.MinutesPerDay, (double)finish / TimeSpan.MinutesPerDay, placeStamp)
+            : PlaceScriptAsync("zoomToFit", (double)start, (double)finish + 1, placeStamp);
+    }
+
+    private async Task PlaceScriptAsync(string method, params object?[] arguments)
+    {
+        var pushed = PushStateAsync();
+        await RunScriptAsync(method, arguments).ConfigureAwait(true);
+        await pushed.ConfigureAwait(true);
+    }
 
     private async Task RevealFirstBarAsync()
     {

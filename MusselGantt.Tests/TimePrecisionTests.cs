@@ -176,7 +176,35 @@ public sealed class TimePrecisionTests : BunitContext
 
         view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Day));
 
-        Assert.Equal($"2 {view.Instance.Axis.X(left)} 40", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+        Assert.Equal($"2 {TimePlace.Days(left)} 40", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+    }
+
+    [Theory]
+    [InlineData(GanttPrecision.Hour)]
+    [InlineData(GanttPrecision.Day)]
+    public async Task ThePositionIsToldAsTheTimeOfItsMinute(GanttPrecision precision)
+    {
+        var told = new List<DateTime>();
+        var view = RenderView(Hours(), precision, 24, parameters => parameters.Add(static p => p.ScrollPositionChanged, x => told.Add(x.Date)));
+        var origin = view.Instance.Axis.Origin;
+        foreach (var minute in Enumerable.Range(1, 2880))
+        {
+            var left = Math.BitDecrement(TimePlace.Days(origin.ToDateTime(TimeOnly.MinValue).AddMinutes(minute))) - origin.DayNumber;
+            await view.InvokeAsync(() => view.Instance.OnScrolledAsync(origin.DayNumber, left, 0));
+        }
+
+        var step = precision == GanttPrecision.Hour ? 1 : TimeSpan.MinutesPerDay;
+        Assert.Equal(Enumerable.Range(1, 2880).Select(x => origin.ToDateTime(TimeOnly.MinValue).AddMinutes(x / step * step)).Distinct(), told);
+    }
+
+    [Fact]
+    public async Task ZoomingWritesTheWidthOfADayAsItIs()
+    {
+        var view = RenderView(Hours(), GanttPrecision.Day, 24);
+
+        await view.InvokeAsync(() => view.Instance.OnZoomAsync(view.Instance.Axis.Origin.DayNumber, 24 / 1.7, 0, 10));
+
+        Assert.Equal(24 / 1.7, Double.Parse(view.Find(".mussel-gantt").GetAttribute("data-day-width")!, CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -186,7 +214,7 @@ public sealed class TimePrecisionTests : BunitContext
 
         view.Render(static parameters => parameters.Add(static p => p.Precision, GanttPrecision.Day));
 
-        Assert.Equal($"2 {view.Instance.Axis.X(At(Nov(2), 0))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+        Assert.Equal($"2 {TimePlace.Days(At(Nov(2), 0))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
     }
 
     [Fact]
@@ -361,7 +389,7 @@ public sealed class TimePrecisionTests : BunitContext
     {
         var view = Render<MusselGanttView>(parameters => parameters.Add(static p => p.Gantt, Hours()).Add(static p => p.Culture, English).Add(static p => p.Precision, GanttPrecision.Hour).Add(static p => p.DayWidth, 600));
 
-        Assert.Equal($"1 {view.Instance.Axis.X(At(Nov(2), 8))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
+        Assert.Equal($"1 {TimePlace.Days(At(Nov(2), 8))} 0", view.Find(".mussel-gantt").GetAttribute("data-scroll"));
     }
 
     private static string? CalendarKey(IRenderedComponent<MusselGanttView> view, string id) =>

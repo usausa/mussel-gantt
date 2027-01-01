@@ -1,5 +1,7 @@
 namespace MusselGantt;
 
+using MusselGantt.Internal;
+
 using static MusselGantt.TestData;
 
 public sealed class LateModeTests
@@ -181,6 +183,90 @@ public sealed class LateModeTests
     }
 
     [Fact]
+    public void TasksMovedByASuccessorPushTheirOtherSuccessorsAfterLoading()
+    {
+        var gantt = Loaded(Late("b", Nov(5), Nov(6)), Task("c", Nov(9), Nov(10)));
+        Assert.Equal(["b"], gantt.Snapshot.Violations.Select(static x => x.TaskId));
+
+        gantt.Shift("x", 1);
+
+        Assert.Equal((Nov(6), Nov(9)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "c"));
+        Assert.Equal((Nov(13), Nov(16)), DatesOf(gantt, "x"));
+        Assert.Empty(gantt.Snapshot.Violations);
+        var tasks = gantt.Snapshot.Tasks;
+        gantt.Reschedule();
+        Assert.Equal(tasks, gantt.Snapshot.Tasks);
+    }
+
+    [Fact]
+    public void DisconnectedTasksPushTheirOtherSuccessorsAfterLoading()
+    {
+        var gantt = Loaded(Late("b", Nov(5), Nov(6)), Task("c", Nov(9), Nov(10)));
+
+        gantt.Disconnect("b", "x");
+
+        Assert.Equal((Nov(6), Nov(9)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(10), Nov(11)), DatesOf(gantt, "c"));
+        Assert.Empty(gantt.Snapshot.Violations);
+    }
+
+    [Theory]
+    [InlineData(6, 9)]
+    [InlineData(10, 11)]
+    public void TasksThatDoNotMoveLaterLeaveTheirOtherSuccessorsAfterLoading(int start, int finish)
+    {
+        var gantt = Loaded(Late("b", Nov(start), Nov(finish)), Task("c", Nov(9), Nov(10)));
+
+        gantt.Shift("x", 1);
+
+        Assert.Equal((Nov(6), Nov(9)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(9), Nov(10)), DatesOf(gantt, "c"));
+        Assert.Equal(["c"], gantt.Snapshot.Violations.Select(static x => x.TaskId));
+    }
+
+    [Fact]
+    public void TasksThatMoveWithinTheirSuccessorsLeaveOtherViolationsAfterLoading()
+    {
+        var gantt = new Gantt();
+        gantt.LoadJson(
+            Unscheduled(
+                [Late("b", Nov(3), Nov(3)), Late("c", Nov(5), Nov(9)), Task("d", Nov(4), Nov(5)), Task("x", Nov(9), Nov(10))],
+                [Link("b", "c"), Link("c", "d"), Link("b", "x")]).ToJson());
+
+        gantt.Shift("x", 1);
+
+        Assert.Equal((Nov(4), Nov(4)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(5), Nov(9)), DatesOf(gantt, "c"));
+        Assert.Equal(["d"], gantt.Snapshot.Violations.Select(static x => x.TaskId));
+    }
+
+    [Theory]
+    [InlineData(GanttTaskMode.Manual, 0)]
+    [InlineData(GanttTaskMode.Auto, 50)]
+    public void SuccessorsThatDoNotMoveStayAfterLoading(GanttTaskMode mode, int progress)
+    {
+        var gantt = Loaded(Late("b", Nov(5), Nov(6)), Task("c", Nov(9), Nov(10)) with { Mode = mode, Progress = progress });
+
+        gantt.Shift("x", 1);
+
+        Assert.Equal((Nov(6), Nov(9)), DatesOf(gantt, "b"));
+        Assert.Equal((Nov(9), Nov(10)), DatesOf(gantt, "c"));
+        Assert.Equal((Nov(13), Nov(16)), DatesOf(gantt, "x"));
+        Assert.Equal(["c"], gantt.Snapshot.Violations.Select(static x => x.TaskId));
+    }
+
+    [Theory]
+    [InlineData(GanttSchedulingDirection.Forward)]
+    [InlineData(GanttSchedulingDirection.Backward)]
+    public void TasksWhoseSuccessorsDoNotMoveAreComputedOnce(GanttSchedulingDirection direction)
+    {
+        var moving = AllocatedByAPush(direction, GanttTaskMode.Auto);
+
+        Assert.InRange(AllocatedByAPush(direction, GanttTaskMode.Manual), 0, moving);
+    }
+
+    [Fact]
     public void ReasonsAreOnBothSides()
     {
         var gantt = Create(Task("p", Nov(2), Nov(4)), Late("a", Nov(5), Nov(6)), Task("b", Nov(9), Nov(9)));
@@ -196,6 +282,45 @@ public sealed class LateModeTests
 
         gantt.SetStart("b", S(Nov(12)));
         Assert.Equal([GanttScheduleReasonKind.Successor], gantt.Snapshot.GetScheduleReasons("a").Select(static x => x.Kind));
+    }
+
+    private static Gantt Loaded(GanttTask late, GanttTask successor)
+    {
+        var gantt = new Gantt();
+        gantt.LoadJson(
+            Unscheduled(
+                [Task("a", Nov(3), Nov(5)), late, successor, Task("x", Nov(12), Nov(13))],
+                [Link("a", "b"), Link("b", "c"), Link("b", "x")]).ToJson());
+        return gantt;
+    }
+
+    private static long AllocatedByAPush(GanttSchedulingDirection direction, GanttTaskMode mode)
+    {
+        var backward = direction == GanttSchedulingDirection.Backward;
+        var middle = backward ? GanttTaskMode.AsSoonAsPossible : GanttTaskMode.AsLateAsPossible;
+        var gantt = new Gantt();
+        gantt.SetSchedulingDirection(direction);
+        gantt.Add(Task("a", Nov(backward ? 11 : 9), Nov(backward ? 11 : 9)));
+        for (var i = 0; i < 5; i++)
+        {
+            gantt.Add(Task($"b{i}", Nov(10), Nov(10)) with { Mode = middle });
+            gantt.Add(Task($"c{i}", Nov(backward ? 9 : 11), Nov(backward ? 9 : 11)) with { Mode = mode });
+            gantt.Connect(backward ? Link($"b{i}", "a") : Link("a", $"b{i}"));
+            gantt.Connect(backward ? Link($"c{i}", $"b{i}") : Link($"b{i}", $"c{i}"));
+        }
+
+        var allocated = 0L;
+        for (var i = 0; i < 2; i++)
+        {
+            var edit = new SnapshotEditor(gantt.Snapshot, null);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            edit.Shift("a", backward ? -1 : 1);
+            edit.Complete();
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(mode == GanttTaskMode.Manual ? 5 : 0, edit.Build(1).Violations.Length);
+        }
+
+        return allocated;
     }
 
     private static GanttTask Late(string id, DateOnly start, DateOnly finish, string? parentId = null) =>

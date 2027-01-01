@@ -54,10 +54,15 @@ internal static partial class TextReading
         return builder.ToString();
     }
 
-    public static string Normalize(string text, GanttLanguage language)
+    public static string Normalize(string text, GanttLanguage language) => Convert(text, language).Trim(TrimCharacters);
+
+    public static GanttWbsFormat Normalize(GanttWbsFormat format, GanttLanguage language) =>
+        new() { Prefix = Convert(format.Prefix, language).TrimStart(TrimCharacters), Levels = [.. format.Levels.Select(x => x with { Separator = Convert(x.Separator, language) })] };
+
+    private static string Convert(string text, GanttLanguage language)
     {
         var width = ToHalfwidth(text);
-        return (language.Readings?.Convert(width) ?? width).Trim(TrimCharacters);
+        return language.Readings?.Convert(width) ?? width;
     }
 
     public static string NormalizeDate(string text, GanttLanguage language)

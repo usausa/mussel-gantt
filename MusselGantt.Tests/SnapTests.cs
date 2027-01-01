@@ -74,6 +74,25 @@ public sealed class SnapTests : BunitContext
         Assert.Equal((1, (int)GanttSnapUnit.Weeks), (state.GetProperty("snapCount").GetInt32(), state.GetProperty("snapUnit").GetInt32()));
     }
 
+    [Fact]
+    public void AChangedLimitOfTheDayWidthGoesToTheScript()
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var view = Render<MusselGanttView>(static parameters => parameters.Add(static p => p.Gantt, Sample()));
+
+        view.Render(static parameters => parameters.Add(static p => p.MinDayWidth, 30));
+        Assert.Equal((30, 64, 30), Limits());
+
+        view.Render(static parameters => parameters.Add(static p => p.MinDayWidth, 0.5).Add(static p => p.MaxDayWidth, 20));
+        Assert.Equal((0.5, 20, 20), Limits());
+
+        (double Min, double Max, double Standard) Limits()
+        {
+            var state = (JsonElement)controller.Invocations["setState"][^1].Arguments[0]!;
+            return (state.GetProperty("minDayWidth").GetDouble(), state.GetProperty("maxDayWidth").GetDouble(), state.GetProperty("defaultDayWidth").GetDouble());
+        }
+    }
+
     private static string BuildFixture()
     {
         using var stream = new MemoryStream();

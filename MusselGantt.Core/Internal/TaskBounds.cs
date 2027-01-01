@@ -46,9 +46,8 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
         return (start, finish);
     }
 
-    public (DateTime? Start, bool IsPassed) Upper(int slot)
+    public (DateTime? Start, bool IsPassed) Upper(int slot, GanttTask task)
     {
-        var task = tasks[slot].Task;
         var work = workAt(slot);
         DateTime? start = null;
         var passed = false;
@@ -99,7 +98,7 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
         if (node.IsGroup)
         {
             var (start, finish) = SpanOf(link.From);
-            return fromFinish ? finish : start ?? (GroupLimits.IsPercent(link) ? ProvisionalOf(link)?.Start : null);
+            return fromFinish ? finish : limits?.LastSpanOf(link)?.Start ?? start ?? (GroupLimits.IsPercent(link) ? ProvisionalOf(link)?.Start : null);
         }
 
         return fromFinish ? Expected(link.From)?.Finish : Expected(link.From)?.Start;
@@ -132,18 +131,24 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
     public TaskSpan? SpanOf(int group, bool settled)
     {
         TaskSpan? span = null;
+        var last = limits?.LastOf(group);
         foreach (var leaf in tasks.Leaves(group))
         {
-            var task = tasks[leaf].Task;
-            if (!settled && IsFollowing(leaf) && (Expected(leaf) is var (start, finish)))
-            {
-                task = task with { Start = start, Finish = finish };
-            }
-
-            span = span is { } known ? known.With(task) : TaskSpan.Of(task);
+            span = With(span, leaf, settled, last);
         }
 
         return span;
+    }
+
+    public TaskSpan With(TaskSpan? span, int leaf, bool settled, TaskTable? last = null)
+    {
+        var task = tasks[leaf].Task;
+        if (!settled && IsFollowing(leaf) && (Expected(leaf) is var (start, finish)))
+        {
+            task = (last?[leaf].Task is { } placed) && (placed.Start < start) ? placed : task with { Start = start, Finish = finish };
+        }
+
+        return span is { } known ? known.With(task) : TaskSpan.Of(task);
     }
 
     public DateTime? FirstFinishOf(int group)
@@ -226,7 +231,7 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
     private GanttLag LagOf(GanttLink link)
     {
         var lag = link.Dependency.Lag;
-        return !backward && (lag.Unit == GanttLagUnit.Percent) && tasks[link.From].IsGroup && HasFollowing(link.From) && (ProvisionalOf(link) is { } span)
+        return !backward && (lag.Unit == GanttLagUnit.Percent) && tasks[link.From].IsGroup && HasFollowing(link.From) && ((limits?.LastSpanOf(link) ?? ProvisionalOf(link)) is { } span)
             ? CalendarIndex.PercentOf(lag, calendars.ProjectWork.Days(span.Start, span.Finish))
             : calendars.LagOf(lag, workAt(link.From), tasks[link.From].Task);
     }
@@ -307,7 +312,7 @@ internal sealed class TaskBounds(TaskTable tasks, CalendarIndex calendars, Func<
         DateTime start;
         if (backward)
         {
-            if (ScheduleRules.Min(Upper(slot).Start, latest) is not { } upper)
+            if (ScheduleRules.Min(Upper(slot, task).Start, latest) is not { } upper)
             {
                 return null;
             }

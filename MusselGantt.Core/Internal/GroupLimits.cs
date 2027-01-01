@@ -1,6 +1,6 @@
 namespace MusselGantt.Internal;
 
-internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool backward)
+internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool backward, TaskTable? last)
 {
     private const int SearchLimit = 64;
 
@@ -55,6 +55,10 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
         IsPercent(link) && Groups.Contains(link.From) && (!backward || ScheduleRules.IsFromFinish(link.Dependency.Type));
 
     public DateTime? LatestFinish(int group) => latestFinishes.TryGetValue(group, out var value) ? value : null;
+
+    public TaskSpan? LastSpanOf(GanttLink link) => (last is not null) && IsPercent(link) ? TaskSpan.Of(last[link.From].Task) : null;
+
+    public TaskTable? LastOf(int group) => (last is not null) && (CoveredOf(group).Max(RateOf) < 0) ? last : null;
 
     public DateTime? EarliestStart(int group) => earliestStarts.TryGetValue(group, out var value) ? value : null;
 
@@ -113,7 +117,8 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
         }
 
         var bounds = place();
-        if ((kept || (highest <= -1)) && (GapOf(bounds, group, links) >= 0))
+        var fits = (kept || (highest <= -1)) && (GapOf(bounds, group, links) >= 0);
+        if (fits && (kept || FitsLater(bounds, group, links)))
         {
             return;
         }
@@ -127,18 +132,20 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
         var lowest = LowestOf(bounds, group);
         var bottom = lowest is { } value ? Minutes(work.Ticks(value)) : (long?)null;
         var current = Math.Max(top, bottom ?? top);
+        var fitted = default(TaskSpan);
         long? good = null;
-        long? bad = null;
+        long? bad = fits ? top + LongestStep : null;
         var step = 1L;
         for (var i = 0; i < SearchLimit; i++)
         {
             bounds = Place(current);
-            var gap = GapOf(bounds, group, links);
             var span = bounds.SpanOf(group, !backward)!.Value;
+            var gap = GapOf(bounds, span, links);
             if (gap >= 0)
             {
                 good = current;
-                if ((increasing && ((gap == 0) || (current == top))) || (work.Ticks(span.Finish) < current * TimeSpan.TicksPerMinute))
+                fitted = span;
+                if (increasing ? (gap == 0) || (current >= top) : (bad is null) && (work.Ticks(span.Finish) < current * TimeSpan.TicksPerMinute))
                 {
                     break;
                 }
@@ -187,6 +194,10 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
                 }
 
                 current += Math.Max(step, gap);
+                if (increasing)
+                {
+                    current = Math.Min(current, top);
+                }
             }
             else
             {
@@ -194,7 +205,8 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
             }
         }
 
-        latestFinishes[group] = DateOf(good ?? bottom ?? top);
+        var latest = DateOf(good ?? bottom ?? top);
+        latestFinishes[group] = backward && (good is not null) ? FinishOf(bounds, fitted, latest, links) : latest;
 
         TaskBounds Place(long minutes)
         {
@@ -244,13 +256,41 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
         earliestStarts[group] = At(good);
     }
 
+    private DateTime FinishOf(TaskBounds bounds, TaskSpan span, DateTime latest, ReadOnlySpan<GanttLink> links)
+    {
+        var end = work.Snap(latest, TimeSide.Finish);
+        var finish = span.Finish > end ? span.Finish : end;
+        return (finish != latest) && (GapOf(bounds, span with { Finish = latest }, links) < 0) ? finish : latest;
+    }
+
+    private bool FitsLater(TaskBounds bounds, int group, ReadOnlySpan<GanttLink> links)
+    {
+        if (!backward || !bounds.HasFollowing(group))
+        {
+            return true;
+        }
+
+        TaskSpan? span = null;
+        foreach (var leaf in tasks.Leaves(group))
+        {
+            if (!bounds.IsFollowing(leaf) || (bounds.Expected(leaf) is not null))
+            {
+                span = bounds.With(span, leaf, false);
+            }
+        }
+
+        return (span is { } others) && (GapOf(bounds, others with { Finish = At(Minutes(work.Ticks(others.Finish)) + LongestStep) }, links) >= 0);
+    }
+
     private IEnumerable<GanttLink> CoveredOf(int group) => tasks[group].Outgoing.Items.ToArray().Where(Covers);
 
     private DateTime At(long minutes) => work.At(minutes * TimeSpan.TicksPerMinute, TimeSide.Start);
 
-    private long GapOf(TaskBounds bounds, int group, ReadOnlySpan<GanttLink> links, bool settled = false)
+    private long GapOf(TaskBounds bounds, int group, ReadOnlySpan<GanttLink> links, bool settled = false) =>
+        GapOf(bounds, bounds.SpanOf(group, settled || !backward)!.Value, links);
+
+    private long GapOf(TaskBounds bounds, TaskSpan span, ReadOnlySpan<GanttLink> links)
     {
-        var span = bounds.SpanOf(group, settled || !backward)!.Value;
         var duration = work.Days(span.Start, span.Finish);
         var result = Int64.MaxValue;
         foreach (var link in links)

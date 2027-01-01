@@ -2,7 +2,11 @@ namespace MusselGantt.Internal;
 
 internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
 {
-    private const int PassLimit = 16;
+    private const int PassLimit = 128;
+
+    private const int FreePassLimit = 16;
+
+    private const int NearingPasses = 8;
 
     private static readonly Comparer<Rank> FromLast = Comparer<Rank>.Create(static (x, y) => y.CompareTo(x));
 
@@ -14,11 +18,13 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
 
     private readonly HashSet<int> pushed = [];
 
-    private readonly HashSet<int> held = [];
-
     private readonly bool followed = draft.Tasks[TaskTable.Root].Totals.Late > 0;
 
+    private HashSet<int> held = [];
+
     private Dictionary<int, GanttTask>? originals;
+
+    private List<int>? shifted;
 
     private bool all;
 
@@ -32,6 +38,12 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
     public int PushedCount => pushed.Count;
 
     private TaskTable Tasks => draft.Tasks;
+
+    private Outcome Current
+    {
+        get => new(Tasks, originals!, held);
+        set => (draft.Tasks, originals, held) = value;
+    }
 
     private bool Backward => draft.Direction == GanttSchedulingDirection.Backward;
 
@@ -84,31 +96,180 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         var scaled = GroupLimits.Find(Tasks, Backward);
         if (scaled.Count == 0)
         {
-            Place(graph, null);
+            Push(graph);
             return;
         }
 
         originals = [];
-        for (var pass = 0; pass < PassLimit; pass++)
-        {
-            var before = Tasks.Fork();
-            var limits = new GroupLimits(Tasks, draft.Calendars, Backward);
-            Place(graph, limits, scaled);
-            int[] moved = [.. originals.Keys.Where(x => !IsSame(before[x].Task, Tasks[x].Task))];
-            if (moved.Length == 0)
-            {
-                break;
-            }
-
-            edited.UnionWith(moved.Where(x => !Tasks[x].IsGroup));
-        }
-
+        var source = Tasks.Fork();
+        var lengthened = Repeat(graph, scaled);
+        Current = Refit(graph, scaled, source, lengthened);
         var found = originals;
         originals = null;
         foreach (var (slot, original) in found.Where(x => !IsSame(x.Value, Tasks[x.Key].Task)))
         {
             Mark(slot, SnapshotContent.PartsOf(original, Tasks[slot].Task));
         }
+    }
+
+    private void Push(TaskGraph graph)
+    {
+        if (Tasks[TaskTable.Root].Totals.Following(Backward) == 0)
+        {
+            Place(graph, null);
+            return;
+        }
+
+        shifted = [];
+        for (var pass = 0; pass < FreePassLimit; pass++)
+        {
+            Place(graph, null);
+            if ((shifted.Count == 0) || (FindPassing(shifted) is not { Length: > 0 } passing))
+            {
+                break;
+            }
+
+            edited.UnionWith(passing);
+            shifted.Clear();
+        }
+
+        shifted = null;
+    }
+
+    private int[] FindPassing(List<int> slots)
+    {
+        var bounds = CreateBounds(null);
+        return [.. slots.Where(x => IsPassing(bounds, x))];
+    }
+
+    private bool IsPassing(TaskBounds bounds, int slot)
+    {
+        var task = Tasks[slot].Task;
+        if (!Backward)
+        {
+            return bounds.Upper(slot, task).IsPassed;
+        }
+
+        var (start, finish) = bounds.Lower(slot);
+        return (task.Start < start) || (task.Finish < finish);
+    }
+
+    private bool Repeat(TaskGraph graph, List<int> scaled, TaskTable? last = null)
+    {
+        var lengthened = false;
+        var distances = new double[NearingPasses];
+        for (var pass = 0; pass < PassLimit; pass++)
+        {
+            var before = Tasks.Fork();
+            var limits = new GroupLimits(Tasks, draft.Calendars, Backward, last);
+            Place(graph, limits, scaled);
+            lengthened |= !Backward && (limits.Groups.Count > 0);
+            int[] moved = [.. originals!.Keys.Where(x => !IsSame(before[x].Task, Tasks[x].Task))];
+            var distance = moved.Sum(x => Distance(before[x].Task, Tasks[x].Task));
+            if ((moved.Length == 0) || ((pass >= FreePassLimit - 1) && (distance >= distances[pass % NearingPasses])))
+            {
+                break;
+            }
+
+            distances[pass % NearingPasses] = distance;
+
+            edited.UnionWith(moved.Where(x => !Tasks[x].IsGroup));
+        }
+
+        return lengthened;
+    }
+
+    private Outcome Refit(TaskGraph graph, List<int> scaled, TaskTable source, bool lengthened)
+    {
+        var kept = Current;
+        try
+        {
+            if (!lengthened && !IsLoose(scaled, source))
+            {
+                return kept;
+            }
+
+            Outcome? known = all || Backward ? kept : null;
+            if (!all && !Backward)
+            {
+                edited.UnionWith(Affected(graph));
+            }
+
+            var (first, fitted) = Calculate(source, known);
+            return (fitted is { } next) && (Calculate(next.Tasks, null) is var (again, other)) && IsUnchanged(next.Tasks, other ?? again) ? next : first;
+        }
+        catch (GanttException)
+        {
+            return kept;
+        }
+
+        (Outcome First, Outcome? Fitted) Calculate(TaskTable table, Outcome? known)
+        {
+            var first = known ?? Run(table, null);
+            if (!IsLoose(scaled, table))
+            {
+                return (first, null);
+            }
+
+            var fitted = Run(table, first.Tasks);
+            return (first, IsWorse(first.Tasks) ? null : fitted);
+        }
+
+        Outcome Run(TaskTable table, TaskTable? last)
+        {
+            Current = new(table.Fork(), [], []);
+            Repeat(graph, scaled, last);
+            return Current;
+        }
+
+        static bool IsUnchanged(TaskTable table, Outcome outcome) => outcome.Originals.Keys.All(x => IsSame(table[x].Task, outcome.Tasks[x].Task));
+    }
+
+    private IEnumerable<int> Affected(TaskGraph graph)
+    {
+        int[] starts = [.. Present(edited).Select(TaskGraph.In), .. Present(regrouped.Concat(relinked.Select(static x => x.From))).Select(graph.Out)];
+        return graph.Reach(graph.Reach(starts, true), false).Select(TaskGraph.SlotOf).Where(CreateBounds(null).IsFollowing);
+    }
+
+    private bool IsLoose(List<int> scaled, TaskTable source)
+    {
+        return scaled.Where(x => Tasks[x].Totals.Following(Backward) > 0).SelectMany(LinksFrom).Where(GroupLimits.IsPercent).Any(x => Backward ? IsPulled(x) : IsPushed(x));
+
+        bool IsPulled(GanttLink link) =>
+            (GroupLimits.RateOf(link) < 0) &&
+            Tasks.Leaves(link.From).Any(IsMoved) &&
+            Tasks.Leaves(link.To).All(x => ConstraintRules.IsFollowing(Tasks[x].Task, GanttTaskMode.AsSoonAsPossible) || (SlackOf(Tasks, link, x) > 0));
+
+        bool IsPushed(GanttLink link) => Tasks.Leaves(link.To).Any(x => IsMoved(x) && (SlackOf(Tasks, link, x) != 0));
+
+        bool IsMoved(int slot) => (Tasks[slot].Task.Start != source[slot].Task.Start) || (Tasks[slot].Task.Finish != source[slot].Task.Finish);
+    }
+
+    private bool IsWorse(TaskTable other)
+    {
+        return Links().Any(x => IsLate(x.Link, x.Leaf)) || (Backward && Tasks.Leaves(TaskTable.Root).Any(IsPulled) && !Links().Any(x => IsBetter(x.Link, x.Leaf)));
+
+        IEnumerable<(GanttLink Link, int Leaf)> Links() => Slots().SelectMany(LinksFrom).SelectMany(x => Tasks.Leaves(x.To).Select(y => (x, y)));
+
+        bool IsPulled(int leaf) => !ConstraintRules.IsFollowing(Tasks[leaf].Task, GanttTaskMode.AsSoonAsPossible) && (Tasks[leaf].Task.Start < other[leaf].Task.Start);
+
+        bool IsBetter(GanttLink link, int leaf) => (SlackOf(other, link, leaf) is < 0 and var before) && (SlackOf(Tasks, link, leaf) > before);
+
+        bool IsLate(GanttLink link, int leaf)
+        {
+            var slack = SlackOf(Tasks, link, leaf);
+            return (slack < 0) && (SlackOf(other, link, leaf) is var before) && (slack < before) && ((before >= 0) || ConstraintRules.IsMoving(Tasks[leaf].Task));
+        }
+    }
+
+    private double SlackOf(TaskTable tasks, GanttLink link, int leaf)
+    {
+        var predecessor = tasks[link.From].Task;
+        var task = tasks[leaf].Task;
+        var work = draft.WorkAt(leaf);
+        var lag = draft.Calendars.LagOf(link.Dependency.Lag, draft.WorkAt(link.From), predecessor);
+        var (end, bound) = ScheduleRules.Bound(draft.Calendars.Of(task.CalendarId), work, link.Dependency.Type, lag, predecessor, task);
+        return work.Days(bound, end == GanttTaskEnd.Start ? task.Start : task.Finish);
     }
 
     private void Place(TaskGraph graph, GroupLimits? limits, IEnumerable<int>? scaled = null)
@@ -137,6 +298,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             }
 
             Ascend(graph, bounds, following ? Placing.Following : Placing.None, followers);
+            Forget(followers);
             return;
         }
 
@@ -148,20 +310,46 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             if (limits is not null)
             {
                 Cover(graph, limits, scaled!, started);
-                limits.SettleFinishes(() => draft.Try(() => Placed(limits, x => Descend(new TaskGraph(Tasks), x, Placing.Following, started))));
+                int[] followers = [.. graph.Reach(started, false).Where(x => bounds.IsFollowing(TaskGraph.SlotOf(x))).OrderByDescending(graph.RankOf).Select(TaskGraph.SlotOf)];
+                limits.SettleFinishes(() => draft.Try(() => Placed(limits, x => Array.ForEach(followers, y => Settle(x, Placing.Following, y)))));
                 bounds = CreateBounds(limits);
             }
 
             Ascend(graph, bounds, Placing.None, [.. Descend(graph, bounds, Placing.Following, started)]);
+            Forget(started);
         }
 
         return;
 
-        IEnumerable<int> Heads() => Present(relinked.Select(static x => x.To)).Select(TaskGraph.In);
-
         IEnumerable<int> Descending() =>
             changed.Select(TaskGraph.In).Concat(changed.Select(graph.Out)).Concat(groups.Select(TaskGraph.In)).Concat(Present(relinked.Select(static x => x.From)).Select(graph.Out));
     }
+
+    private void Forget(HashSet<int> reached)
+    {
+        for (var i = (shifted?.Count ?? 0) - 1; i >= 0; i--)
+        {
+            if (reached.Contains(TaskGraph.In(shifted![i])) && !IsRelinked(shifted[i]))
+            {
+                shifted.RemoveAt(i);
+            }
+        }
+    }
+
+    private bool IsRelinked(int slot)
+    {
+        foreach (var (from, to) in relinked)
+        {
+            if ((Backward ? to : from) == slot)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static double Distance(GanttTask x, GanttTask y) => (x.Start - y.Start).Duration().TotalMinutes + (x.Finish - y.Finish).Duration().TotalMinutes;
 
     private static bool IsSame(GanttTask x, GanttTask y) => (x.Start == y.Start) && (x.Finish == y.Finish) && (x.Progress == y.Progress);
 
@@ -181,14 +369,20 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         while ((open.Count > 0) && (open.Count < count))
         {
             count = open.Count;
-            var nodes = graph.Reach(started, false);
-            foreach (var group in open.Where(x => nodes.Contains(TaskGraph.In(x)) || nodes.Contains(graph.Out(x)) || Tasks.Leaves(x).Any(y => nodes.Contains(TaskGraph.In(y)))).ToList())
+            var behind = graph.Reach(started, false);
+            var ahead = Backward && open.Any(x => Tasks[x].Totals.Early > 0) ? graph.Reach(behind.Concat(Heads()), true) : null;
+            foreach (var group in open.Where(x => IsReached(behind, x) || ((ahead is not null) && (Tasks[x].Totals.Early > 0) && IsReached(ahead, x))).ToList())
             {
                 limits.Add(group);
                 started.Add(graph.Out(group));
                 open.Remove(group);
             }
         }
+
+        return;
+
+        bool IsReached(HashSet<int> nodes, int group) =>
+            nodes.Contains(TaskGraph.In(group)) || nodes.Contains(graph.Out(group)) || Tasks.Leaves(group).Any(x => nodes.Contains(TaskGraph.In(x)));
     }
 
     private IEnumerable<int> StartingGroups(TaskBounds bounds, IEnumerable<int> slots)
@@ -290,10 +484,27 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
 
         if (bounds!.IsFollowing(slot))
         {
-            return (placing == Placing.Leading) || Move(slot, Backward ? Earliest(bounds, slot, true) : Latest(bounds, slot, true));
+            return (placing == Placing.Leading) || Follow(bounds, slot);
         }
 
         return (placing == Placing.Leading) && ConstraintRules.IsMoving(Tasks[slot].Task) && Move(slot, Backward ? Latest(bounds, slot, false) : Earliest(bounds, slot, false));
+    }
+
+    private bool Follow(TaskBounds bounds, int slot)
+    {
+        var before = Tasks[slot].Task.Start;
+        if (!Move(slot, Backward ? Earliest(bounds, slot, true) : Latest(bounds, slot, true)))
+        {
+            return false;
+        }
+
+        var start = Tasks[slot].Task.Start;
+        if (Backward ? start < before : start > before)
+        {
+            shifted?.Add(slot);
+        }
+
+        return true;
     }
 
     private (DateTime Start, bool Refits) Earliest(TaskBounds bounds, int slot, bool following)
@@ -328,12 +539,28 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             target = work.Snap(first, TimeSide.Start);
         }
 
-        if (following && (bounds.Expected(slot) is var (expected, _)) && (work.Compare(target, expected) > 0))
+        if (following && (bounds.Expected(slot) is var (expected, _)) && IsPassed(bounds, work, slot, task, target, expected))
         {
             return (expected, true);
         }
 
         return ((ConstraintRules.LatestStart(work, task) is { } latest) && (work.Compare(target, latest) > 0) ? latest : target, false);
+    }
+
+    private static bool IsPassed(TaskBounds bounds, WorkCalendar work, int slot, GanttTask task, DateTime target, DateTime expected)
+    {
+        if (target < expected)
+        {
+            return false;
+        }
+
+        if (target > expected)
+        {
+            var (start, finish) = ScheduleRules.MoveTo(work, task, target);
+            task = task with { Start = start, Finish = finish };
+        }
+
+        return bounds.Upper(slot, task).IsPassed;
     }
 
     private (DateTime Start, bool Refits) Latest(TaskBounds bounds, int slot, bool following)
@@ -345,7 +572,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             return (fixedStart, false);
         }
 
-        var (upper, passed) = bounds.Upper(slot);
+        var (upper, passed) = bounds.Upper(slot, task);
         var target = task.Start;
         if (ScheduleRules.Min(upper, ConstraintRules.LatestStart(work, task)) is { } start)
         {
@@ -437,9 +664,15 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         return parts != GanttChangeParts.None;
     }
 
+    private IEnumerable<GanttLink> LinksFrom(int slot) => Tasks[slot].Outgoing.Items.ToArray();
+
     private IEnumerable<int> Slots() => Tasks.Subtree(TaskTable.Root).Skip(1);
 
     private IEnumerable<int> Present(IEnumerable<int> slots) => slots.Where(x => (x != TaskTable.Root) && (Tasks.At(x) is not null));
 
+    private IEnumerable<int> Heads() => Present(relinked.Select(static x => x.To)).Select(TaskGraph.In);
+
     private IEnumerable<int> Parents(IEnumerable<int> slots) => slots.Select(x => Tasks[x].Parent).Where(static x => x != TaskTable.Root);
+
+    private readonly record struct Outcome(TaskTable Tasks, Dictionary<int, GanttTask> Originals, HashSet<int> Held);
 }

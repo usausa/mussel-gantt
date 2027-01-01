@@ -1121,7 +1121,10 @@ function scrollView(t) {
     };
     const calls = [];
     Object.assign(view, {
+        root: { dataset: {} },
         scroller: { scrollLeft: 0, scrollTop: 0, clientWidth: 1000 },
+        left: 0,
+        timeline: true,
         settled: null,
         unsettled: false,
         data: () => place,
@@ -1148,6 +1151,1278 @@ test('a stop tells the shown days only when the view moved sideways', t => {
     place.origin = 635;
 
     assert.deepEqual(stop(7400, 60), ['ScrolledAsync', 635, 370, 60, 0]);
+});
+
+function placedView({ origin = 20400, count = 1000, off = [0, 6], hides = true, layout = 'Both', hidden = false } = {}) {
+    const root = { dataset: { scroll: '1 0 0' } };
+    let stored = 0;
+    let top = 0;
+    const snap = value => (page.snaps ? Math.round(value) : value);
+    const scroller = {
+        get scrollTop() {
+            return page.hidden ? 0 : top;
+        },
+        set scrollTop(value) {
+            top = page.hidden ? top : value;
+        },
+        get clientWidth() {
+            return page.hidden ? 0 : 1000;
+        },
+        get scrollWidth() {
+            return page.hidden ? 0 : page.layout === 'Table' ? 1000 : (Number(root.dataset.days) * page.width) + (page.layout === 'Both' ? 200 : 0);
+        },
+        get scrollLeft() {
+            if (page.hidden) {
+                return 0;
+            }
+
+            stored = Math.max(0, Math.min(stored, this.scrollWidth - this.clientWidth));
+            return stored;
+        },
+        set scrollLeft(value) {
+            if (!page.hidden) {
+                stored = snap(Math.max(0, Math.min(value, this.scrollWidth - this.clientWidth)));
+            }
+        }
+    };
+    const page = { width: 20, origin, count, off, hides, layout, hidden, stamp: 1, place: 1, scrolls: 0, snaps: false };
+    const axis = () => createAxis(page.origin, page.width, page.hides ? createTimeCalendar({ off: page.off }) : null);
+    const write = () => Object.assign(root.dataset, {
+        origin: `${page.origin}`,
+        dayWidth: `${page.width}`,
+        calendarStamp: `${page.stamp}`,
+        place: `${page.place}`,
+        days: `${Math.round(axis().x(page.origin + page.count) / page.width)}`,
+        hidesOffDays: page.hides ? 'true' : ''
+    });
+    write();
+    const view = Object.assign(Object.create(GanttView.prototype), {
+        root,
+        scroller,
+        calendarStamp: '1',
+        timeCalendar: createTimeCalendar({ off }),
+        pending: [],
+        left: 0,
+        early: null,
+        waiting: false,
+        asked: [],
+        parked: null,
+        placed: '1',
+        timeline: !hidden && (layout !== 'Table'),
+        unsettled: false,
+        state: {},
+        target: '1 0 0',
+        part: name => ((name === 'body') && (page.layout !== 'Table') ? {} : null),
+        tableWidth: () => (page.layout === 'Both' ? 200 : 0),
+        frame: 1,
+        settleScroll: () => { page.scrolls++; }
+    });
+    for (const name of ['measureText', 'settleLive', 'layout', 'ensureLayers', 'settlePending', 'placeReorders', 'refreshExternal', 'placeIndicators', 'refreshActive', 'applySelection', 'setMovable', 'drawOverlay', 'placeSink', 'request']) {
+        view[name] = () => {};
+    }
+
+    view.axis = view.axisOf(root.dataset);
+    const change = values => {
+        page.stamp += values.off ? 1 : 0;
+        page.place++;
+        Object.assign(page, values);
+        write();
+    };
+    const send = () => view.setCalendar({ off: page.off }, page.stamp);
+    const scroll = left => {
+        scroller.scrollLeft = left;
+        view.scrolled();
+    };
+    return {
+        view,
+        root,
+        page,
+        change,
+        send,
+        scroll,
+        settle: () => scroll(scroller.scrollLeft),
+        goTo: day => {
+            root.dataset.scroll = `${Number(root.dataset.scroll.split(' ')[0]) + 1} ${day} 0`;
+        },
+        reveal: (day, { row = -1, end = false, ahead = 0 } = {}) => view.reveal({ x: axis => axis.x(day), row, end, stamp: page.place + ahead }),
+        x: day => axis().x(day),
+        day: () => axis().at(scroller.scrollLeft),
+        arrive: order => {
+            if (order === 'server') {
+                view.rendered();
+                view.rendered();
+                scroll(scroller.scrollLeft);
+                send();
+            } else {
+                send();
+                view.rendered();
+            }
+        }
+    };
+}
+
+test('a new calendar keeps the day at the left while the days off are hidden', () => {
+    for (const order of ['server', 'wasm']) {
+        const { view, page, change, scroll, x, day, arrive } = placedView();
+        scroll(x(20500.5));
+        view.press = { start: { x: 500 }, scroll: { left: view.scroller.scrollLeft } };
+        const before = view.scroller.scrollLeft;
+        page.scrolls = 0;
+
+        change({ off: [0] });
+        arrive(order);
+
+        const moved = x(20500.5) - before;
+        assert.ok(moved > 200);
+        assert.equal(day(), 20500.5, order);
+        assert.deepEqual([view.press.start.x, view.press.scroll.left], [500 + moved, view.scroller.scrollLeft]);
+        assert.ok(page.scrolls > 0);
+    }
+});
+
+test('a new calendar moves nothing while every day is shown', () => {
+    const { view, page, change, scroll, send } = placedView({ hides: false });
+    scroll(2010);
+    page.scrolls = 0;
+
+    change({ off: [0] });
+    view.rendered();
+    send();
+
+    assert.equal(view.scroller.scrollLeft, 2010);
+    assert.equal(page.scrolls, 0);
+});
+
+test('another plan with another calendar is shown at its own place', () => {
+    for (const order of ['server', 'wasm']) {
+        for (const off of [[0], [0, 6]]) {
+            const { change, scroll, goTo, day, arrive } = placedView();
+            scroll(5000);
+
+            change({ origin: 20600, off });
+            goTo(20965);
+            arrive(order);
+
+            assert.equal(day(), 20965, `${order} ${off}`);
+        }
+    }
+});
+
+test('a place given together with a calendar is shown', () => {
+    for (const order of ['server', 'wasm']) {
+        const { change, scroll, goTo, day, arrive } = placedView();
+        scroll(5000);
+
+        change({ off: [0] });
+        goTo(20700);
+        arrive(order);
+
+        assert.equal(day(), 20700, order);
+    }
+});
+
+test('hiding and showing the days off far to the right keeps the day at the left', () => {
+    const { view, change, scroll, x, settle, day } = placedView({ hides: false });
+    scroll(x(21252));
+
+    change({ hides: true });
+    view.rendered();
+    assert.equal(day(), 21252);
+    settle();
+
+    change({ hides: false });
+    view.rendered();
+    assert.equal(day(), 21252);
+});
+
+test('a calendar with more days off far to the right keeps the day at the left', () => {
+    for (const order of ['server', 'wasm']) {
+        const { change, scroll, x, day, settle, arrive } = placedView({ off: [0] });
+        scroll(x(21275));
+
+        change({ off: [0, 1, 6] });
+        arrive(order);
+        settle();
+
+        assert.equal(day(), 21275, order);
+
+        scroll(x(20505));
+        change({ off: [0] });
+        arrive(order);
+
+        assert.equal(day(), 20505, order);
+    }
+});
+
+test('an earlier end of the range together with a later start keeps the day at the left', () => {
+    const { view, change, scroll, x, day } = placedView({ hides: false });
+    scroll(x(21300));
+
+    change({ origin: 20700, count: 700 });
+    view.rendered();
+
+    assert.equal(day(), 21300);
+});
+
+test('a shorter range alone stops at its end', () => {
+    const { view, change, scroll, x } = placedView({ hides: false });
+    scroll(x(21300));
+
+    change({ count: 500 });
+    view.rendered();
+
+    assert.equal(view.scroller.scrollLeft, (500 * 20) - 800);
+});
+
+test('a place given after a jump wins over the jump that still waits', () => {
+    const later = placedView();
+    later.change({ off: [0] });
+    later.view.rendered();
+    later.reveal(20702, { row: 30 });
+    later.goTo(20650);
+    later.change({ count: 990 });
+    later.view.rendered();
+    later.send();
+    assert.equal(later.day(), 20650);
+    assert.equal(later.view.scroller.scrollTop, 0);
+
+    const ahead = placedView();
+    ahead.reveal(20702, { ahead: 1 });
+    ahead.goTo(20600);
+    ahead.change({ off: [0] });
+    ahead.view.rendered();
+    ahead.goTo(20650);
+    ahead.view.rendered();
+    ahead.send();
+    assert.equal(ahead.day(), 20650);
+
+    const drawn = placedView();
+    drawn.change({ off: [0] });
+    drawn.view.rendered();
+    drawn.reveal(20702);
+    drawn.goTo(20650);
+    drawn.change({ hides: false });
+    drawn.view.rendered();
+    assert.equal(drawn.day(), 20650);
+
+    const together = placedView();
+    together.reveal(20702, { ahead: 1 });
+    together.goTo(20600);
+    together.change({ off: [0] });
+    together.view.rendered();
+    together.view.rendered();
+    together.send();
+    assert.equal(together.day(), 20700);
+
+    const hidden = placedView({ hidden: true });
+    hidden.reveal(20702);
+    hidden.goTo(20650);
+    hidden.view.rendered();
+    hidden.page.hidden = false;
+    hidden.view.resized();
+    assert.equal(hidden.day(), 20650);
+});
+
+test('a scroll, a jump and a further change are kept until the calendar comes', () => {
+    const scrolled = placedView();
+    scrolled.scroll(scrolled.x(20503));
+    scrolled.change({ off: [0] });
+    scrolled.view.rendered();
+    scrolled.scroll(scrolled.view.scroller.scrollLeft + 40);
+    scrolled.send();
+    assert.equal(scrolled.day(), 20505);
+
+    const jumped = placedView();
+    jumped.scroll(jumped.x(20500));
+    jumped.change({ off: [0] });
+    jumped.goTo(20600);
+    jumped.view.rendered();
+    jumped.reveal(20702);
+    jumped.send();
+    assert.equal(jumped.day(), 20700);
+    jumped.scroll(1000);
+    jumped.view.rendered();
+    assert.equal(jumped.view.scroller.scrollLeft, 1000);
+    jumped.scroll(jumped.x(20501));
+    jumped.change({ hides: false });
+    jumped.view.rendered();
+    assert.equal(jumped.day(), 20501);
+
+    const twice = placedView({ off: [0] });
+    twice.scroll(twice.x(21275));
+    twice.change({ off: [0, 6] });
+    twice.view.rendered();
+    twice.settle();
+    twice.change({ off: [0, 1, 6] });
+    twice.view.rendered();
+    twice.settle();
+    twice.view.setCalendar({ off: [0, 6] }, 2);
+    twice.settle();
+    twice.send();
+    assert.equal(twice.day(), 21275);
+
+    const shown = placedView();
+    shown.scroll(shown.x(20500));
+    shown.change({ off: [0] });
+    shown.view.rendered();
+    shown.change({ hides: false });
+    shown.view.rendered();
+    shown.send();
+    assert.equal(shown.day(), 20500);
+
+    const back = placedView({ hides: false });
+    back.scroll(back.x(21252));
+    back.change({ hides: true, off: [0] });
+    back.view.rendered();
+    back.settle();
+    back.change({ hides: false });
+    back.view.rendered();
+    assert.equal(back.day(), 21252);
+});
+
+test('the place before the scroll event is kept', () => {
+    for (const left of [6000, 13200]) {
+        const { view, change, scroll, day } = placedView({ hides: false });
+        scroll(10000);
+        view.scroller.scrollLeft = left;
+
+        change({ origin: 20600, count: 700 });
+        view.rendered();
+
+        assert.equal(day(), 20400 + (left / 20));
+    }
+
+    const { view, change, scroll, x, day } = placedView({ hides: false });
+    scroll(x(21303));
+    change({ hides: true });
+    view.rendered();
+    change({ origin: 20680, count: 720 });
+    view.rendered();
+    assert.equal(day(), 21303);
+});
+
+test('a zoom that ends before the calendar comes keeps its day', () => {
+    const { view, change, scroll, x, day, send } = placedView();
+    view.zoom = { sent: true, width: 40, anchor: x(20500) / 20, axis: view.axis, offset: 0 };
+    view.endZoom = () => { view.zoom = null; };
+    scroll(x(21303));
+
+    change({ off: [0, 1, 6] });
+    view.rendered();
+    change({ width: 40 });
+    view.rendered();
+    send();
+
+    assert.equal(day(), 20500);
+});
+
+test('a render while a commit waits for its answer moves nothing and keeps the wait', () => {
+    for (const hides of [true, false]) {
+        const { view, change, scroll, x, day, send } = placedView({ hides });
+        let settled = 0;
+        view.settlePending = () => { settled++; };
+        view.waiting = true;
+        scroll(x(20500));
+
+        view.rendered();
+        assert.deepEqual([day(), view.waiting, settled], [20500, true, 1]);
+
+        change({ off: [0] });
+        view.rendered();
+        send();
+        assert.deepEqual([day(), view.waiting], [20500, true]);
+
+        view.waiting = false;
+        view.rendered();
+        assert.deepEqual([day(), view.waiting], [20500, false]);
+    }
+});
+
+test('a new day width keeps the day at the left', () => {
+    for (const hides of [true, false]) {
+        const { view, change, scroll, x, day } = placedView({ hides });
+        scroll(x(20500));
+
+        change({ width: 7 });
+        view.rendered();
+        assert.equal(day(), 20500);
+
+        change({ width: 31 });
+        view.rendered();
+        assert.equal(day(), 20500);
+    }
+
+    const far = placedView({ hides: false });
+    far.scroll(far.x(21300));
+    far.change({ width: 3 });
+    far.view.rendered();
+    far.change({ width: 20 });
+    far.view.rendered();
+    assert.equal(far.day(), 21133 + (1 / 3));
+});
+
+test('a zoom of the user moves the view only once', () => {
+    const { view, change, scroll, x, day } = placedView({ hides: false });
+    const offset = 300;
+    scroll(x(20500));
+    view.zoom = { sent: true, width: 40, anchor: (x(20500) + offset) / 20, axis: view.axis, offset };
+    view.endZoom = () => { view.zoom = null; };
+
+    change({ width: 40 });
+    view.rendered();
+    assert.equal(day(), 20507.5);
+
+    change({});
+    view.rendered();
+    assert.equal(day(), 20507.5);
+});
+
+test('a place asked while a zoom waits for its answer wins over the place of the zoom', () => {
+    for (const jump of [false, true]) {
+        const { view, change, scroll, x, day, goTo, reveal } = placedView();
+        view.scroller.classList = { add() {}, remove() {} };
+        view.endZoom = () => { view.zoom = null; };
+        scroll(x(20500));
+        Object.assign(view.beginZoom(300), { sent: true, width: 40 });
+        change({ origin: 20350, count: 1050 });
+        view.rendered();
+        if (jump) {
+            reveal(20702);
+        } else {
+            goTo(20700);
+            view.rendered();
+        }
+
+        assert.equal(day(), 20700);
+        change({ width: 40 });
+        view.rendered();
+        assert.equal(day(), 20700);
+    }
+});
+
+test('a zoom keeps its day when the days on the axis change on the way', () => {
+    const steps = [
+        ({ change, send }) => { change({ off: [0] }); send(); },
+        ({ view, change, send }) => { view.rendered(); change({ off: [0] }); view.rendered(); send(); },
+        ({ change }) => change({ hides: false }),
+        ({ change }) => change({ origin: 20350, count: 1050 })
+    ];
+    for (const step of steps) {
+        for (const first of ['zoom', 'step']) {
+            const placed = placedView();
+            const { view, scroll, x, day, change, send } = placed;
+            view.scroller.classList = { add() {}, remove() {} };
+            view.endZoom = () => { view.zoom = null; };
+            scroll(x(21303));
+            if (first === 'step') {
+                change({ off: [0, 1, 6], width: 21, origin: 20360, count: 1040 });
+                view.rendered();
+            }
+
+            Object.assign(view.beginZoom(0), { sent: true, width: 40 });
+            step(placed);
+            view.rendered();
+            change({ width: 40 });
+            view.rendered();
+            send();
+            assert.equal(day(), 21303, `${first} ${step}`);
+        }
+    }
+});
+
+function zoomedView(options) {
+    const placed = placedView(options);
+    const { view, page, root, change, scroll } = placed;
+    page.snaps = true;
+    page.limit = options.limit ?? 64;
+    const told = [];
+    const zoomed = [];
+    Object.assign(root, { querySelectorAll: () => [] });
+    Object.assign(root.dataset, { projectStart: '20500', projectFinish: '20560' });
+    Object.assign(view.scroller, { classList: { add() {}, remove() {}, toggle() {} }, style: { setProperty() {}, removeProperty() {} } });
+    Object.assign(view.state, { minDayWidth: options.low ?? 0.5, maxDayWidth: page.limit, defaultDayWidth: 24 });
+    Object.assign(view, {
+        zoom: null,
+        settled: null,
+        textSize: 12,
+        options: { bandLimits: limits },
+        call: (method, ...args) => {
+            if (method === 'ScrolledAsync') {
+                told.push(args);
+            } else if (method === 'ZoomAsync') {
+                zoomed.push(args[1]);
+                change({ width: args[1] });
+                view.rendered();
+                return { then: () => {} };
+            }
+
+            return Promise.resolve();
+        }
+    });
+    delete view.settleScroll;
+    const press = name => {
+        const before = view.scroller.scrollLeft;
+        view.zoomCommand(name);
+        if (view.scroller.scrollLeft !== before) {
+            view.scrolled();
+        }
+
+        options.t.mock.timers.tick(200);
+        return told.splice(0);
+    };
+    return { ...placed, told, zoomed, press, start: day => {
+        scroll(placed.x(day));
+        options.t.mock.timers.tick(200);
+        const [origin, left] = told.splice(0).pop();
+        return origin + left;
+    } };
+}
+
+test('the zoom commands keep the time at the left however often they are used', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const [hides, hourly, place] of [[false, false, 20773], [true, false, 20773], [false, true, 20773 + (1 / 3)], [true, true, 20773 + (1 / 3)]]) {
+        const { view, page, zoomed, press, start, x } = zoomedView({ t, hides, limit: hourly ? 3456 : 64, count: 1500 });
+        view.state.hourly = hourly;
+        const day = start(place);
+        const names = [...Array(4).fill('ZoomIn'), ...Array(9).fill('ZoomOut'), 'ResetZoom', 'ZoomIn', 'ZoomOut', 'ResetZoom'];
+        for (const name of names) {
+            for (const [origin, left] of press(name)) {
+                assert.ok(Math.abs(origin + left - day) < 1e-9, `${name} ${page.width} ${origin + left}`);
+            }
+
+            assert.ok(Math.abs(view.scroller.scrollLeft - x(day)) < 0.51, `${name} ${page.width} ${view.scroller.scrollLeft} ${x(day)}`);
+        }
+
+        assert.equal(page.width, 24);
+        assert.ok(zoomed.length > 10);
+    }
+});
+
+test('a zoom command at a limit of the width moves nothing and tells nothing', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const [name, limit] of [['ZoomIn', { limit: 20 }], ['ZoomOut', { low: 20 }]]) {
+        const { view, zoomed, press, start, x } = zoomedView({ t, hides: false, ...limit });
+        start(20600.25);
+
+        assert.deepEqual(press(name), []);
+        assert.deepEqual(zoomed, []);
+        assert.equal(view.scroller.scrollLeft, x(20600.25));
+        assert.equal(view.zoom, null);
+    }
+});
+
+test('the zoom commands stay at the ends of the range', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { view, press, start, x } = zoomedView({ t, hides: false });
+    start(20400);
+    press('ZoomIn');
+    press('ZoomOut');
+    assert.equal(view.scroller.scrollLeft, 0);
+
+    start(21400);
+    const day = 20400 + (view.scroller.scrollLeft / 20);
+    press('ZoomIn');
+    assert.ok(Math.abs(view.scroller.scrollLeft - x(day)) <= 0.5);
+    press('ResetZoom');
+    assert.ok(Math.abs(view.scroller.scrollLeft - x(day)) <= 0.5);
+    press('ZoomOut');
+    assert.equal(view.scroller.scrollLeft, Math.round(view.scroller.scrollWidth - 1000));
+});
+
+test('zooming out tells the shown days though the day at the left stays', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { press, start } = zoomedView({ t, hides: false });
+    start(20500);
+    assert.deepEqual(press('ZoomOut').map(x => Math.round(x[3])), [50]);
+    assert.deepEqual(press('ResetZoom').map(x => Math.round(x[3])), [33]);
+
+    start(20400);
+    assert.deepEqual(press('ZoomOut').map(x => Math.round(x[3])), [42]);
+});
+
+test('fitting the plan and zooming around the pointer keep their places', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { view, page, press, start } = zoomedView({ t, hides: false });
+    start(20450);
+    press('ZoomToFit');
+    assert.equal(Math.round(page.width * 1000), Math.round(800000 / 63));
+    assert.ok(Math.abs(view.scroller.scrollLeft - (99 * page.width)) <= 0.5);
+    view.scroller.scrollLeft = 0;
+    view.scrolled();
+    assert.deepEqual(press('ZoomToFit').map(([origin, left]) => origin + left), [20499]);
+
+    const waiting = zoomedView({ t });
+    waiting.change({ off: [0], origin: 20300, count: 1100 });
+    waiting.view.rendered();
+    waiting.press('ZoomToFit');
+    waiting.send();
+    assert.ok(Math.abs(waiting.day() - 20499) < 0.1);
+
+    start(20450);
+    const under = (view.scroller.scrollLeft + 300) / page.width;
+    view.beginZoom(300);
+    view.scaleZoom(page.width * 1.7);
+    view.settleZoom();
+    assert.ok(Math.abs(((view.scroller.scrollLeft + 300) / page.width) - under) < 0.05);
+});
+
+test('a place that the range does not reach gives way to the place shown', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const open = () => {
+        const sample = zoomedView({ t, hides: false, count: 120 });
+        sample.change({ width: 5 });
+        sample.goTo(20440);
+        sample.view.rendered();
+        t.mock.timers.tick(200);
+        assert.equal(sample.told.splice(0).pop()[1], 0);
+        return sample;
+    };
+
+    const keys = open();
+    for (const name of ['ZoomIn', 'ZoomIn', 'ZoomIn', 'ZoomIn', 'ResetZoom']) {
+        keys.press(name);
+        assert.equal(keys.day(), 20400, name);
+    }
+
+    const wheel = open();
+    for (const width of [6, 10, 24]) {
+        wheel.view.beginZoom(300);
+        wheel.view.scaleZoom(width);
+        wheel.view.settleZoom();
+        wheel.view.scrolled();
+        if (width > 8) {
+            assert.ok(Math.abs(((wheel.view.scroller.scrollLeft + 300) / width) - 50) < 0.1, `${width} ${wheel.view.scroller.scrollLeft}`);
+        }
+    }
+
+    const wider = open();
+    wider.change({ width: 24 });
+    wider.view.rendered();
+    assert.equal(wider.day(), 20400);
+
+    const table = open();
+    table.change({ layout: 'Table' });
+    table.view.rendered();
+    table.settle();
+    t.mock.timers.tick(200);
+    assert.equal(table.told.splice(0).pop()[1], 0);
+    table.change({ width: 24 });
+    table.view.rendered();
+    table.change({ layout: 'Both' });
+    table.view.rendered();
+    assert.equal(table.day(), 20400);
+
+    const fit = zoomedView({ t, hides: false, count: 120, limit: 5 });
+    fit.change({ width: 5 });
+    fit.view.rendered();
+    fit.press('ZoomToFit');
+    fit.change({ width: 24 });
+    fit.view.rendered();
+    assert.equal(fit.day(), 20400);
+
+    const last = zoomedView({ t, off: [0], limit: 20 });
+    const day = last.start(21390);
+    last.change({ off: [0, 6] });
+    last.view.rendered();
+    last.press('ZoomIn');
+    last.change({ count: 1100 });
+    last.view.rendered();
+    last.send();
+    assert.ok(Math.abs(last.day() - day) < 0.1, `${last.day()} ${day}`);
+});
+
+const fitted = days => Math.round(800000 / (days + 2));
+
+test('fitting a plan waits for its rendering, its calendar and the view', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { view, page, root, change, zoomed, start, x } = zoomedView({ t, hides: false });
+    start(20450);
+    view.zoomToFit({ start: 20900, finish: 21000, stamp: page.place + 1 });
+    view.rendered();
+    assert.deepEqual(zoomed, []);
+
+    change({ origin: 20700 });
+    view.rendered();
+    assert.equal(Math.round(page.width * 1000), fitted(100));
+    assert.ok(Math.abs(view.scroller.scrollLeft - x(20899)) <= 0.5);
+    assert.equal(zoomed.length, 1);
+
+    const days = zoomedView({ t });
+    days.start(20450);
+    days.view.zoomToFit({ start: 20499, finish: 20520, stamp: days.page.place + 1 });
+    days.change({ off: [0] });
+    days.view.rendered();
+    assert.deepEqual(days.zoomed, []);
+    days.send();
+    assert.equal(Math.round(days.page.width * 1000), fitted(18));
+    assert.ok(Math.abs(days.view.scroller.scrollLeft - (days.x(20499) - days.page.width)) <= 0.5);
+
+    const hours = zoomedView({ t, hides: false, limit: 3456 });
+    hours.view.state.hourly = true;
+    hours.start(20450);
+    hours.view.zoomToFit({ start: 20500.5, finish: 20501.5, stamp: hours.page.place });
+    assert.equal(Math.round(hours.page.width * 1000), Math.round(800000 / 1.1));
+    assert.ok(Math.abs(hours.view.scroller.scrollLeft - hours.x(20500.45)) <= 0.5);
+    Object.assign(hours.root.dataset, { projectStart: `${20510 * 1440}`, projectFinish: `${20511.5 * 1440}` });
+    hours.view.zoomCommand('ZoomToFit');
+    assert.equal(Math.round(hours.page.width * 1000), Math.round(800000 / 1.65));
+    assert.ok(Math.abs(hours.view.scroller.scrollLeft - hours.x(20509.925)) <= 0.5);
+
+    for (const next of ['hidden', 'table']) {
+        const later = zoomedView({ t, hides: false });
+        later.start(20450);
+        later.change(next === 'hidden' ? { hidden: true } : { layout: 'Table' });
+        later.view.rendered();
+        later.view.zoomToFit({ start: 20500, finish: 20561, stamp: later.page.place });
+        assert.deepEqual(later.zoomed, [], next);
+        later.change({ hidden: false, layout: 'Both' });
+        later.view.resized();
+        assert.equal(Math.round(later.page.width * 1000), next === 'hidden' ? fitted(61) : 20000);
+        assert.ok(Math.abs(later.day() - (next === 'hidden' ? 20499 : 20450)) < 0.1);
+    }
+
+    root.dataset.projectStart = '20910';
+    root.dataset.projectFinish = '20919';
+    view.zoomCommand('ZoomToFit');
+    assert.equal(page.width, 64);
+    assert.ok(Math.abs(view.scroller.scrollLeft - x(20909)) <= 0.5);
+});
+
+test('a waiting fit gives way to what comes after it', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const open = () => {
+        const sample = zoomedView({ t, hides: false });
+        sample.start(20450);
+        sample.view.zoomToFit({ start: 20900, finish: 21000, stamp: sample.page.place + 2 });
+        return sample;
+    };
+    const draw = ({ view, page, change }) => {
+        while (page.place < 3) {
+            change({});
+        }
+
+        view.rendered();
+        view.scrolled();
+    };
+
+    const task = open();
+    task.reveal(20700, { ahead: 2 });
+    draw(task);
+    assert.equal(Math.round(task.page.width * 1000), fitted(100));
+    assert.ok(Math.abs(task.day() - 20698) < 0.1);
+
+    const end = open();
+    end.reveal(20900, { end: true, ahead: 2 });
+    end.view.call = (method, ...args) => {
+        end.zoomed.push(args[1]);
+        return new Promise(() => {});
+    };
+    draw(end);
+    end.change({ width: end.zoomed[0] });
+    end.view.rendered();
+    assert.ok(Math.abs(end.day() + (800 / end.page.width) - 20902) < 0.1);
+
+    const again = zoomedView({ t, hides: false });
+    again.reveal(20700, { ahead: 2 });
+    again.view.zoomToFit({ start: 20500, finish: 20510, stamp: 3 });
+    again.view.zoomToFit({ start: 20900, finish: 21000, stamp: 3 });
+    draw(again);
+    assert.equal(again.zoomed.length, 1);
+    assert.equal(Math.round(again.page.width * 1000), fitted(100));
+    assert.ok(Math.abs(again.day() - 20899) < 0.1);
+
+    const moved = open();
+    moved.change({});
+    moved.change({});
+    moved.change({ hidden: true });
+    moved.view.rendered();
+    moved.goTo(20600);
+    moved.view.rendered();
+    moved.change({ hidden: false });
+    moved.view.rendered();
+    assert.equal(Math.round(moved.page.width * 1000), fitted(100));
+    assert.ok(Math.abs(moved.day() - 20600) < 0.1);
+
+    for (const zoom of [view => view.zoomCommand('ZoomIn'), view => { view.beginZoom(300); view.scaleZoom(25); view.settleZoom(); }]) {
+        const other = open();
+        zoom(other.view);
+        draw(other);
+        assert.equal(other.page.width, 25);
+        assert.ok(other.day() < 20500);
+    }
+});
+
+test('fitting during a zoom waits for the zoom', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const width of [30, 20]) {
+        const { view, page, zoomed, start } = zoomedView({ t, hides: false });
+        start(20450);
+        view.beginZoom(300);
+        view.scaleZoom(width);
+        view.zoomCommand('ZoomToFit');
+        assert.deepEqual(zoomed, []);
+
+        view.settleZoom();
+        assert.equal(zoomed.length, width === 30 ? 2 : 1);
+        assert.equal(Math.round(page.width * 1000), fitted(61));
+    }
+});
+
+test('a place between two pixels is told as it was given', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { view, page, change, scroll, goTo, told, x } = zoomedView({ t, hides: false });
+    goTo(20399.99);
+    view.rendered();
+    view.scrolled();
+    t.mock.timers.tick(200);
+    assert.deepEqual(told.pop().slice(0, 2), [20400, 0]);
+    change({ width: 15.36 });
+    view.rendered();
+    for (const day of [20770, 20771, 20772, 20773]) {
+        goTo(day);
+        view.rendered();
+        view.scrolled();
+        t.mock.timers.tick(200);
+        const [origin, left] = told.pop();
+        assert.equal(origin + left, day);
+        change({ width: 15.36 + day - 20769 });
+        view.rendered();
+        view.scrolled();
+        t.mock.timers.tick(200);
+        assert.equal(told.pop()[1], day - 20400);
+        change({ width: 15.36 });
+        view.rendered();
+    }
+
+    scroll(x(20773) + 1);
+    scroll(view.scroller.scrollLeft + 1);
+    t.mock.timers.tick(200);
+    assert.ok(told.pop()[1] > 373.06);
+
+    page.snaps = false;
+    scroll(1000);
+    globalThis.devicePixelRatio = 2;
+    try {
+        scroll(1000.5);
+    } finally {
+        delete globalThis.devicePixelRatio;
+    }
+
+    assert.equal(view.left, 1000.5);
+});
+
+test('a day width that the view does not take for its zoom keeps the day at the left until the answer comes', () => {
+    const { view, change, scroll, x, day } = placedView({ hides: false });
+    scroll(x(20500));
+    view.zoom = { sent: true, width: 40, anchor: (x(20500) + 300) / 20, axis: view.axis, offset: 300 };
+    view.endZoom = () => { view.zoom = null; };
+
+    change({ width: 30 });
+    view.rendered();
+    assert.equal(day(), 20500);
+
+    view.zoom.width = 30;
+    view.rendered();
+    assert.equal(day(), 20505);
+});
+
+test('the day at the left comes back with the timeline', () => {
+    for (const hides of [true, false]) {
+        const { view, change, scroll, x, settle, day } = placedView({ hides });
+        scroll(x(20701.5));
+
+        change({ layout: 'Table' });
+        view.rendered();
+        settle();
+        assert.equal(view.scroller.scrollLeft, 0);
+
+        change({ layout: 'Both' });
+        view.rendered();
+        settle();
+        assert.equal(day(), 20701.5);
+
+        change({ layout: 'Timeline' });
+        view.rendered();
+        settle();
+        assert.equal(day(), 20701.5);
+
+        change({ layout: 'Table' });
+        view.rendered();
+        settle();
+        change({ layout: 'Timeline' });
+        view.rendered();
+        assert.equal(day(), 20701.5);
+    }
+});
+
+test('changes without the timeline are followed when it comes back', () => {
+    for (const order of ['server', 'wasm']) {
+        const { view, change, scroll, x, settle, day, send, arrive } = placedView();
+        scroll(x(20700));
+        change({ layout: 'Table' });
+        view.rendered();
+        settle();
+
+        change({ off: [0] });
+        arrive(order);
+        settle();
+        change({ origin: 20650, count: 700, width: 33 });
+        view.rendered();
+        settle();
+        change({ layout: 'Both', off: [0, 1] });
+        arrive(order);
+        settle();
+        assert.equal(day(), 20700, order);
+
+        change({ off: [0] });
+        view.rendered();
+        settle();
+        change({ layout: 'Table' });
+        view.rendered();
+        settle();
+        send();
+        settle();
+        change({ layout: 'Both' });
+        view.rendered();
+        assert.equal(day(), 20700, order);
+    }
+});
+
+test('a place given without the timeline is shown when it comes', () => {
+    const first = placedView({ layout: 'Table' });
+    first.view.target = null;
+    first.goTo(20500);
+    first.view.rendered();
+    first.settle();
+    first.change({ layout: 'Both' });
+    first.view.rendered();
+    assert.equal(first.day(), 20500);
+
+    const later = placedView();
+    later.scroll(later.x(20500));
+    later.change({ layout: 'Table' });
+    later.view.rendered();
+    later.settle();
+    later.goTo(20601);
+    later.root.dataset.scroll = later.root.dataset.scroll.replace(/ 0$/, ' 56');
+    later.view.rendered();
+    assert.equal(later.view.scroller.scrollTop, 56);
+    later.settle();
+    later.change({ layout: 'Both' });
+    later.view.rendered();
+    assert.equal(later.day(), 20601);
+});
+
+test('a task shown without the timeline scrolls to its row at once and to its day later', () => {
+    for (const end of [false, true]) {
+        const { view, root, change, scroll, x, settle, day, reveal } = placedView({ hides: false });
+        Object.assign(root.dataset, { rows: '100', rowHeight: '20' });
+        view.scroller.clientHeight = 240;
+        scroll(x(20500));
+        change({ layout: 'Table' });
+        view.rendered();
+        settle();
+
+        reveal(20700, { row: 50, end });
+        assert.equal(view.scroller.scrollTop, 820);
+        view.scroller.scrollTop = 0;
+        settle();
+        view.rendered();
+        change({ layout: 'Both' });
+        view.rendered();
+        assert.equal(day(), end ? 20662 : 20698);
+        assert.equal(view.scroller.scrollTop, 0);
+
+        scroll(x(20500));
+        view.rendered();
+        assert.equal(day(), 20500);
+
+        change({ layout: 'Table' });
+        view.rendered();
+        settle();
+        reveal(20700, { end });
+        root.dataset.scroll = '9 20600 0';
+        view.rendered();
+        change({ layout: 'Both' });
+        view.rendered();
+        assert.equal(day(), 20600);
+    }
+});
+
+test('a day shown without the timeline waits for the calendar and gives way to a later one', () => {
+    const { view, change, day, send, reveal, settle } = placedView({ layout: 'Table' });
+    reveal(20699);
+    change({ layout: 'Both', off: [0] });
+    view.rendered();
+    settle();
+    assert.equal(view.asked.length, 0);
+    send();
+    assert.equal(day(), 20696);
+
+    change({ layout: 'Table' });
+    view.rendered();
+    settle();
+    reveal(20802);
+    change({ layout: 'Both', off: [0, 6] });
+    view.rendered();
+    reveal(20702);
+    send();
+    assert.equal(day(), 20700);
+    view.rendered();
+    assert.equal(day(), 20700);
+});
+
+test('the timeline that comes back before its calendar is near the day of before', () => {
+    const { view, change, scroll, x, settle, day, send } = placedView();
+    scroll(x(20700));
+    const { left } = view;
+    change({ layout: 'Table' });
+    view.rendered();
+    settle();
+    change({ off: [0] });
+    view.rendered();
+    assert.equal(view.left, left);
+
+    change({ layout: 'Both' });
+    view.rendered();
+    assert.equal(view.scroller.scrollLeft, left);
+    send();
+    assert.equal(day(), 20700);
+});
+
+test('a view that is hidden keeps its place and takes the last one given', () => {
+    const { view, page, change, scroll, x, day, reveal, goTo } = placedView({ hides: false });
+    const show = () => {
+        page.hidden = false;
+        view.resized();
+    };
+    const hide = () => {
+        page.hidden = true;
+        view.resized();
+    };
+    scroll(x(20500));
+
+    hide();
+    change({ origin: 20300, width: 30 });
+    view.rendered();
+    show();
+    assert.equal(day(), 20500);
+
+    hide();
+    reveal(20702);
+    show();
+    assert.equal(day(), 20700);
+
+    hide();
+    goTo(20600);
+    view.rendered();
+    show();
+    assert.equal(day(), 20600);
+
+    change({ layout: 'Table' });
+    view.rendered();
+    hide();
+    reveal(20802);
+    show();
+    change({ layout: 'Both' });
+    view.rendered();
+    assert.equal(day(), 20800);
+
+    const inTable = placedView({ layout: 'Table' });
+    Object.assign(inTable.root.dataset, { rows: '100', rowHeight: '20' });
+    inTable.view.scroller.clientHeight = 240;
+    inTable.page.hidden = true;
+    inTable.reveal(20802, { row: 50 });
+    assert.equal(inTable.view.scroller.scrollTop, 0);
+    inTable.page.hidden = false;
+    inTable.view.resized();
+    assert.equal(inTable.view.scroller.scrollTop, 820);
+
+    inTable.page.hidden = true;
+    inTable.view.resized();
+    inTable.root.dataset.scroll = '9 20600 60';
+    inTable.view.rendered();
+    inTable.page.hidden = false;
+    inTable.view.resized();
+    assert.equal(inTable.view.scroller.scrollTop, 60);
+});
+
+test('a stop without the timeline tells the day that comes back and the rows', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { view, page, change, scroll, x } = placedView();
+    const calls = [];
+    delete view.settleScroll;
+    view.settled = null;
+    view.call = (...args) => calls.push(args);
+    const stop = () => {
+        view.scrolled();
+        t.mock.timers.tick(150);
+        return calls.splice(0);
+    };
+    scroll(x(20500));
+    assert.deepEqual(stop(), [['ScrolledAsync', 20400, 100, 0, 56]]);
+
+    change({ layout: 'Table', width: 30 });
+    view.rendered();
+    view.scroller.scrollTop = 60;
+    assert.deepEqual(stop(), [['ScrolledAsync', 20400, 100, 60, 0]]);
+
+    page.hidden = true;
+    view.resized();
+    assert.deepEqual(stop(), []);
+
+    page.hidden = false;
+    view.resized();
+    t.mock.timers.tick(150);
+    assert.deepEqual(calls.splice(0), [['ScrolledAsync', 20400, 100, 60, 0]]);
+
+    change({ layout: 'Both', width: 20 });
+    view.rendered();
+    t.mock.timers.tick(150);
+    assert.deepEqual(calls.splice(0), [['ScrolledAsync', 20400, 100, 60, 0]]);
+
+    change({ layout: 'Table' });
+    view.rendered();
+    view.scrolled();
+    change({ origin: 20600, count: 800 });
+    view.rendered();
+    change({ layout: 'Both' });
+    view.rendered();
+    t.mock.timers.tick(150);
+    assert.deepEqual(calls.splice(0).map(x => x.slice(1, 3)), [[20600, 1]]);
+});
+
+test('the drawn days stay near the day that comes back while the timeline is not shown', () => {
+    const { view, change, scroll, x, settle } = placedView({ hides: false });
+    Object.assign(view.root.dataset, { rows: '100', rowHeight: '20' });
+    view.scroller.clientHeight = 240;
+    scroll(x(20700));
+    const before = view.visible().dayFirst;
+
+    change({ layout: 'Table' });
+    view.rendered();
+    settle();
+
+    assert.equal(before, 300);
+    assert.equal(view.visible().dayFirst, 300);
+});
+
+test('a jump waits for the render of its axis', () => {
+    for (const order of ['server', 'wasm']) {
+        for (const off of [undefined, [0]]) {
+            const { view, change, scroll, x, day, arrive, reveal } = placedView();
+            scroll(x(20500));
+
+            reveal(21702, { ahead: 1 });
+            assert.equal(day(), 20500);
+            change({ origin: 21300, ...(off ? { off } : {}) });
+            if (off) {
+                arrive(order);
+            } else {
+                view.rendered();
+            }
+
+            assert.equal(day(), 21700, order);
+            scroll(x(21500));
+            view.rendered();
+            assert.equal(day(), 21500);
+        }
+    }
+});
+
+test('a jump asked before the drawn axis is taken over waits for it', () => {
+    const { view, change, scroll, x, day, reveal } = placedView({ hides: false });
+    scroll(x(20500));
+
+    change({ origin: 20700 });
+    reveal(21302);
+    view.rendered();
+
+    assert.equal(day(), 21300);
+});
+
+test('a jump asked after a new place wins over it', () => {
+    for (const fits of [false, true]) {
+        const { view, x, day, goTo } = placedView({ hides: false });
+        goTo(20600);
+
+        view.ask({ fits, stamp: 1, run: () => { view.scroller.scrollLeft = x(21300); } });
+        view.rendered();
+
+        assert.equal(day(), 21300, `${fits}`);
+    }
+});
+
+test('a jump runs on the axis at hand when the one it was asked for has passed', () => {
+    const { view, change, scroll, x, day, reveal } = placedView({ hides: false });
+    scroll(x(20500));
+
+    reveal(21302, { ahead: 1 });
+    change({ origin: 20700 });
+    change({ origin: 20800 });
+    change({ origin: 20900 });
+    view.rendered();
+    assert.equal(day(), 21300);
+
+    view.reveal({ x: axis => axis.x(21402), row: -1, end: false, stamp: 1 });
+    assert.equal(day(), 21400);
+});
+
+test('the last of two jumps wins', () => {
+    const { view, change, scroll, x, day, reveal } = placedView({ hides: false });
+    scroll(x(20500));
+
+    reveal(21302, { ahead: 1 });
+    view.reveal({ x: () => x(20602), row: -1, end: false, stamp: 0 });
+    assert.equal(day(), 20600);
+    change({ origin: 20300 });
+    view.rendered();
+
+    assert.equal(day(), 20600);
+});
+
+test('a place and a jump follow the axis that changes again while the calendar is awaited', () => {
+    for (const jumps of [false, true]) {
+        const { view, change, scroll, x, day, send, reveal, goTo } = placedView();
+        scroll(x(20500));
+
+        change({ off: [0] });
+        if (jumps) {
+            reveal(20702);
+        } else {
+            goTo(20700);
+        }
+
+        view.rendered();
+        change({ origin: 20600, off: [0, 1] });
+        view.rendered();
+        view.setCalendar({ off: [0] }, 2);
+        send();
+
+        assert.equal(day(), 20700);
+    }
+});
+
+test('a stop is told once the calendar of the shown days came', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { view, change, scroll, x, send } = placedView();
+    const calls = [];
+    delete view.settleScroll;
+    view.settled = null;
+    view.call = (...args) => calls.push(args);
+    scroll(x(20500));
+    t.mock.timers.tick(150);
+    assert.equal(calls.pop()[2], 100);
+
+    change({ off: [0] });
+    view.rendered();
+    scroll(view.scroller.scrollLeft);
+    t.mock.timers.tick(150);
+    assert.deepEqual(calls, []);
+
+    send();
+    t.mock.timers.tick(150);
+    assert.deepEqual(calls.map(x => x[2]), [100]);
 });
 
 for (const name of ['drag', 'linking', 'external', 'zoom']) {

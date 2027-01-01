@@ -220,7 +220,7 @@ internal static class TextFormats
     {
         var builder = ImmutableArray.CreateBuilder<GanttDependency>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var reading = numbering.Format is { } format ? numbering with { Format = WbsCodes.Convert(format, x => TextReading.Normalize(x, language)) } : numbering;
+        var reading = numbering.Format is { } format ? numbering with { Format = TextReading.Normalize(format, language) } : numbering;
         foreach (var item in Split(TextReading.Normalize(text, language), language.ListSeparators))
         {
             if (!TryReadItem(snapshot, item, reading, language, out var number, out var predecessor, out var type, out var lag))
@@ -499,24 +499,34 @@ internal static class TextFormats
             return true;
         }
 
-        (number, type, lag) = (string.Empty, default, null);
         var prefix = item.StartsWith(format.Prefix, StringComparison.OrdinalIgnoreCase) ? format.Prefix.Length : 0;
-        for (var length = item.Length; length > prefix; length--)
+        (number, predecessor, type, lag) = ReadCode(snapshot, item, prefix, string.Empty, numbering, format, language);
+        if ((predecessor is null) && (format.Prefix.Length > 0) && (ReadCode(snapshot, item, 0, format.Prefix, numbering, format, language) is { Predecessor: not null } omitted))
         {
-            if (((length < item.Length) && format.Levels.Any(x => x.Separator.Contains(item[length], StringComparison.Ordinal))) || !TryReadRelation(item[length..], language, out var readType, out var readLag))
+            (number, predecessor, type, lag) = omitted;
+        }
+
+        return number.Length > 0;
+    }
+
+    private static (string Number, GanttTask? Predecessor, GanttDependencyType Type, GanttLag? Lag) ReadCode(GanttSnapshot snapshot, string item, int start, string omitted, TaskNumbering numbering, GanttWbsFormat format, GanttLanguage language)
+    {
+        (string Number, GanttTask? Predecessor, GanttDependencyType Type, GanttLag? Lag) result = (string.Empty, null, default, null);
+        for (var length = item.Length; length > start; length--)
+        {
+            if (((length < item.Length) && format.Levels.Any(x => x.Separator.Contains(item[length], StringComparison.Ordinal))) || !TryReadRelation(item[length..], language, out var type, out var lag))
             {
                 continue;
             }
 
-            (number, type, lag) = (item[..length], readType, readLag);
-            predecessor = numbering.Find(snapshot, number);
-            if (predecessor is not null)
+            result = (item[..length], numbering.Find(snapshot, omitted + item[..length]), type, lag);
+            if (result.Predecessor is not null)
             {
-                return true;
+                break;
             }
         }
 
-        return number.Length > 0;
+        return result;
     }
 
     private static int NumberLength(string item, GanttNumbering numbering)

@@ -58,7 +58,7 @@ internal sealed class SnapshotDraft : IElementReader
         order = parent.order;
     }
 
-    public TaskTable Tasks { get; private set; }
+    public TaskTable Tasks { get; set; }
 
     public ResourceTable Resources { get; private set; }
 
