@@ -745,7 +745,7 @@ public sealed class PercentLagTests
             Percent("f", "g", 25),
             Percent("g", "n", 200));
 
-        static void AssertMoves(Action<Gantt> edit, GanttTask[] tasks, params GanttDependency[] dependencies)
+        static void AssertMoves(Action<Gantt> edit, IEnumerable<GanttTask> tasks, params GanttDependency[] dependencies)
         {
             var gantt = Planned(GanttSchedulingDirection.Forward, tasks, dependencies);
             AssertSettled(gantt.Snapshot, "before");
