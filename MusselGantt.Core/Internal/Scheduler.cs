@@ -136,7 +136,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         shifted = null;
     }
 
-    private int[] FindPassing(List<int> slots)
+    private int[] FindPassing(IEnumerable<int> slots)
     {
         var bounds = CreateBounds(null);
         return [.. slots.Where(x => IsPassing(bounds, x))];
@@ -205,17 +205,17 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
 
         (Outcome First, Outcome? Fitted) Calculate(TaskTable table, Outcome? known)
         {
-            var first = known ?? Run(table, null);
+            var first = known ?? RunOn(table, null);
             if (!IsLoose(scaled, table))
             {
                 return (first, null);
             }
 
-            var fitted = Run(table, first.Tasks);
+            var fitted = RunOn(table, first.Tasks);
             return (first, IsWorse(first.Tasks) ? null : fitted);
         }
 
-        Outcome Run(TaskTable table, TaskTable? last)
+        Outcome RunOn(TaskTable table, TaskTable? last)
         {
             Current = new(table.Fork(), [], []);
             Repeat(graph, scaled, last);
@@ -231,7 +231,7 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
         return graph.Reach(graph.Reach(starts, true), false).Select(TaskGraph.SlotOf).Where(CreateBounds(null).IsFollowing);
     }
 
-    private bool IsLoose(List<int> scaled, TaskTable source)
+    private bool IsLoose(IEnumerable<int> scaled, TaskTable source)
     {
         return scaled.Where(x => Tasks[x].Totals.Following(Backward) > 0).SelectMany(LinksFrom).Where(GroupLimits.IsPercent).Any(x => Backward ? IsPulled(x) : IsPushed(x));
 
@@ -310,7 +310,8 @@ internal sealed class Scheduler(SnapshotDraft draft, ChangeSet changes)
             if (limits is not null)
             {
                 Cover(graph, limits, scaled!, started);
-                int[] followers = [.. graph.Reach(started, false).Where(x => bounds.IsFollowing(TaskGraph.SlotOf(x))).OrderByDescending(graph.RankOf).Select(TaskGraph.SlotOf)];
+                var former = bounds;
+                int[] followers = [.. graph.Reach(started, false).Where(x => former.IsFollowing(TaskGraph.SlotOf(x))).OrderByDescending(graph.RankOf).Select(TaskGraph.SlotOf)];
                 limits.SettleFinishes(() => draft.Try(() => Placed(limits, x => Array.ForEach(followers, y => Settle(x, Placing.Following, y)))));
                 bounds = CreateBounds(limits);
             }

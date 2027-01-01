@@ -190,15 +190,15 @@ public sealed class LinkIndicatorTests : BunitContext
                 return null;
             })
         }))).ConfigureAwait(true);
-        reads = 0;
+        var before = reads;
         await Select(view, "t2").ConfigureAwait(true);
-        Assert.Equal(1, reads);
+        Assert.Equal(before + 1, reads);
 
         view.Render(hide);
-        reads = 0;
+        before = reads;
         await Select(view, "t20").ConfigureAwait(true);
 
-        Assert.Equal(0, reads);
+        Assert.Equal(before, reads);
     }
 
     private static string Left(TimeAxis axis, int day) => Svg.Number(axis.X(Nov(day)));

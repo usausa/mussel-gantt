@@ -937,7 +937,7 @@ public sealed class PercentLagTests
 
     private static GanttDependency[] Chains() => [Link("p", "a"), Link("a", "b"), Percent("g", "n", 20)];
 
-    private static Gantt Planned(GanttSchedulingDirection direction, GanttTask[] tasks, params GanttDependency[] dependencies)
+    private static Gantt Planned(GanttSchedulingDirection direction, IEnumerable<GanttTask> tasks, params GanttDependency[] dependencies)
     {
         var editor = new SnapshotEditor(GanttSnapshot.Empty, null) { Patching = true };
         editor.SetCalendars([GanttCalendar.Default, new GanttCalendar { Id = "daily", WeekDays = [] }, new GanttCalendar { Id = "short", WorkingTimes = [new(TimeSpan.FromHours(8), TimeSpan.FromHours(12))] }], GanttCalendar.Default.Id);

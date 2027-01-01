@@ -229,13 +229,13 @@ internal sealed class GroupLimits(TaskTable tasks, CalendarIndex calendars, bool
         }
 
         var starts = tasks.Leaves(group).Where(bounds.IsFollowing).Select(x => bounds.Expected(x)?.Start).ToArray();
-        if (starts.Aggregate(ScheduleRules.Max) is not { } last)
+        if (starts.Aggregate(ScheduleRules.Max) is not { } latest)
         {
             return;
         }
 
         var bad = Minutes(work.Ticks(bounds.SpanOf(group, true)!.Value.Start));
-        var good = Math.Max(bad + 1, Minutes(work.Ticks(last)));
+        var good = Math.Max(bad + 1, Minutes(work.Ticks(latest)));
         var rate = links.Max(RateOf);
         for (var i = 0; (i < SearchLimit) && (good - bad > 1); i++)
         {

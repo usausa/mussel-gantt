@@ -194,7 +194,7 @@ public sealed class TimePrecisionTests : BunitContext
         }
 
         var step = precision == GanttPrecision.Hour ? 1 : TimeSpan.MinutesPerDay;
-        Assert.Equal(Enumerable.Range(1, 2880).Select(x => origin.ToDateTime(TimeOnly.MinValue).AddMinutes(x / step * step)).Distinct(), told);
+        Assert.Equal(Enumerable.Range(1, 2880).Select(x => origin.ToDateTime(TimeOnly.MinValue).AddMinutes(x - (x % step))).Distinct(), told);
     }
 
     [Fact]

@@ -28,22 +28,24 @@ public sealed partial class HoursPage
 
     private GanttDurationUnit? DurationUnit => UnitName == "hours" ? GanttDurationUnit.WorkingHours : null;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync()
     {
         if (jump == Jump)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         jump = Jump;
-        if ((view is not null) && (jump is not null))
+        if ((view is null) || (jump is null))
         {
-            await view.Commands.ExecuteAsync(jump switch
-            {
-                "in" => GanttCommands.ZoomIn,
-                "fit" => GanttCommands.ZoomToFit,
-                _ => GanttCommands.ScrollToTask
-            });
+            return Task.CompletedTask;
         }
+
+        return view.Commands.ExecuteAsync(jump switch
+        {
+            "in" => GanttCommands.ZoomIn,
+            "fit" => GanttCommands.ZoomToFit,
+            _ => GanttCommands.ScrollToTask
+        });
     }
 }
